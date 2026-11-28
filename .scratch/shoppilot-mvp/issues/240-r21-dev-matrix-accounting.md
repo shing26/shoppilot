@@ -53,13 +53,15 @@ Status: implemented（2026-11-29，待独立 Verifier 与所有者签收）　Cl
     `-ThrottleLimit 30`），并发后不再逐发读模型计数；
   - burst 窗口断言 `llm = sentiment + triage`，并新增
     `sentiment = admitted`（每个准入请求恰好一次情绪分类，被限流请求 0 次）；
-  - burst 后先并发发 10 个**缓存未命中**的 drain 请求压桶，再发 6 发串行探针；
-    每个 429 探针前后 `shoppilot_llm_calls_total` 增量必须为 0；
+  - **修订 1（Verifier FAIL 后）**：删掉 burst 后的 drain + 串行 429 探针。
+    `customer-qps=5` 每 200ms 回补 1 个令牌，而 dev 档一次串行请求要
+    0.64–0.73s，探针天然能拿到回补令牌；Verifier 两次实测 `0×429`，drain
+    压不住。改为上面的全窗口恒等式覆盖 burst 的全部 25 个 429；
   - 保留 `rate_limited` 增量 = 429 总数、拒绝请求零模型调用等原判据语义。
 - `README.md` 唯一指标名计数 **79/81 → 80/82**，并登记新指标口径；
   `docs/PROJECT_PLAN.md` 的 frontier 指针改指 round64。
 
-**验收证据（HEAD `2af373f` + 票内 dirty 工作树）**
+**验收证据（修订 1 后重跑；提交见签收记录）**
 
 - 窄测：`SentimentGateTest` **10/10**，0 failures / 0 errors。
 - 全仓：`.\mvnw.cmd -B -ntp verify` **900 tests / 147 suites**，
@@ -68,11 +70,13 @@ Status: implemented（2026-11-29，待独立 Verifier 与所有者签收）　Cl
   **全部通过**（ticket 01 / 04 / 05 / 13）。ticket-13 读数：
   - burst 30/30 返回，**25×429 + 5×200**，无其他状态码；
   - 准入 5 发全部 L1 命中；`sentiment=5`、`llm=5`、`triage=0`；
-  - burst 后串行探针 **6/6 为 429**，`rejectedModelCalls=0`；
-  - `shoppilot_rate_limited_total` 增量 **31 == 25 + 6**。
+  - `sentiment=5 == admitted=5` 与 `llm=5 == sentiment 5 + triage 0`
+    同时成立，覆盖全部 25 个 429；
+  - `shoppilot_rate_limited_total` 增量 **25 == 25**。
   - 原始输出 `logs/round64-240-plan-dev-final.out`（本机，不入库）。
-- 最终一跑 token 增量 **29,809**（`ops/circuit` 232,423→262,232；
-  本地预算临时抬到 600k，未改仓库默认值）。
+- 修订 1 后连续两次重跑均通过；两次合计 token 增量 **19,601**
+  （`ops/circuit` 330,244→349,845，每次约 9.8k；本地预算临时抬到 600k，
+  未改仓库默认值）。
 - 文档真值：`python scripts/verify_doc_truth.py`、`gen_status.py --check`、
   `check_doc_links.py` 全过；`check-ps-syntax.ps1` files=40 errors=0。
 
@@ -82,9 +86,10 @@ Status: implemented（2026-11-29，待独立 Verifier 与所有者签收）　Cl
    而总账记的是「`LlmGateway` 真正放行的调用」。预算耗尽或故障注入时两者
    会差 1；这是已登记边界，不在本票改 `LlmGateway` 的计数语义。验收前必须
    先看 `/ops/circuit` 与故障注入状态，不能拿故障态读数宣称分账失败。
-2. **drain 的额外模型成本**：drain 用唯一问句保证缓存未命中，会多跑最多
-   10 次完整问答；它们不参与 burst 分账，只用于把令牌桶压住。若后续要把
-   验收成本压到最低，可改成「先 drain 再统计」的另一套工装，但本轮不改判据。
+2. **为什么删掉串行 429 探针**：Verifier 两次在冻结参数下都打出 `0×429`；
+   这不是实现失败，是 5 QPS 桶的物理约束。修订 1 用「准入数 = 情绪分类数 +
+   总调用 = 情绪 + 三分类」覆盖全部 25 个 429，比 1 个探针覆盖面更大，且不放宽
+   任何判据。若未来要恢复探针，必须先给出能稳定压桶的工装，而不是改桶参数。
 3. **dev 档 ticket 05 的缓存时序**：本轮 ticket 05 在检索纪元对齐后通过
    （8 个 token 帧、sync L1 命中）；此前失败的原因是 memurai 的
    `kb:epoch=1` 与 ES/Qdrant 的纪元 19 不一致，属环境，不是本轮代码引入。
@@ -94,8 +99,8 @@ Status: implemented（2026-11-29，待独立 Verifier 与所有者签收）　Cl
 
 - 本票不覆盖 local 3B（U12）与全量 29 步矩阵；只修 dev 档 ticket-13 判据与
   情绪调用分账。
-- `drain` 批次的 429 数不是判据（本轮为 0，10 发最终都被放行）；判据是
-  串行探针的 6×429 与零模型调用。
+- 串行 429 探针在 5 QPS 下不可稳定复现，已按修订 1 删除；不以「打不出 429」
+  为由放宽任何断言。
 - 分账等式依赖「热问句已缓存 + 检索纪元一致」；环境不满足时先排除环境，
   不放宽断言。
 

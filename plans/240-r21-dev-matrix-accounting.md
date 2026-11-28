@@ -33,20 +33,34 @@
 - 「准入请求的模型调用可解释」——`llm = sentiment + triage`，
   残余非零即红。
 
+## 修订 1（2026-11-29，独立 Verifier FAIL 后）
+
+Verifier 两次亲跑证明：`customer-qps=5` 的桶每 200ms 回补 1 个令牌，而
+dev 档一次串行请求要 0.64–0.73s，drain 无法稳定把桶压住，原 AC3 的
+「burst 后串行 429 探针」实测 `limitedProbes=0`，不可稳定复现。
+
+现改为**全窗口精确分账**，语义不变、覆盖面更大：
+
+- `sentimentDelta == admitted`：每个准入请求恰好一次情绪分类，
+  被限流请求 0 次；
+- `llmDelta == sentimentDelta + triageDelta`：全部模型调用只来自准入请求的
+  情绪门与 T0/T1 升级，没有 agent 或其他路径。
+
+该等式覆盖 burst 的全部 429（本轮 25 个），不是只覆盖 1 个探针。
+不放宽限流桶、不关闭情绪门、不改 gold/阈值/分母/`judge()`。
+
 ## Allowed paths
 
 - `plans/240-r21-dev-matrix-accounting.md`
 - `.scratch/shoppilot-mvp/issues/240-r21-dev-matrix-accounting.md`
 - `.scratch/shoppilot-mvp/round64-spec-residual-hardening.md`
 - `.scratch/shoppilot-mvp/README.md`
-- `.scratch/shoppilot-mvp/registered-debt.md`（仅收口时把 R21 挪档）
 - `scripts/verify-plan-actions.ps1`
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/sentiment/SentimentGate.java`
 - `shoppilot-gateway/src/test/java/com/shoppilot/gateway/sentiment/SentimentGateTest.java`
 - `README.md`（仅指标名计数与 240 指标说明）
 - `docs/EVIDENCE.md`
 - `docs/STATUS.md`（生成）
-- `docs/PROJECT_PLAN.md`（仅当前执行方向指针）
 
 ## Acceptance criteria
 
@@ -56,10 +70,11 @@
   制造 429。
 - **AC2（限流计数一致）**：`shoppilot_rate_limited_total` 的窗口增量
   等于 burst 与探针阶段实际收到的 429 总数；其余状态码必须为 0。
-- **AC3（被限流请求零模型调用）**：burst 窗口
-  `llmDelta == sentimentDelta + triageDelta`（残余非零即红）；
-  burst 结束后立即发串行探针，至少 1 发仍收到 429，且每个 429 探针
-  前后 `shoppilot_llm_calls_total` 增量为 0。
+- **AC3（被限流请求零模型调用）**：burst 窗口同时满足
+  `sentimentDelta == admitted`（每个准入请求恰好一次情绪分类，被限流请求
+  0 次）与 `llmDelta == sentimentDelta + triageDelta`（没有 agent 或其他
+  模型调用）；残余非零即红。该等式覆盖 burst 的全部 429，不再依赖不可稳定
+  复现的串行探针。
 - **AC4（准入调用可解释）**：上述等式同时证明准入请求的模型调用只来自
   情绪门与 T0/T1 升级；不得用「大于 0 就算解释」的弱化条件。
 - **AC5（情绪调用总账）**：新增

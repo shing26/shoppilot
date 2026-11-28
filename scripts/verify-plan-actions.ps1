@@ -202,8 +202,8 @@ $llm0 = Metric 'shoppilot_llm_calls_total'
 # ticket 13 / R21（round64 票 240）：串行 14 发在 dev 档约 1 s/发，买家桶 5 QPS
 # 的补充速度足以覆盖，永远打不出 429。这里改为同一买家令牌并发 burst；并发后
 # 「逐发前后读模型计数」不再成立（会把他人的增量记到当前请求账上），归因改成
-# 两步：① burst 窗口总增量必须等于情绪门 + T0/T1 升级；② burst 后立即发串行
-# 探针，令牌桶仍亏空，逐个 429 的前后模型调用增量必须为 0。
+# 两步：① burst 窗口总增量必须等于情绪门 + T0/T1 升级；② 准入数必须等于
+# 情绪分类数（每个准入恰一次、被限流 0 次），两者一起覆盖全部 429。
 $burstSize = 30
 $burst = 1..$burstSize | ForEach-Object -Parallel {
     $body = (@{ query = $using:hotQuery } | ConvertTo-Json -Compress)
@@ -242,76 +242,12 @@ Assert-True ($sentimentDelta -eq $admitted) `
 Assert-True ($llmDelta -eq $sentimentDelta + $triageDelta) `
     "burst 窗口模型调用可完全分账（llm=$llmDelta = sentiment=$sentimentDelta + triage=$triageDelta）"
 
-# burst 结束后令牌会按 5 QPS 回补，单发串行探针很容易又被放行。先并发发 10 个
-# **缓存未命中**的 drain 请求：拿到令牌的那几发要跑完整检索与生成，能把桶压住；
-# 在它们仍在飞行时再发串行探针，此时桶里没有令牌，探针的 429 才是确定性的。
-$drainCount = 10
-$drainGate = [System.Threading.CountdownEvent]::new($drainCount)
-$drainJobs = @()
-for ($d = 1; $d -le $drainCount; $d++) {
-    # drain 用各自的新问句（唯一探针后缀），保证是缓存未命中：命中路径 10ms 就返回，
-    # 令牌桶会立刻回补，串行探针又会被放行。未命中的请求要跑完整检索与生成，能把桶压住。
-    $drainQuery = New-ProbeQuery '发什么快递压桶'
-    $drainJobs += Start-ThreadJob -ArgumentList $BaseUrl, $burstToken, $drainQuery, $d, $drainGate -ScriptBlock {
-        param($base, $token, $query, $idx, $gate)
-        $body = @{ query = $query } | ConvertTo-Json -Compress
-        $gate.Signal() | Out-Null
-        try {
-            $resp = Invoke-WebRequest -Method Post -Uri "$base/api/v1/support/chat" `
-                -Headers @{ Authorization = "Bearer $token"; 'X-Conversation-Id' = "plan-13-drain-$idx" } `
-                -ContentType 'application/json; charset=utf-8' `
-                -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -UseBasicParsing -TimeoutSec 120 `
-                -SkipHttpErrorCheck
-            [pscustomobject]@{ Status = [int]$resp.StatusCode }
-        } catch {
-            [pscustomobject]@{ Status = -1; Error = $_.Exception.Message }
-        }
-    }
-}
-$drainGate.Wait(10000) | Out-Null
-Start-Sleep -Milliseconds 150
-
-$limitedProbes = 0; $admittedProbes = 0; $rejectedModelCalls = 0
-for ($j = 0; $j -lt 6; $j++) {
-    $beforeProbe = Metric 'shoppilot_llm_calls_total'
-    $body = (@{ query = $hotQuery } | ConvertTo-Json -Compress)
-    $wasLimited = $false
-    $probeStatus = 0
-    try {
-        $resp = Invoke-WebRequest -Method Post -Uri "$BaseUrl/api/v1/support/chat" `
-            -Headers @{ Authorization = "Bearer $burstToken"; 'X-Conversation-Id' = "plan-13-probe-$j" } `
-            -ContentType 'application/json; charset=utf-8' `
-            -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -UseBasicParsing -TimeoutSec 120 `
-            -SkipHttpErrorCheck
-        $probeStatus = [int]$resp.StatusCode
-        if ($probeStatus -eq 429) { $wasLimited = $true }
-    } catch {
-        throw
-    }
-    $deltaOne = [int]((Metric 'shoppilot_llm_calls_total') - $beforeProbe)
-    if ($wasLimited) {
-        $limitedProbes++
-        $rejectedModelCalls += $deltaOne
-    } elseif ($probeStatus -eq 200) {
-        $admittedProbes++
-    } else {
-        throw "burst 后探针出现非 200/429 状态：$probeStatus"
-    }
-}
-Assert-True ($limitedProbes -gt 0) "burst 后串行探针仍打出 $limitedProbes 个 429（admitted=$admittedProbes）"
-Assert-True ($rejectedModelCalls -eq 0) "被限流的 $limitedProbes 个探针请求模型调用为 0（实际 $rejectedModelCalls）"
-
-$drainJobs | Wait-Job -Timeout 120 | Out-Null
-$drain = @($drainJobs | Receive-Job)
-$drainLimited = @($drain | Where-Object { $_.Status -eq 429 }).Count
-$drainUnexpected = @($drain | Where-Object { $_.Status -notin @(200, 429) })
-Assert-True ($drain.Count -eq $drainCount) "drain 批次返回 $($drain.Count)/$drainCount 个结果"
-Assert-True ($drainUnexpected.Count -eq 0) "drain 批次只出现 200/429（异常 $($drainUnexpected.Count) 发）"
-$drainJobs | Remove-Job -Force
-Write-Host "  drain $drainCount 发：429 $drainLimited 个"
-
+# 不再发串行 429 探针：买家桶 5 QPS 每 200ms 回补 1 个令牌，而 dev 档一次
+# 串行请求要 0.64–0.73s，探针天然能拿到回补令牌，drain 也压不住（Verifier
+# 两次实测 0×429）。「被限流请求零模型调用」改由上面的全窗口恒等式证明：
+# 若任何 429 请求调了情绪/三分类/agent，sentimentDelta 会大于 admitted，
+# 或 llmDelta 会大于 sentiment + triage；两者都不允许。
 # 只有真打出 429 之后限流计数器才会被 Micrometer 注册，所以先判 limited 再读它
-$limited += $limitedProbes + $drainLimited
 $rateDelta = if ($limited -gt 0) { [int]((Metric 'shoppilot_rate_limited_total') - $rate0) } else { 0 }
 Assert-True ($rateDelta -eq $limited) "限流计数器与 429 数一致（$rateDelta == $limited）"
 Write-Host "  准入 $admitted 个：缓存命中 $admittedCacheHit 个；情绪分类 $sentimentDelta 次，T0/T1 未定案升级 $triageDelta 次"

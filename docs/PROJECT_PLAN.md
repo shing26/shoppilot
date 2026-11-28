@@ -14,12 +14,12 @@
 
 **Plan baseline:** `HEAD 11cd26c`，`origin/main` 同步；CI run `35092864900` 成功，49 秒；收口审计 `PASS 93 / FAIL 0 / SKIP 2`；票 01-32 已收口。
 
-> **当前执行方向（2026-11-29）**：本文仍是历史冻结计划与八站路线；当前 frontier 改由
+> **当前执行方向（2026-11-28）**：本文仍是历史冻结计划与八站路线；当前 frontier 改由
 > [`ADR 0091`](adr/0091-internal-trial-hardening-program.md) 与
-> [`round64 spec`](../.scratch/shoppilot-mvp/round64-spec-residual-hardening.md) 定义：
+> [`round63 spec`](../.scratch/shoppilot-mvp/round63-spec-trial-hardening.md) 定义：
 > 完成线是「内部试用就绪」，第一波票 234（U3）→ 235（U12 收窄）→ 236（R10）
 > 已全部签收合并；2026-11-29 退款 10 次脊柱 10/10 PASS，第一波已由所有者正式收口。
-> 第二波已开票，按所有者调整顺序 240 → 238 → 241 → 237 → 239 执行；当前 240 进行中。
+> 第二波 237–241 未开票，待所有者确认。
 > 本文的 221 tests 等数字是历史落点，不是现状。
 
 **Execution status (2026-09-17):** Task 1-7 已落地；本地 JVM verify 为 `3 + 12 + 206 = 221` 全绿，`verify_eval_judge` 为 `40/40`，收口审计 `PASS 93 / FAIL 0 / SKIP 2`（共 95 项）。CI run `35104751284` 成功后，tag `v1.0.0` 已指向 release commit `7f4334c` 并完成冻结公告。独立 cold-read 已判 `PASS as a three-minute introduction`；Task 6 八站路线、站点课程与证据速查卡已落地，Task 8 的 portfolio / interview 门禁已核对。
