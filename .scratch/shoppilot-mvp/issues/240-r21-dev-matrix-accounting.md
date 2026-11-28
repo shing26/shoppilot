@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0034（情绪门）、0043（第二层限定 dev）、0091（程序范围）
-Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS-with-registered-unmet，P0/P1 无；合并 `2ec283a`）　Claimed by: Codex　Blocked by: 无
+Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS-with-registered-unmet，P0/P1 无；合并 `2ec283a`；`ci-subset` `46177318418` success）　Claimed by: Codex　Blocked by: 无
 契约：[plans/240-r21-dev-matrix-accounting.md](../../plans/240-r21-dev-matrix-accounting.md)（2026-11-29 冻结）
 
 ## What to build
@@ -106,6 +106,8 @@ Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS-with-regi
   （`merge: round64 dev 矩阵分账（票 240，所有者签收）`）。
 - 分支实现提交：`7ae1c32`（判据与计数器）、`5057e69`（全窗口分账）、
   `b7c43eb`（Verifier 记录与证据指针）。
+- 合并与收口推送后 `ci-subset` run `46177318418` **success**
+  （HEAD `946a71c`）。
 
 **三个现场追问**
 
