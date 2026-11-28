@@ -1,0 +1,11 @@
+"Run","Kind","Pass","Failures","ReadbackSaysReleased"
+"1","normal","True","","True"
+"2","normal","True","","True"
+"3","normal","True","","False"
+"4","normal","True","","True"
+"5","normal","True","","False"
+"6","normal","True","","True"
+"7","normal","True","","True"
+"8","normal","True","","True"
+"9","degraded","True","",
+"10","degraded","True","",
