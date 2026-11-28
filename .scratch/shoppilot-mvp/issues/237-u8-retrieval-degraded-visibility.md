@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0006（写回资格）、0018（向量不可用与降级）、0091（程序范围）
-Status: implemented（2026-11-29；实现提交 `3da732e`；待独立 Verifier）　Claimed by: Codex　Blocked by: 241（已合并 `bc50847`）
+Status: verified（2026-11-29；实现提交 `3da732e`；独立 Verifier PASS，P0/P1 无；待合并）　Claimed by: Codex　Blocked by: 241（已合并 `bc50847`）
 契约：[plans/237-u8-retrieval-degraded-visibility.md](../../plans/237-u8-retrieval-degraded-visibility.md)（2026-11-29 冻结）
 
 ## What to build
@@ -60,7 +60,7 @@ Status: implemented（2026-11-29；实现提交 `3da732e`；待独立 Verifier�
 - **Verifier 首轮 P1（2026-11-29）**：`registered-debt.md` 在签收合并前把 U8
   写成「已关闭 / 合并 `3da732e`」，与分支事实冲突。已改回
   「已实现（提交 `3da732e`），待所有者签收合并」，U8 留在「未达成」节；
-  技术读数不变，待独立 Verifier 定向复验。
+  技术读数不变。独立 Verifier 定向复验 **PASS**（P0/P1 无），P1 已关闭。
 
 **边界 / 现场追问**
 
