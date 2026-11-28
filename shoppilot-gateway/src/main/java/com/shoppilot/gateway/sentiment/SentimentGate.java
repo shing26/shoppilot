@@ -53,6 +53,7 @@ public class SentimentGate {
     private final List<String> urgentMarkers;
     private final Counter lexiconDecidedCounter;
     private final Counter llmClassifiedCounter;
+    private final Counter llmCallCounter;
     private final Timer llmClassifyTimer;
 
     /** @param sentimentClassifierCatalog 分类器提示词的版本化资产（ADR 0037 纪律：外置、可归因、fail-fast） */
@@ -70,6 +71,12 @@ public class SentimentGate {
         this.urgentMarkers = lexicon.get("urgent_markers");
         this.lexiconDecidedCounter = Counter.builder("shoppilot_sentiment_lexicon_decided_total").register(registry);
         this.llmClassifiedCounter = Counter.builder("shoppilot_sentiment_llm_classified_total").register(registry);
+        // 第二层的调用总账：只统计真正发起过 llm.complete 的尝试（含随后 fail-open 的形态）。
+        // 预算闸门与故障注入在 LlmGateway 自己的计数器之前拦截，那两种形态下本计数会 +1
+        // 而 shoppilot_llm_calls_total 不增；分账等式只在健康路径成立，故障面必须先排除再重跑。
+        this.llmCallCounter = Counter.builder("shoppilot_sentiment_llm_calls_total")
+                .description("情绪门第二层发起模型分类的次数（含 fail-open 尝试；词典层与 local/perf 不计）")
+                .register(registry);
         this.llmClassifyTimer = Timer.builder("shoppilot_sentiment_llm_latency_seconds")
                 .description("情绪分类 LLM 耗时").register(registry);
     }
@@ -91,6 +98,7 @@ public class SentimentGate {
         }
         long started = System.nanoTime();
         try {
+            llmCallCounter.increment();
             LlmTypes.Reply reply = llm.complete(new LlmTypes.Request(List.of(
                     LlmTypes.Message.system(classifierPrompt),
                     LlmTypes.Message.user(query)), List.of(), 0.0d));
