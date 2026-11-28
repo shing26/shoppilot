@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0031（验收触发）、0091（程序范围）
-Status: verified（2026-11-29 独立 Verifier PASS，P0/P1 无；定向 10/10、无代码改动；待所有者书面签收）　Claimed by: Codex　Blocked by: 238（已合并 `8485fc2`）
+Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS，P0/P1 无；定向 10/10、无代码改动；合并 `bc50847`）　Claimed by: Codex　Blocked by: 238（已合并 `8485fc2`）
 契约：[plans/241-r15-gold-redpoint-adjudication.md](../../plans/241-r15-gold-redpoint-adjudication.md)（2026-11-29 冻结）
 
 ## What to build
@@ -79,3 +79,12 @@ dev 档逐条复核 10 个原句，只有仍缺口时才做最小补丁。
   eval/gold 改动；未弱化断言，未把定向 10 条写成全量 180。
 - 残余边界：**R15 按「缺陷已闭合」关闭，不等于全量 180 比率已达标**；
   比率仍按 2026-10-20 基线读，全量复跑与 gold 换代另开票。
+
+**签收与合并（2026-11-29）**
+
+- 所有者书面签收，明确接受「R15 按缺陷闭合、全量 180 未复跑」的口径；
+  以 `--no-ff` 合并为 `bc50847`
+  （`merge: round64 R15 定向复核（票 241，所有者签收）`）。
+- 分支提交：`e19fd29`（开票 + 10/10 证据）、`c86ce28`（Verifier 裁决）。
+- 本票无代码改动；合并内容为契约、票面、定向脚本、tracker、spec、EVIDENCE
+  与 `registered-debt` 的 R15 归档。
