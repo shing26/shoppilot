@@ -156,7 +156,7 @@ public class SseEventSink implements EventSink {
      */
     public void done(String answerId, List<String> citations, List<AgentResult.CitationDetail> citationDetails,
                      int promptTokens, int completionTokens, List<AgentResult.PlanStep> plan,
-                     AgentResult.ContextComposition context) {
+                     AgentResult.ContextComposition context, boolean degraded) {
         Map<String, Object> usage = new LinkedHashMap<>();
         usage.put("promptTokens", promptTokens);
         usage.put("completionTokens", completionTokens);
@@ -169,6 +169,9 @@ public class SseEventSink implements EventSink {
         data.put("usage", usage);
         data.put("plan", plan == null ? List.of() : plan);
         data.put("context", context == null ? AgentResult.ContextComposition.NONE : context);
+        // U8 票 237：只增字段。检索降级此前只在 trace 的 degraded= 行可见；
+        // 客户端与验收脚本需要不看 trace 也能判断这一轮是否降级。
+        data.put("degraded", degraded);
         send("done", data);
     }
 

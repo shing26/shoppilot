@@ -490,7 +490,8 @@ class GatewayMainPathJvmTest {
                         .content("{\"query\":\"" + query + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fallbackReason").doesNotExist())
-                .andExpect(jsonPath("$.answer").value("正在为您查询"));
+                .andExpect(jsonPath("$.answer").value("正在为您查询"))
+                .andExpect(jsonPath("$.degraded").value(true));
 
         verify(cache, never()).writeNegative(any(), any(), any(), anyLong(), any());
     }
@@ -881,7 +882,8 @@ class GatewayMainPathJvmTest {
                 .andExpect(jsonPath("$.context.ruleIds[1]").value("return-02-7day-exclusions"))
                 // 注入的是 3 条消息（2 user + 1 assistant）→ 历史用户轮数 = 2
                 .andExpect(jsonPath("$.context.historyTurns").value(2))
-                .andExpect(jsonPath("$.context.estimatedPromptTokens").isNumber());
+                .andExpect(jsonPath("$.context.estimatedPromptTokens").isNumber())
+                .andExpect(jsonPath("$.degraded").value(false));
     }
 
     @Test

@@ -19,6 +19,8 @@ import java.util.Map;
  * @param citationDetails 引用详情（round33 / ADR 0067）：与 {@code citations} 同源同序，
  *                        多带标题与出处。**只增字段**——{@code citations} 的字符串契约一字不动，
  *                        反馈账本与旧脚本照常读它
+ * @param degraded        本轮是否在降级子系统下完成（检索降级或降级出口）；票 237 起同步镜像到
+ *                        同步响应与 SSE {@code done} 帧的 {@code degraded} 字段
  */
 public record AgentResult(String answer, Intent intent, String triageLayer, CacheService.Layer cacheLayer,
                           List<String> citations, List<TraceStep> trace, FallbackReason fallbackReason,
