@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0006（写回资格）、0018（向量不可用与降级）、0091（程序范围）
-Status: verified（2026-11-29；实现提交 `3da732e`；独立 Verifier PASS，P0/P1 无；待合并）　Claimed by: Codex　Blocked by: 241（已合并 `bc50847`）
+Status: done（2026-11-29 所有者签收；实现提交 `3da732e`；独立 Verifier PASS，P0/P1 无；合并 `5b64d37`）　Claimed by: Codex　Blocked by: 241（已合并 `bc50847`）
 契约：[plans/237-u8-retrieval-degraded-visibility.md](../../plans/237-u8-retrieval-degraded-visibility.md)（2026-11-29 冻结）
 
 ## What to build
