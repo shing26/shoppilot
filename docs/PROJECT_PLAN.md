@@ -20,7 +20,8 @@
 > 完成线是「内部试用就绪」，第一波票 234（U3）→ 235（U12 收窄）→ 236（R10）
 > 已全部签收合并；2026-11-29 退款 10 次脊柱 10/10 PASS，第一波已由所有者正式收口。
 > 第二波按所有者调整顺序 240 → 238 → 241 → 237 → 239 执行；票 240（R21）
-> 已签收合并 `2ec283a`，**frontier = {238}**。
+> 已签收合并 `2ec283a`；票 238（U11）已签收合并 `8485fc2`，
+> **frontier = {241}（待 R15 A/B/C 裁决后开票）**。
 > 本文的 221 tests 等数字是历史落点，不是现状。
 
 **Execution status (2026-09-17):** Task 1-7 已落地；本地 JVM verify 为 `3 + 12 + 206 = 221` 全绿，`verify_eval_judge` 为 `40/40`，收口审计 `PASS 93 / FAIL 0 / SKIP 2`（共 95 项）。CI run `35104751284` 成功后，tag `v1.0.0` 已指向 release commit `7f4334c` 并完成冻结公告。独立 cold-read 已判 `PASS as a three-minute introduction`；Task 6 八站路线、站点课程与证据速查卡已落地，Task 8 的 portfolio / interview 门禁已核对。

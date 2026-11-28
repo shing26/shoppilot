@@ -9,7 +9,7 @@
 ## 当前状态
 
 - 当前交付路线见 [`docs/PROJECT_PLAN.md`](../../docs/PROJECT_PLAN.md) 与 [`ADR 0091`](../../docs/adr/0091-internal-trial-hardening-program.md)：完成线是「内部试用就绪」，不是 13 项全清或生产上线。
-- **当前 frontier（2026-11-29）**：**round63 第一波已正式收口，round64 第二波进行中**。234 `fbaccd2`、235 `dce6909`、236 `86451c2` 均已签收合并；退款 10 次脊柱 **10/10 PASS**（8 normal + 2 degraded；0 谎报、0 串号、0 重复退款；token 90,064），证据见 [`eval/results/refund-spine-20261129/`](../../eval/results/refund-spine-20261129/)。第二波按所有者调整顺序 **240 → 238 → 241 → 237 → 239** 执行；**240 已由所有者签收并合并 `2ec283a`（Verifier `PASS-with-registered-unmet`，P0/P1 无）**；**frontier = {238}（独立 Verifier `PASS-with-registered-unmet`，P0/P1 无；待所有者书面签收）**；第三波 242–243 未开票；R1 / R3 / R8 维持登记。
+- **当前 frontier（2026-11-29）**：**round63 第一波已正式收口，round64 第二波进行中**。234 `fbaccd2`、235 `dce6909`、236 `86451c2` 均已签收合并；退款 10 次脊柱 **10/10 PASS**（8 normal + 2 degraded；0 谎报、0 串号、0 重复退款；token 90,064），证据见 [`eval/results/refund-spine-20261129/`](../../eval/results/refund-spine-20261129/)。第二波按所有者调整顺序 **240 → 238 → 241 → 237 → 239** 执行；**240 已签收合并 `2ec283a`（Verifier `PASS-with-registered-unmet`）**；**238 已签收合并 `8485fc2`（warm 3/3，Verifier `PASS-with-registered-unmet`）**；**frontier = {241}（待 R15 A/B/C 裁决后开票）**；第三波 242–243 未开票；R1 / R3 / R8 维持登记。
 - `v1.0.0` 已冻结，tag `v1.0.0` 指向 CI run `35104751284` 验证通过的 release commit `7f4334c`；默认不开功能票，重开条件见 ADR 0030 五条与 ADR 0031 的面试反馈触发；round17（票 34-41）按 ADR 0033 记录的所有者政策覆盖执行；编排层选型与 provider 缝的触发线见 ADR 0032。
 - 2026-09-16：v1.0 release candidate 的 ADR、release note、3 分钟作品集与票 21-32 问答补录均已落地；本地 JVM verify 221 绿、量具 40/40、收口审计 `PASS 93 / FAIL 0 / SKIP 2`。
 - 2026-09-18：round16 质量轮增加网关主链路 JVM 集成缝，当前 JVM verify 为 `3 + 12 + 209 = 224` 绿；历史 round14/round15 的 221 读数仍保留为当时落点。
@@ -521,6 +521,7 @@
 | 235 | [`235-refund-readback-structured.md`](issues/235-refund-readback-structured.md) | done（2026-11-28 所有者签收；合并 `dce6909`；`ci-subset` `46142263928` success） | round63（U12 收窄，ADR 0091）：保留文本断言，新增 `payoutBoundary` 到账边界；`verify-refund-approval.ps1` 增加结构化断言；不追 local 27/2；契约 [plans/235](../../plans/235-refund-readback-structured.md)（2026-11-28 冻结，修订 1 纳入前端构建产物） |
 | 236 | [`236-audit-stream-isolation.md`](issues/236-audit-stream-isolation.md) | done（2026-11-28 所有者签收；合并 `86451c2`；Verifier `PASS-with-registered-unmet`；`ci-subset` `46151879754` success） | round63（R10，ADR 0091）：审计流名/组名可配置，biz-mock 测试写独立流，ticket 测试切 DB 1，活体默认不变；受控复现证明 `audit_event` 不新增测试行；契约 [plans/236](../../plans/236-audit-stream-isolation.md)（2026-11-28 冻结，修订 1） |
 | 240 | [`240-r21-dev-matrix-accounting.md`](issues/240-r21-dev-matrix-accounting.md) | done（2026-11-29 所有者签收；合并 `2ec283a`；Verifier `PASS-with-registered-unmet`；`ci-subset` `46177318418` success） | round64（R21，ADR 0091）：dev 矩阵 ticket-13 改 30 发并发 burst；全窗口分账 `sentiment=admitted`、`llm=sentiment+triage`、`rate_limited=429`；新增 `shoppilot_sentiment_llm_calls_total`；指标名 80/82；契约 [plans/240](../../plans/240-r21-dev-matrix-accounting.md)（2026-11-29 冻结，修订 1） |
+| 238 | [`238-u11-polarity-precondition-stability.md`](issues/238-u11-polarity-precondition-stability.md) | done（2026-11-29 所有者签收；合并 `8485fc2`；Verifier `PASS-with-registered-unmet`） | round64（U11，ADR 0091）：同一 warm 窗口 `verify-polarity.ps1` **3/3 exit 0**；L2 前置每次首次命中、探针 A `NONE` 守卫 +1、探针 B 同极性命中且答案≠源；**无代码改动**，判据/门禁/0.95 阈值保持；契约 [plans/238](../../plans/238-u11-polarity-precondition-stability.md)（2026-11-29 冻结） |
 
 ## 如何新增或领取工作
 
