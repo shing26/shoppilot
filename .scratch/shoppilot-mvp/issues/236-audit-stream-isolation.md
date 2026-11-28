@@ -2,7 +2,7 @@
 
 Round: 63（内部试用就绪第一波；ADR 0091）
 ADR: 0054（事件与审计）、0091（程序范围）
-Status: implemented（独立 Verifier PASS-with-registered-unmet，待所有者签收）　Claimed by: Codex　Blocked by: 无（235 已于 2026-11-28 收口）
+Status: done（2026-11-28 所有者签收；合并 `86451c2`；`ci-subset` `46151879754` success）　Claimed by: Codex　Blocked by: 无（235 已于 2026-11-28 收口）
 契约：[plans/236-audit-stream-isolation.md](../../plans/236-audit-stream-isolation.md)（2026-11-28 冻结）
 
 ## What to build
@@ -74,7 +74,7 @@ Status: implemented（独立 Verifier PASS-with-registered-unmet，待所有者�
   污染生产流、AC5 脚本可假通过、票外文件）。修订 1 修复后，Verifier 在
   `d0cab6c` 复验 **PASS-with-registered-unmet**：三项 P1 全闭环，
   AC1–AC6 PASS，P0/P1 清零；未达成项仅为所有者书面签收及下述残余边界。
-  本票不自行宣称签收。
+  2026-11-28 所有者书面签收，AC7 完成。
 
 **修订 1（2026-11-28，Verifier 发现后）**
 
@@ -94,6 +94,17 @@ Status: implemented（独立 Verifier PASS-with-registered-unmet，待所有者�
   长期跑会累积，留待运维策略票。
 - AC5 脚本默认只查 `T001`、`limit=200`；多租户或超过 200 行的基线不在
   默认检查面内。
+
+**签收与合并（2026-11-28）**
+
+- 所有者书面签收后，`codex/236-audit-stream-isolation` 以 `--no-ff` 合入
+  `main`（merge `86451c2`）。
+- post-merge `.\mvnw.cmd -B -ntp verify` **BUILD SUCCESS**，
+  900 tests / 147 suites，0 failures / 0 errors / 0 skipped。
+- post-merge `ci-subset` run
+  [`46151879754`](https://github.com/shing26/shoppilot/actions/runs/46151879754)
+  **success**（Build and JVM tests、0-token 门禁、前端构建与 vitest 全绿）。
+- 票面转 `done`，实现分支删除；第二波 237–241 仍待所有者确认。
 
 **三个现场追问**
 

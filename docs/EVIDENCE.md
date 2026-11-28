@@ -202,8 +202,12 @@ README 里的数字、否决项和“可复现”声明都应从这里找到证�
   误覆盖，未加启动期防呆；AC5 默认只查 T001 / `limit=200`。以上均登记，
   不在本票扩范围。DB 0 生产流保留 11 条修复前历史测试事件（已 ack、
   `lag=0`），按 Forbidden 不清理。
-- **状态**：修订 1 实现完成，独立 Verifier `PASS-with-registered-unmet`；
-  所有者签收未完成，不写 `done`、不合并 `main`。
+- **签收与合并（2026-11-28）**：所有者书面签收；`--no-ff` 合入 `main`
+  （merge `86451c2`）。post-merge `.\mvnw.cmd -B -ntp verify` **BUILD
+  SUCCESS，900 tests / 147 suites，0 failures / 0 errors / 0 skipped**；
+  post-merge `ci-subset` run
+  [`46151879754`](https://github.com/shing26/shoppilot/actions/runs/46151879754)
+  **success**。票面转 `done`，实现分支删除；第二波 237–241 待所有者确认。
 
 ## 2026-10-22 可信度收口（fix，非新功能）
 
