@@ -261,6 +261,12 @@
 
 状态位的原则：以验收证据、Handoff notes 和后续提交为准；发现历史 `ready-for-agent` 与实现证据冲突时，先校正 ticket，再判断 frontier。
 
+- **2026-11-29 票 237（U8）已实现并通过独立 Verifier（PASS，P0/P1 无），待合并**：提交 `3da732e`；
+  同步响应与 SSE `done` 各加只增布尔 `degraded`，模型路径接
+  `retrieved.degraded()`；旧 L1 缺 `sourceDocs` 只登记不回填。窄测 42/42、
+  全仓 **903 tests / 149 suites**；活体降级栈同步与 SSE 均 `degraded=true`。
+  frontier = {237}；239 待 237 签收后领取。
+
 ## Round 与 Spec
 
 | Round | 范围 | Spec/入口 | 状态 |
@@ -523,6 +529,7 @@
 | 240 | [`240-r21-dev-matrix-accounting.md`](issues/240-r21-dev-matrix-accounting.md) | done（2026-11-29 所有者签收；合并 `2ec283a`；Verifier `PASS-with-registered-unmet`；`ci-subset` `46177318418` success） | round64（R21，ADR 0091）：dev 矩阵 ticket-13 改 30 发并发 burst；全窗口分账 `sentiment=admitted`、`llm=sentiment+triage`、`rate_limited=429`；新增 `shoppilot_sentiment_llm_calls_total`；指标名 80/82；契约 [plans/240](../../plans/240-r21-dev-matrix-accounting.md)（2026-11-29 冻结，修订 1） |
 | 238 | [`238-u11-polarity-precondition-stability.md`](issues/238-u11-polarity-precondition-stability.md) | done（2026-11-29 所有者签收；合并 `8485fc2`；Verifier `PASS-with-registered-unmet`；`ci-subset` `46179361615` success） | round64（U11，ADR 0091）：同一 warm 窗口 `verify-polarity.ps1` **3/3 exit 0**；L2 前置每次首次命中、探针 A `NONE` 守卫 +1、探针 B 同极性命中且答案≠源；**无代码改动**，判据/门禁/0.95 阈值保持；契约 [plans/238](../../plans/238-u11-polarity-precondition-stability.md)（2026-11-29 冻结） |
 | 241 | [`241-r15-gold-redpoint-adjudication.md`](issues/241-r15-gold-redpoint-adjudication.md) | done（2026-11-29 所有者签收；合并 `bc50847`；Verifier `PASS`，P0/P1 无；`ci-subset` `46184196985` success） | round64（R15，ADR 0091）：按所有者选项 A，票 163/164/165 已含同类修复；dev/qwen-plus 定向 **10/10 PASS**（ESC 4 工单、UNK 3 零工具、LOG 2 `queryLogistics`、ACT-ORD-13 槽位）；**无代码改动**，gold/阈值/分母/`judge()` 未动；**边界**：全量 180 未复跑，比率仍按 2026-10-20 基线读；契约 [plans/241](../../plans/241-r15-gold-redpoint-adjudication.md)（2026-11-29 冻结） |
+| 237 | [`237-u8-retrieval-degraded-visibility.md`](issues/237-u8-retrieval-degraded-visibility.md) | verified（Verifier PASS，P0/P1 无；待合并） | round64（U8，ADR 0091）：同步响应与 SSE `done` 各加只增布尔 `degraded`；模型路径接 `retrieved.degraded()`，既有降级出口 true、缓存命中 false；旧 L1 缺 `sourceDocs` 不回填，`doc` 折空串、`ruleId/heading` 保留；窄测 42/42、全仓 903/149；活体降级栈同步/SSE 均 `degraded=true`；契约 [plans/237](../../plans/237-u8-retrieval-degraded-visibility.md)（2026-11-29 冻结） |
 
 ## 如何新增或领取工作
 

@@ -493,7 +493,8 @@ final class TurnOrchestrator {
 
         return new ModelRun(new AgentResult(answer, intent, triage.layer(), CacheService.Layer.NONE,
                 ComposeHandler.citationIds(retrieved), trace, null, null, false, usage.prompt(), usage.completion(),
-                loop.toolUsed(), false, services.promptCatalog.version(), List.copyOf(loop.planSteps()),
+                loop.toolUsed(), retrieved != null && retrieved.degraded(), services.promptCatalog.version(),
+                List.copyOf(loop.planSteps()),
                 ComposeHandler.contextComposition(retrieved, ctx.session(), messages),
                 ComposeHandler.citationDetailsOf(retrieved)), written);
     }

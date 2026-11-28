@@ -48,7 +48,7 @@ class SseEventSinkTest {
     }
 
     @Test
-    @DisplayName("done 事件携带 plan 与 context，且空值归一为数组/零值对象（票 48/49）")
+    @DisplayName("done 事件携带 plan/context/degraded，且空值归一为数组/零值对象（票 48/49/237）")
     void doneCarriesPlanAndContextWithNormalizedEmpties() throws Exception {
         SseEmitter emitter = mock(SseEmitter.class);
         SseEventSink sink = new SseEventSink(emitter, new ObjectMapper(), "trace-1", "v1.0.0", "app",
@@ -59,7 +59,7 @@ class SseEventSinkTest {
                         "return-01-7day-basic")),
                 120, 30,
                 List.of(new AgentResult.PlanStep("queryOrderDetail", "OK", 12L, Map.of("orderNo", "90001"), 2, true)),
-                new AgentResult.ContextComposition(List.of("return-01-7day-basic"), 2, 88));
+                new AgentResult.ContextComposition(List.of("return-01-7day-basic"), 2, 88), true);
 
         ArgumentCaptor<SseEmitter.SseEventBuilder> captured = ArgumentCaptor.forClass(SseEmitter.SseEventBuilder.class);
         verify(emitter).send(captured.capture());
@@ -78,6 +78,7 @@ class SseEventSinkTest {
         assertEquals("return-01-7day-basic", done.path("citations").get(0).asText());
         assertEquals("七天无理由退货的适用起点", done.path("citationDetails").get(0).path("heading").asText());
         assertEquals("return-01-7day-basic", done.path("citationDetails").get(0).path("doc").asText());
+        assertEquals(true, done.path("degraded").asBoolean(), "票 237：done 必须回显 degraded");
     }
 
     @Test
@@ -87,7 +88,7 @@ class SseEventSinkTest {
         SseEventSink sink = new SseEventSink(emitter, new ObjectMapper(), "trace-1", "v1.0.0", "app",
                 mock(Timer.class), System.nanoTime());
 
-        sink.done("ans-2", List.of(), null, 0, 0, null, null);
+        sink.done("ans-2", List.of(), null, 0, 0, null, null, false);
 
         ArgumentCaptor<SseEmitter.SseEventBuilder> captured = ArgumentCaptor.forClass(SseEmitter.SseEventBuilder.class);
         verify(emitter).send(captured.capture());
@@ -98,6 +99,7 @@ class SseEventSinkTest {
         assertEquals(0, done.path("context").path("historyTurns").asInt());
         assertTrue(done.path("citationDetails").isArray(),
                 "citationDetails 必须是空数组而不是 null：" + done.path("citationDetails"));
+        assertEquals(false, done.path("degraded").asBoolean(), "degraded 必须是布尔 false");
     }
 
     private static String jsonDataOf(SseEmitter.SseEventBuilder builder) {
