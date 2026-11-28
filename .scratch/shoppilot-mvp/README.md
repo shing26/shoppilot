@@ -9,7 +9,7 @@
 ## 当前状态
 
 - 当前交付路线见 [`docs/PROJECT_PLAN.md`](../../docs/PROJECT_PLAN.md) 与 [`ADR 0091`](../../docs/adr/0091-internal-trial-hardening-program.md)：完成线是「内部试用就绪」，不是 13 项全清或生产上线。
-- **当前 frontier（2026-11-29）**：**round63 第一波已正式收口**。234 `fbaccd2`、235 `dce6909`、236 `86451c2` 均已签收合并；退款 10 次脊柱 **10/10 PASS**（8 normal + 2 degraded；0 谎报、0 串号、0 重复退款；token 90,064），证据见 [`eval/results/refund-spine-20261129/`](../../eval/results/refund-spine-20261129/)。第二波 237–241、第三波 242–243 未开票，待所有者确认；R1 / R3 / R8 维持登记。
+- **当前 frontier（2026-11-29）**：**round63 第一波已正式收口，round64 第二波已开票**。234 `fbaccd2`、235 `dce6909`、236 `86451c2` 均已签收合并；退款 10 次脊柱 **10/10 PASS**（8 normal + 2 degraded；0 谎报、0 串号、0 重复退款；token 90,064），证据见 [`eval/results/refund-spine-20261129/`](../../eval/results/refund-spine-20261129/)。第二波按所有者调整顺序 **240 → 238 → 241 → 237 → 239** 执行，当前 240 ready-for-agent；第三波 242–243 未开票；R1 / R3 / R8 维持登记。
 - `v1.0.0` 已冻结，tag `v1.0.0` 指向 CI run `35104751284` 验证通过的 release commit `7f4334c`；默认不开功能票，重开条件见 ADR 0030 五条与 ADR 0031 的面试反馈触发；round17（票 34-41）按 ADR 0033 记录的所有者政策覆盖执行；编排层选型与 provider 缝的触发线见 ADR 0032。
 - 2026-09-16：v1.0 release candidate 的 ADR、release note、3 分钟作品集与票 21-32 问答补录均已落地；本地 JVM verify 221 绿、量具 40/40、收口审计 `PASS 93 / FAIL 0 / SKIP 2`。
 - 2026-09-18：round16 质量轮增加网关主链路 JVM 集成缝，当前 JVM verify 为 `3 + 12 + 209 = 224` 绿；历史 round14/round15 的 221 读数仍保留为当时落点。
