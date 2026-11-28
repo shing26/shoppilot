@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0031（验收触发）、0091（程序范围）
-Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS，P0/P1 无；定向 10/10、无代码改动；合并 `bc50847`）　Claimed by: Codex　Blocked by: 238（已合并 `8485fc2`）
+Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS，P0/P1 无；定向 10/10、无代码改动；合并 `bc50847`；`ci-subset` `46184196985` success）　Claimed by: Codex　Blocked by: 238（已合并 `8485fc2`）
 契约：[plans/241-r15-gold-redpoint-adjudication.md](../../plans/241-r15-gold-redpoint-adjudication.md)（2026-11-29 冻结）
 
 ## What to build
@@ -88,3 +88,5 @@ dev 档逐条复核 10 个原句，只有仍缺口时才做最小补丁。
 - 分支提交：`e19fd29`（开票 + 10/10 证据）、`c86ce28`（Verifier 裁决）。
 - 本票无代码改动；合并内容为契约、票面、定向脚本、tracker、spec、EVIDENCE
   与 `registered-debt` 的 R15 归档。
+- 合并与收口推送后 `ci-subset` run `46184196985` **success**
+  （HEAD `1cdb84d`）。
