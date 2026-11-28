@@ -57,6 +57,10 @@ Status: implemented（2026-11-29；实现提交 `3da732e`；待独立 Verifier�
 - 文档三门禁与 `git diff --check` 在提交前执行；`README.md` / `docs/TUNING_PLAN.md`
   的测试计数换代到 **903/149**（契约修订 1）。根 README 的外部展示行与整文件
   CRLF 改动不属于本票，提交使用基于 HEAD 的干净 blob，只含计数换代。
+- **Verifier 首轮 P1（2026-11-29）**：`registered-debt.md` 在签收合并前把 U8
+  写成「已关闭 / 合并 `3da732e`」，与分支事实冲突。已改回
+  「已实现（提交 `3da732e`），待所有者签收合并」，U8 留在「未达成」节；
+  技术读数不变，待独立 Verifier 定向复验。
 
 **边界 / 现场追问**
 
