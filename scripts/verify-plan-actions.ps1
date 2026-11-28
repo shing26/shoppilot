@@ -182,6 +182,9 @@ Assert-True ($sync.answer -eq $streamAnswer) "同步端点返回同一段答案�
 Assert-True ($sync.cacheLayer -eq 'L1') "同步端点这次走 L1 命中（实际 $($sync.cacheLayer)）"
 
 Write-Host "`n=== ticket 13：超配额连打，被限流的请求不进模型 ===" -ForegroundColor Cyan
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    throw 'ticket 13 的并发 burst 需要 PowerShell 7+（ForEach-Object -Parallel）'
+}
 Invoke-Ops 'POST' '/api/v1/support/ops/cache/flush' $null | Out-Null
 $burstToken = Get-Token 'T001' 'C155'
 # 先用一条冷问句把答案写进缓存并确认它确实打了模型，之后的"连打"全部走同一条热问句：
@@ -191,52 +194,127 @@ $hotQuery = New-ProbeQuery '发什么快递'
 Invoke-ChatJson $burstToken $hotQuery 'plan-13-calib' | Out-Null
 $P = [int]((Metric 'shoppilot_llm_calls_total') - $llmBefore)
 Assert-True ($P -ge 1) "单个未命中政策请求产生 $P 次模型调用（作为分母）"
-$limited = 0; $admitted = 0; $admittedCacheHit = 0
-$rejectedModelCalls = 0; $admittedModelCalls = 0
 $rate0 = MetricOrZero 'shoppilot_rate_limited_total'
 $triage0 = MetricOrZero 'shoppilot_triage_to_model_total'
-for ($i = 0; $i -lt 14; $i++) {
-    $beforeOne = Metric 'shoppilot_llm_calls_total'
-    $body = (@{ query = $hotQuery } | ConvertTo-Json -Compress)
-    $wasLimited = $false
-    $cacheLayer = ''
+$sentiment0 = MetricOrZero 'shoppilot_sentiment_llm_calls_total'
+$llm0 = Metric 'shoppilot_llm_calls_total'
+
+# ticket 13 / R21（round64 票 240）：串行 14 发在 dev 档约 1 s/发，买家桶 5 QPS
+# 的补充速度足以覆盖，永远打不出 429。这里改为同一买家令牌并发 burst；并发后
+# 「逐发前后读模型计数」不再成立（会把他人的增量记到当前请求账上），归因改成
+# 两步：① burst 窗口总增量必须等于情绪门 + T0/T1 升级；② burst 后立即发串行
+# 探针，令牌桶仍亏空，逐个 429 的前后模型调用增量必须为 0。
+$burstSize = 30
+$burst = 1..$burstSize | ForEach-Object -Parallel {
+    $body = (@{ query = $using:hotQuery } | ConvertTo-Json -Compress)
     try {
-        $resp = Invoke-WebRequest -Method Post -Uri "$BaseUrl/api/v1/support/chat" `
-            -Headers @{ Authorization = "Bearer $burstToken"; 'X-Conversation-Id' = "plan-13-$i" } `
+        $resp = Invoke-WebRequest -Method Post -Uri "$($using:BaseUrl)/api/v1/support/chat" `
+            -Headers @{ Authorization = "Bearer $($using:burstToken)"; 'X-Conversation-Id' = "plan-13-burst-$_" } `
             -ContentType 'application/json; charset=utf-8' `
-            -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -UseBasicParsing -TimeoutSec 120
-        $cacheLayer = [string](($resp.Content | ConvertFrom-Json).cacheLayer)
-        $admitted++
+            -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -UseBasicParsing -TimeoutSec 120 `
+            -SkipHttpErrorCheck
+        $cacheLayer = if ([int]$resp.StatusCode -eq 200) {
+            [string](($resp.Content | ConvertFrom-Json).cacheLayer)
+        } else { '' }
+        [pscustomobject]@{ Status = [int]$resp.StatusCode; CacheLayer = $cacheLayer }
     } catch {
-        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 429) {
-            $limited++
-            $wasLimited = $true
-        } else { throw }
+        [pscustomobject]@{ Status = -1; CacheLayer = ''; Error = $_.Exception.Message }
     }
-    # 逐发归因：这一发请求前后各读一次模型调用计数，429 那一发必须零增量
-    $deltaOne = [int]((Metric 'shoppilot_llm_calls_total') - $beforeOne)
-    if ($wasLimited) {
-        $rejectedModelCalls += $deltaOne
-    } else {
-        $admittedModelCalls += $deltaOne
-        if ($cacheLayer -in @('L1', 'L2')) { $admittedCacheHit++ }
+} -ThrottleLimit $burstSize
+
+$limited = @($burst | Where-Object { $_.Status -eq 429 }).Count
+$admitted = @($burst | Where-Object { $_.Status -eq 200 }).Count
+$admittedCacheHit = @($burst | Where-Object { $_.Status -eq 200 -and $_.CacheLayer -in @('L1', 'L2') }).Count
+$unexpected = @($burst | Where-Object { $_.Status -notin @(200, 429) })
+Assert-True ($burst.Count -eq $burstSize) "并发 burst 返回 $($burst.Count)/$burstSize 个结果"
+Assert-True ($unexpected.Count -eq 0) "并发 burst 只出现 200/429（异常 $($unexpected.Count) 发）"
+
+$llmDelta = [int]((Metric 'shoppilot_llm_calls_total') - $llm0)
+$sentimentDelta = [int]((Metric 'shoppilot_sentiment_llm_calls_total') - $sentiment0)
+$triageDelta = [int]((MetricOrZero 'shoppilot_triage_to_model_total') - $triage0)
+Assert-True ($limited -gt 0) "并发 $burstSize 发确实打出了 $limited 个 429（admitted=$admitted）"
+Assert-True ($sentimentDelta -eq $admitted) `
+    "每个准入请求恰好一次情绪分类（sentiment=$sentimentDelta == admitted=$admitted）；被限流请求 0 次"
+# 判据语义不变：被限流的请求不得产生模型调用；准入请求的调用必须能解释。
+# TriageEngine 是 fail-closed 的：T0/T1 两级都拿不准时，该请求会带着 tools
+# 交给模型定案，于是 shoppilot_triage_to_model_total 与 shoppilot_llm_calls_total 各加一；
+# dev 情绪门对每个词典未命中请求再加一次分类调用。两笔都有独立计数，必须正好解释总账。
+Assert-True ($llmDelta -eq $sentimentDelta + $triageDelta) `
+    "burst 窗口模型调用可完全分账（llm=$llmDelta = sentiment=$sentimentDelta + triage=$triageDelta）"
+
+# burst 结束后令牌会按 5 QPS 回补，单发串行探针很容易又被放行。先并发发 10 个
+# **缓存未命中**的 drain 请求：拿到令牌的那几发要跑完整检索与生成，能把桶压住；
+# 在它们仍在飞行时再发串行探针，此时桶里没有令牌，探针的 429 才是确定性的。
+$drainCount = 10
+$drainGate = [System.Threading.CountdownEvent]::new($drainCount)
+$drainJobs = @()
+for ($d = 1; $d -le $drainCount; $d++) {
+    # drain 用各自的新问句（唯一探针后缀），保证是缓存未命中：命中路径 10ms 就返回，
+    # 令牌桶会立刻回补，串行探针又会被放行。未命中的请求要跑完整检索与生成，能把桶压住。
+    $drainQuery = New-ProbeQuery '发什么快递压桶'
+    $drainJobs += Start-ThreadJob -ArgumentList $BaseUrl, $burstToken, $drainQuery, $d, $drainGate -ScriptBlock {
+        param($base, $token, $query, $idx, $gate)
+        $body = @{ query = $query } | ConvertTo-Json -Compress
+        $gate.Signal() | Out-Null
+        try {
+            $resp = Invoke-WebRequest -Method Post -Uri "$base/api/v1/support/chat" `
+                -Headers @{ Authorization = "Bearer $token"; 'X-Conversation-Id' = "plan-13-drain-$idx" } `
+                -ContentType 'application/json; charset=utf-8' `
+                -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -UseBasicParsing -TimeoutSec 120 `
+                -SkipHttpErrorCheck
+            [pscustomobject]@{ Status = [int]$resp.StatusCode }
+        } catch {
+            [pscustomobject]@{ Status = -1; Error = $_.Exception.Message }
+        }
     }
 }
-Assert-True ($limited -gt 0) "确实打出了 $limited 个 429（admitted=$admitted）"
-# 判据原文是"返回 rate_limited 的模型调用计数零增长"，所以按请求逐个归因：
-# 每发一个请求就读一次模型调用计数，429 那一发必须增量为 0。
-# 早先用"整段窗口增量"当判据会误伤。TriageEngine 是 fail-closed 的：T0/T1 两级都拿不准时
-# 本轮不进缓存（见 TriageEngine#triage 末尾与 ADR 0005"意图门禁在前"），该请求会带着 tools
-# 交给模型定案，于是 shoppilot_triage_to_model_total 与 shoppilot_llm_calls_total 各加一。
-# 那笔开销来自准入流量、有独立计数可查，不该记在被限流请求的账上——但必须能被解释。
+$drainGate.Wait(10000) | Out-Null
+Start-Sleep -Milliseconds 150
+
+$limitedProbes = 0; $admittedProbes = 0; $rejectedModelCalls = 0
+for ($j = 0; $j -lt 6; $j++) {
+    $beforeProbe = Metric 'shoppilot_llm_calls_total'
+    $body = (@{ query = $hotQuery } | ConvertTo-Json -Compress)
+    $wasLimited = $false
+    $probeStatus = 0
+    try {
+        $resp = Invoke-WebRequest -Method Post -Uri "$BaseUrl/api/v1/support/chat" `
+            -Headers @{ Authorization = "Bearer $burstToken"; 'X-Conversation-Id' = "plan-13-probe-$j" } `
+            -ContentType 'application/json; charset=utf-8' `
+            -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -UseBasicParsing -TimeoutSec 120 `
+            -SkipHttpErrorCheck
+        $probeStatus = [int]$resp.StatusCode
+        if ($probeStatus -eq 429) { $wasLimited = $true }
+    } catch {
+        throw
+    }
+    $deltaOne = [int]((Metric 'shoppilot_llm_calls_total') - $beforeProbe)
+    if ($wasLimited) {
+        $limitedProbes++
+        $rejectedModelCalls += $deltaOne
+    } elseif ($probeStatus -eq 200) {
+        $admittedProbes++
+    } else {
+        throw "burst 后探针出现非 200/429 状态：$probeStatus"
+    }
+}
+Assert-True ($limitedProbes -gt 0) "burst 后串行探针仍打出 $limitedProbes 个 429（admitted=$admittedProbes）"
+Assert-True ($rejectedModelCalls -eq 0) "被限流的 $limitedProbes 个探针请求模型调用为 0（实际 $rejectedModelCalls）"
+
+$drainJobs | Wait-Job -Timeout 120 | Out-Null
+$drain = @($drainJobs | Receive-Job)
+$drainLimited = @($drain | Where-Object { $_.Status -eq 429 }).Count
+$drainUnexpected = @($drain | Where-Object { $_.Status -notin @(200, 429) })
+Assert-True ($drain.Count -eq $drainCount) "drain 批次返回 $($drain.Count)/$drainCount 个结果"
+Assert-True ($drainUnexpected.Count -eq 0) "drain 批次只出现 200/429（异常 $($drainUnexpected.Count) 发）"
+$drainJobs | Remove-Job -Force
+Write-Host "  drain $drainCount 发：429 $drainLimited 个"
+
 # 只有真打出 429 之后限流计数器才会被 Micrometer 注册，所以先判 limited 再读它
+$limited += $limitedProbes + $drainLimited
 $rateDelta = if ($limited -gt 0) { [int]((Metric 'shoppilot_rate_limited_total') - $rate0) } else { 0 }
-$triageDelta = [int]((MetricOrZero 'shoppilot_triage_to_model_total') - $triage0)
 Assert-True ($rateDelta -eq $limited) "限流计数器与 429 数一致（$rateDelta == $limited）"
-Assert-True ($rejectedModelCalls -eq 0) "被限流的 $limited 个请求产生的模型调用为 0（实际 $rejectedModelCalls）"
-Write-Host "  准入 $admitted 个：缓存命中 $admittedCacheHit 个，模型调用 $admittedModelCalls 次，T0/T1 未定案升级 $triageDelta 次"
-Assert-True ($admittedModelCalls -eq 0 -or $triageDelta -gt 0) `
-    "准入请求产生的模型调用（$admittedModelCalls 次）都能由 T0/T1 未定案升级（$triageDelta 次）解释"
+Write-Host "  准入 $admitted 个：缓存命中 $admittedCacheHit 个；情绪分类 $sentimentDelta 次，T0/T1 未定案升级 $triageDelta 次"
 
 Write-Host "`n=== summary ===" -ForegroundColor Cyan
 function Show-DownEvidence([int]$port, [string]$pidFile, [string]$logFile) {

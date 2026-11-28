@@ -87,6 +87,7 @@ class SentimentGateTest {
         verifyNoInteractions(llm);
         // 条数与 LEXICON_ESCALATIONS 同步；改成 9 是票 54 加 EMO-ESC-09 的结果，不是放宽。
         assertEquals(9.0d, registry.get("shoppilot_sentiment_lexicon_decided_total").counter().count());
+        assertEquals(0.0d, sentimentLlmCalls(), "词典层定案不得记入第二层调用总账");
     }
 
     @Test
@@ -106,6 +107,9 @@ class SentimentGateTest {
             assertFalse(verdict.escalated(), "不许误升级: " + query);
             assertEquals(Emotion.UNCERTAIN, verdict.emotion(), "LLM 不可用时必须 fail-open: " + query);
         }
+        // 12 条词典未命中都真的发起了第二层调用，随后才因 LLM 不可用 fail-open。
+        assertEquals((double) NON_ESCALATIONS.size(), sentimentLlmCalls(),
+                "调过模型的 fail-open 也必须记入调用总账");
     }
 
     @Test
@@ -124,6 +128,7 @@ class SentimentGateTest {
         assertFalse(gate.evaluate("classify me 4").escalated(), "DISSATISFIED 不升");
         assertFalse(gate.evaluate("classify me 5").escalated(), "CALM 不升");
         verify(llm, never()).stream(any(), any());
+        assertEquals(5.0d, sentimentLlmCalls(), "五次第二层分类必须各记一笔调用");
     }
 
     @Test
@@ -137,6 +142,7 @@ class SentimentGateTest {
         assertTrue(gate.evaluate("围栏里的 JSON").escalated());
         assertFalse(gate.evaluate("纯散文").escalated());
         assertFalse(gate.evaluate("空回复").escalated());
+        assertEquals(3.0d, sentimentLlmCalls(), "解析失败与空回复也是已发起的调用");
     }
 
     @Test
@@ -148,6 +154,7 @@ class SentimentGateTest {
         assertFalse(verdict.escalated());
         verify(llm, never()).complete(any());
         verify(llm, never()).stream(any(), any());
+        assertEquals(0.0d, sentimentLlmCalls(), "perf 的 lexicon-only 路径不得记调用");
     }
 
     @Test
@@ -160,6 +167,7 @@ class SentimentGateTest {
         assertEquals("local-lexicon-only", verdict.source());
         verify(llm, never()).complete(any());
         verify(llm, never()).stream(any(), any());
+        assertEquals(0.0d, sentimentLlmCalls(), "local 的 lexicon-only 路径不得记调用");
     }
 
     /** 正对照：ADR 0043 只把第二层关在 local/perf，dev 仍保留语义情绪判断——否则「关掉第二层」会变成恒绿。 */
@@ -170,6 +178,7 @@ class SentimentGateTest {
         when(llm.complete(any())).thenReturn(reply("{\"emotion\":\"CALM\",\"confidence\":0.9}"));
         assertEquals(Emotion.CALM, gate.evaluate("帮我查一下订单什么状态了").emotion());
         verify(llm).complete(any());
+        assertEquals(1.0d, sentimentLlmCalls(), "dev 的第二层分类必须可独立分账");
     }
 
     /**
@@ -201,6 +210,7 @@ class SentimentGateTest {
         assertEquals("unknown-emotion-label", unknown.source());
         assertEquals(402, unknown.promptTokens());
         assertEquals(14, unknown.completionTokens());
+        assertEquals(3.0d, sentimentLlmCalls(), "三条已付费的 fail-open 各记一笔调用");
     }
 
     /** 调模型**之前**就收口的两条路（词典层定案 / local·perf 不启用第二层）照实记 0。 */
@@ -221,5 +231,9 @@ class SentimentGateTest {
 
     private static LlmTypes.Reply reply(String content, int promptTokens, int completionTokens) {
         return new LlmTypes.Reply(content, List.of(), promptTokens, completionTokens, null);
+    }
+
+    private double sentimentLlmCalls() {
+        return registry.get("shoppilot_sentiment_llm_calls_total").counter().count();
     }
 }

@@ -39,12 +39,14 @@
 - `.scratch/shoppilot-mvp/issues/240-r21-dev-matrix-accounting.md`
 - `.scratch/shoppilot-mvp/round64-spec-residual-hardening.md`
 - `.scratch/shoppilot-mvp/README.md`
+- `.scratch/shoppilot-mvp/registered-debt.md`（仅收口时把 R21 挪档）
 - `scripts/verify-plan-actions.ps1`
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/sentiment/SentimentGate.java`
 - `shoppilot-gateway/src/test/java/com/shoppilot/gateway/sentiment/SentimentGateTest.java`
 - `README.md`（仅指标名计数与 240 指标说明）
 - `docs/EVIDENCE.md`
 - `docs/STATUS.md`（生成）
+- `docs/PROJECT_PLAN.md`（仅当前执行方向指针）
 
 ## Acceptance criteria
 
