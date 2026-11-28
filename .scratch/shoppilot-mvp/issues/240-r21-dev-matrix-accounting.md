@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0034（情绪门）、0043（第二层限定 dev）、0091（程序范围）
-Status: implemented（2026-11-29，待独立 Verifier 与所有者签收）　Claimed by: Codex　Blocked by: 无
+Status: verified（2026-11-29 独立 Verifier PASS-with-registered-unmet，P0/P1 无；待所有者书面签收）　Claimed by: Codex　Blocked by: 无
 契约：[plans/240-r21-dev-matrix-accounting.md](../../plans/240-r21-dev-matrix-accounting.md)（2026-11-29 冻结）
 
 ## What to build
@@ -58,8 +58,10 @@ Status: implemented（2026-11-29，待独立 Verifier 与所有者签收）　Cl
     0.64–0.73s，探针天然能拿到回补令牌；Verifier 两次实测 `0×429`，drain
     压不住。改为上面的全窗口恒等式覆盖 burst 的全部 25 个 429；
   - 保留 `rate_limited` 增量 = 429 总数、拒绝请求零模型调用等原判据语义。
-- `README.md` 唯一指标名计数 **79/81 → 80/82**，并登记新指标口径；
-  `docs/PROJECT_PLAN.md` 的 frontier 指针改指 round64。
+- `README.md` 唯一指标名计数 **79/81 → 80/82**，并登记新指标口径。
+- `docs/PROJECT_PLAN.md` 不在本票 Allowlist：已验证
+  `git diff 2af373f..HEAD -- docs/PROJECT_PLAN.md` 为空（上一轮越界改动已在
+  修订 1 回退，累计净 diff 为零）。
 
 **验收证据（修订 1 后重跑；提交见签收记录）**
 
@@ -73,12 +75,30 @@ Status: implemented（2026-11-29，待独立 Verifier 与所有者签收）　Cl
   - `sentiment=5 == admitted=5` 与 `llm=5 == sentiment 5 + triage 0`
     同时成立，覆盖全部 25 个 429；
   - `shoppilot_rate_limited_total` 增量 **25 == 25**。
-  - 原始输出 `logs/round64-240-plan-dev-final.out`（本机，不入库）。
+  - 原始输出 `logs/round64-240-plan-dev-rev1.out` 与
+    `logs/round64-240-plan-dev-rev2.out`（本机，不入库）；
+    `logs/round64-240-plan-dev-final.out` 是修订前失败读数
+    （`6×429` / `rate_limited=31`），不再作为本票证据引用。
 - 修订 1 后连续两次重跑均通过；两次合计 token 增量 **19,601**
   （`ops/circuit` 330,244→349,845，每次约 9.8k；本地预算临时抬到 600k，
   未改仓库默认值）。
 - 文档真值：`python scripts/verify_doc_truth.py`、`gen_status.py --check`、
   `check_doc_links.py` 全过；`check-ps-syntax.ps1` files=40 errors=0。
+
+**独立 Verifier 裁决（2026-11-29，HEAD `5057e69`）**
+
+- 结论：**PASS-with-registered-unmet**；P0 无、P1 无。
+- AC1–AC8 全部 PASS；AC9 的 Verifier 部分 PASS，余下只有所有者书面签收。
+- Verifier 亲跑：窄测 `SentimentGateTest` 10/10；语法门禁 files=40/errors=0；
+  文档三门禁全过；`verify-plan-actions.ps1 -Profile dev` 连续两次 PASS，
+  两次均为 `25×429 + 5×200`、`sentiment=5 == admitted=5`、
+  `llm=5 == sentiment 5 + triage 0`、`rate_limited=25`。
+- Verifier 本轮未重跑全仓 verify：`git diff 7ae1c32..HEAD -- '*.java'` 为空，
+  900 tests / 147 suites 对应同一份 Java 字节码。
+- Verifier 指出的两处 P2 文档漂移（`PROJECT_PLAN` 越界叙述、旧 `final.out`
+  日志）已随本提交修正，不涉及代码或判据。
+- 未合并、未推送、未重置预算；分支保持
+  `codex/240-r21-dev-matrix-accounting`。
 
 **三个现场追问**
 
