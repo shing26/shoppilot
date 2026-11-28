@@ -29,7 +29,8 @@ R1 / R3 / R8 维持登记；第三波 242–243 等第二波收口后重新确�
 
 **执行状态（2026-11-29）**：240 已由所有者书面签收并合并 `2ec283a`
 （独立 Verifier `PASS-with-registered-unmet`，P0/P1 无）；票 238（U11）
-已完成同一 warm 窗口 3/3 取样，**无代码改动**，待独立 Verifier 与所有者签收。
+已完成同一 warm 窗口 3/3 取样并通过独立 Verifier
+（`PASS-with-registered-unmet`，P0/P1 无；**无代码改动**），待所有者书面签收。
 
 ## 2. 本波共同纪律
 

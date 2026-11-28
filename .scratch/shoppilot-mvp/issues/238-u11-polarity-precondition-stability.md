@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0006（写回资格）、0018（L1-only 写回）、0031（验收触发）、0091（程序范围）
-Status: implemented（2026-11-29，warm 窗口 3/3 通过；待独立 Verifier 与所有者签收）　Claimed by: Codex　Blocked by: 240（已合并 `2ec283a`）
+Status: verified（2026-11-29 独立 Verifier PASS-with-registered-unmet，P0/P1 无；待所有者书面签收）　Claimed by: Codex　Blocked by: 240（已合并 `2ec283a`）
 契约：[plans/238-u11-polarity-precondition-stability.md](../../plans/238-u11-polarity-precondition-stability.md)（2026-11-29 冻结）
 
 ## What to build
@@ -78,3 +78,20 @@ Status: implemented（2026-11-29，warm 窗口 3/3 通过；待独立 Verifier �
 - 不覆盖冷启动窗口（首次请求加载 3B/bge-m3 的延迟）；本票只覆盖 warm。
 - 不证明其它机器或 `MAX_LOADED_MODELS>1` 的行为。
 - 不新增缓存层代码或用例；AC5 的条件分支未触发。
+
+**独立 Verifier 裁决（2026-11-29，HEAD `81bdbb2`）**
+
+- 结论：**PASS-with-registered-unmet**；P0 无、P1 无（首轮唯一 P1 为
+  `docs/EVIDENCE.md` 日志通配符覆盖不全，已在 `81bdbb2` 修为三个完整路径
+  并复核关闭）。
+- Verifier 亲跑同一 warm 窗口 3 次，全部 exit 0；逐次读数：
+  源问法第二次 `L1`、L2 前置第 1 次 `L2`、探针 A `POLICY_RETURN`/`NONE`
+  守卫 +1（3→4→5→6）、探针 B `L2` 且答案≠源、`l1only/dropped` 全程 0/0。
+- AC1–AC3、AC6 PASS；AC4/AC5 因无 exit 3 为 N/A，条件修复分支未触发。
+- `git diff main..HEAD --name-only` 仅 6 个文档/tracker 文件，全部在
+  Allowed paths；无 Java、脚本、配置或 `STATUS.md` 改动；
+  `scripts/verify-polarity.ps1` 相对 `main` 零 diff。
+- 文档三门禁、`check-ps-syntax.ps1`、`git diff --check` 全过；
+  `git status --short` 空。
+- 未合并、未推送、未重置预算；分支
+  `codex/238-u11-polarity-precondition`。
