@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0006（写回资格）、0018（L1-only 写回）、0031（验收触发）、0091（程序范围）
-Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS-with-registered-unmet，P0/P1 无；合并 `8485fc2`）　Claimed by: Codex　Blocked by: 240（已合并 `2ec283a`）
+Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS-with-registered-unmet，P0/P1 无；合并 `8485fc2`；`ci-subset` `46179361615` success）　Claimed by: Codex　Blocked by: 240（已合并 `2ec283a`）
 契约：[plans/238-u11-polarity-precondition-stability.md](../../plans/238-u11-polarity-precondition-stability.md)（2026-11-29 冻结）
 
 ## What to build
@@ -103,3 +103,5 @@ Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS-with-regi
 - 分支提交：`c4005aa`（开票 + 3/3 取样证据）、`81bdbb2`（修正证据指针）、
   `3ce0731`（Verifier 裁决记录）。
 - 本票无代码改动；合并内容仅契约、票面、tracker、spec 与 EVIDENCE。
+- 合并与收口推送后 `ci-subset` run `46179361615` **success**
+  （HEAD `4897a73`）。
