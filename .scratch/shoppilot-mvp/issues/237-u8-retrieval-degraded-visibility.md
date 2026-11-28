@@ -54,6 +54,7 @@ Status: done（2026-11-29 所有者签收；实现提交 `3da732e`；独立 Veri
   同步 `POST /api/v1/support/chat` 返回 `degraded=true`（Boolean、
   `POLICY_RETURN`、5 条引用、无 `fallbackReason`）；SSE `done` 帧同样
   `degraded=true`。正常路径 false 由 JVM 用例钉住。验证后已停临时栈。
+- CI：`ci-subset` run `46188492328` success（合并提交 `5b64d37`）。
 - 文档三门禁与 `git diff --check` 在提交前执行；`README.md` / `docs/TUNING_PLAN.md`
   的测试计数换代到 **903/149**（契约修订 1）。根 README 的外部展示行与整文件
   CRLF 改动不属于本票，提交使用基于 HEAD 的干净 blob，只含计数换代。
