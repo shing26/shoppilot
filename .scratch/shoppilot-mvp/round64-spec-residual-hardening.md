@@ -27,9 +27,9 @@ Status: Open
 
 R1 / R3 / R8 维持登记；第三波 242–243 等第二波收口后重新确认。
 
-**执行状态（2026-11-29）**：240 已通过独立 Verifier
-（`PASS-with-registered-unmet`，P0/P1 无）；待所有者书面签收后才可合并并
-标记 done。
+**执行状态（2026-11-29）**：240 已由所有者书面签收并合并 `2ec283a`
+（独立 Verifier `PASS-with-registered-unmet`，P0/P1 无）；下一步为票 238
+（U11），先冻结契约再实现。
 
 ## 2. 本波共同纪律
 

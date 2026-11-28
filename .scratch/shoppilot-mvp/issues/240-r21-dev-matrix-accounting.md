@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0034（情绪门）、0043（第二层限定 dev）、0091（程序范围）
-Status: verified（2026-11-29 独立 Verifier PASS-with-registered-unmet，P0/P1 无；待所有者书面签收）　Claimed by: Codex　Blocked by: 无
+Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS-with-registered-unmet，P0/P1 无；合并 `2ec283a`）　Claimed by: Codex　Blocked by: 无
 契约：[plans/240-r21-dev-matrix-accounting.md](../../plans/240-r21-dev-matrix-accounting.md)（2026-11-29 冻结）
 
 ## What to build
@@ -97,8 +97,15 @@ Status: verified（2026-11-29 独立 Verifier PASS-with-registered-unmet，P0/P1
   900 tests / 147 suites 对应同一份 Java 字节码。
 - Verifier 指出的两处 P2 文档漂移（`PROJECT_PLAN` 越界叙述、旧 `final.out`
   日志）已随本提交修正，不涉及代码或判据。
-- 未合并、未推送、未重置预算；分支保持
-  `codex/240-r21-dev-matrix-accounting`。
+- Verifier 裁决时未合并、未推送、未重置预算；分支为
+  `codex/240-r21-dev-matrix-accounting`（后续签收合并见下）。
+
+**签收与合并（2026-11-29）**
+
+- 所有者书面签收；以 `--no-ff` 合并为 `2ec283a`
+  （`merge: round64 dev 矩阵分账（票 240，所有者签收）`）。
+- 分支实现提交：`7ae1c32`（判据与计数器）、`5057e69`（全窗口分账）、
+  `b7c43eb`（Verifier 记录与证据指针）。
 
 **三个现场追问**
 
