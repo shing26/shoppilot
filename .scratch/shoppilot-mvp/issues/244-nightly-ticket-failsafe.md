@@ -2,7 +2,7 @@
 
 Round: 64（工装修复，不占第三波）
 ADR: 0083（真实依赖集成层）、0091（内部试用就绪）
-Status: done（2026-11-30；nightly `46311123015` success；8 条 IT 实跑 0 skip）
+Status: done（2026-11-30；nightly `46311123015` success；8 条 IT 实跑 0 skip；合并 `76f0d5a`；main `ci-subset` `46312236030` / `nightly` `46312301752` 均 success）
 Claimed by: Codex　Blocked by: 无
 契约：无（测试工装修复；按 AGENTS.md「测试微调」免冻结契约与独立 Verifier；不改业务代码/判据）
 
@@ -49,6 +49,8 @@ Claimed by: Codex　Blocked by: 无
 - GitHub nightly（权威，分支 `codex/nightly-ticket-failsafe`，HEAD `0d7a3b3`）：
   run `46311123015` success；`PostgresSchemaIT` 3/3、`PostgresTicketFlowIT` 2/2、
   `RedisStreamsIT` 3/3；汇总 **8/0/0/0**。
+- 合并后在 `main` 复跑：`ci-subset` run `46312236030` success（907/149）；
+  nightly run `46312301752` success，`PostgresTicketFlowIT` 2/2、汇总 **8/0/0/0**。
 - 全仓默认档：BOM 只改 test scope；改动前
   `.\mvnw.cmd -B -ntp verify` 已 BUILD SUCCESS（907/149）；nightly 的 `verify`
   阶段在 clean runner 上再次全量通过。
