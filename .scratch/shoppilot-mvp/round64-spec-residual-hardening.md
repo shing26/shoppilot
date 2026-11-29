@@ -50,8 +50,9 @@ R1 / R3 / R8 维持登记；第三波 242–243 等第二波收口后重新确�
 全仓 **907/149**；产物
 `loadtest/results/ladder-mix80-perf-20261129-134944-u10.csv`。
 **边界**：`退款审核要几天` 的 gold 是 `ACTION_REFUND`，当前仍
-`UNKNOWN`，本票只保证不被 T0 吸成政策；独立 Verifier 与所有者签收前
-不写 done。
+`UNKNOWN`，本票只保证不被 T0 吸成政策。独立 Verifier 已 **PASS**
+（P0/P1 无；首轮两项 P1 已整改：AsyncLoadGen 加 `workerIndex`、
+AC6 三档四项补齐），待所有者书面签收后才写 done。
 
 ## 2. 本波共同纪律
 

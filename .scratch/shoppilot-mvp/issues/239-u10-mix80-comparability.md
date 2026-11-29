@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0003（缓存准入）、0007（意图判定）、0068（跨店共享）、0084（命中判据）、0091（程序范围）
-Status: implemented（Verifier 首轮 FAIL，P1 已整改待复验）　Claimed by: Codex　Blocked by: 237（已合并）
+Status: implemented（独立 Verifier PASS，待所有者签收）　Claimed by: Codex　Blocked by: 237（已合并）
 契约：[plans/239-u10-mix80-comparability.md](../../plans/239-u10-mix80-comparability.md)（2026-11-29 冻结）
 
 ## What to build
@@ -111,3 +111,21 @@ Status: implemented（Verifier 首轮 FAIL，P1 已整改待复验）　Claimed 
   09-08 final `21,345 / 16,682 / 16,682 / 0.7815`；
   10-18 onepost `39,680 / 20,487 / 20,453 / 0.5159`；
   本轮 100 并发 `33,636 / 29,550 / 29,451 / 0.8773`。
+
+**独立 Verifier 复验（2026-11-29，HEAD `0eb9d29`）：PASS，P0/P1 清零**
+
+- P1-1 关闭：`AsyncLoadGen.java:114` 捕获 `workerIndex`，会话号/幂等键
+  均含 `RUN_ID + workerIndex + tenant + seq`。Verifier 用仓库外临时 HTTP
+  桩抓取实际请求头：`--concurrency 6`（3 账号）2 s，**2,592 请求 /
+  2,592 会话号 / 2,592 幂等键 / 0 重复组**；真实网关冒烟
+  `ok=94, failed=0`；`unittest` 6/6。
+- P1-2 关闭：`docs/EVIDENCE.md` 独立 AC6 行与票面 Handoff 均含三档四项，
+  逐值与源 CSV 一致。
+- 全仓 `mvnw verify` 由 Verifier 重跑：**907 tests / 149 suites**，
+  0 failures / 0 errors / 0 skipped，`T0RuleLayerTest` 68/68。
+- 文档门禁、PS 语法、`git diff` 全 exit 0；活体
+  `perf/MockLLM/mock://none`、`tokensUsedToday=460,784` 不变，
+  HOT_EXACT 8/8 第二次 L1。
+- AC5 未由复验轮重跑 3×60 s；依据是发压器/网关/产物逐字节同源，
+  首轮 Verifier 复跑三档 `0.8789 / 0.8812 / 0.8793`、
+  `failure=0`、`rate_limited=0`。
