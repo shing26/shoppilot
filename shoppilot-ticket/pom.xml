@@ -133,6 +133,15 @@
               <includes>
                 <include>**/*IT.java</include>
               </includes>
+              <!--
+                spring-boot:repackage 在 package 阶段把主 artifact 换成 fat jar；
+                failsafe 在 integration-test 阶段会把它放进 fork classpath，根上找不到
+                BOOT-INF/classes 里的本模块类（Ticket 等）。显式补 target/classes，
+                让 IT 与 surefire 一样读刚编译的类，而不是 fat jar。
+              -->
+              <additionalClasspathElements>
+                <additionalClasspathElement>${project.build.outputDirectory}</additionalClasspathElement>
+              </additionalClasspathElements>
             </configuration>
             <executions>
               <execution>

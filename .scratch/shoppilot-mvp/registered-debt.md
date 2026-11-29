@@ -36,6 +36,14 @@
 > U8 的降级可见性半格已由票 237 签收合并 `5b64d37`（独立 Verifier PASS，
 > P0/P1 无；旧 L1 边界保留、随 TTL 换代并移入第一节）；U10 仍按登记状态读。
 
+> **2026-11-30 复核（票 244）**：nightly Testcontainers 集成层自 2026-11-24 起
+> 6 连红已关闭。两层根因：① `spring-boot:repackage` 的 fat jar 让 failsafe
+> classpath 根上没有 `Ticket`（ClassNotFound）；② Testcontainers 1.19.8 发
+> Docker API 1.32，runner 要求 ≥1.40 导致 8 条 IT 全 skip。修法：failsafe 补
+> `target/classes`；根 POM 先导入 `testcontainers-bom:1.21.4`；
+> `PostgresTicketFlowIT` 每次仓储调用套 `TransactionTemplate`。nightly
+> `46311123015` success，8 条 IT **0 skip**。详见票 244。
+
 ## 一、已关闭（留档，因为它们证明过这条路走得通）
 
 | 项 | 结论 |
