@@ -35,6 +35,16 @@
 
   <dependencyManagement>
     <dependencies>
+      <!-- Docker 29 要求 API >=1.40；Spring Boot 3.3.5 管理的 Testcontainers 1.19.8
+           仍发 1.32，nightly 会把 8 条 IT 全部 skip。1.21.4 先试 1.44、旧引擎回退 1.32。
+           导入顺序在前：同名依赖由先声明的 BOM 胜出。 -->
+      <dependency>
+        <groupId>org.testcontainers</groupId>
+        <artifactId>testcontainers-bom</artifactId>
+        <version>1.21.4</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
       <dependency>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-dependencies</artifactId>
