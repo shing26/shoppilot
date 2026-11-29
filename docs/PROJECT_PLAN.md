@@ -25,6 +25,12 @@
 > **frontier 为空**；第三波 242–243 未开票，等真实试用反馈与所有者确认。
 > 本文的 221 tests 等数字是历史落点，不是现状。
 
+> **2026-11-30 试用包就绪**：票 245 交付 [`docs/trial/`](trial/README.md)
+> 四件套（90 分钟流程、T01–T10 脚本、反馈表、P0/P1/P2 模板），dry-run
+> 买家端 14/14、坐席端 30/30、幂等门禁 exit 0。frontier 从「空」进入
+> **内部试用执行**：下一步 2–3 名内部用户连续试用，第 7 天按 ADR 0091 五条
+> 复盘；242/243 仍只由试用证据触发，不提前开票。
+
 **Execution status (2026-09-17):** Task 1-7 已落地；本地 JVM verify 为 `3 + 12 + 206 = 221` 全绿，`verify_eval_judge` 为 `40/40`，收口审计 `PASS 93 / FAIL 0 / SKIP 2`（共 95 项）。CI run `35104751284` 成功后，tag `v1.0.0` 已指向 release commit `7f4334c` 并完成冻结公告。独立 cold-read 已判 `PASS as a three-minute introduction`；Task 6 八站路线、站点课程与证据速查卡已落地，Task 8 的 portfolio / interview 门禁已核对。
 
 > **换代指针（2026-09-28）**：**本计划已执行完毕，本文的 baseline 与上面的 Execution status 都是 2026-09-17 的历史落点，不要再当现状读。** 冻结之后 round17 – round22 六轮重开（全部走**所有者显式政策覆盖**，见 `RELEASE.md` 的 Freeze policy 第 4 条与各轮 ADR），当前状态以 [`DELIVERY.md`](../DELIVERY.md)、[`RELEASE.md`](../RELEASE.md) 与 tracker `.scratch/shoppilot-mvp/README.md` 为准。本文件保留的是**交付方向与八站路线**——那部分仍然有效。
