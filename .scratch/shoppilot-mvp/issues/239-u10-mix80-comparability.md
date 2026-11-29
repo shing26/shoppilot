@@ -2,7 +2,7 @@
 
 Round: 64（内部试用就绪第二波；ADR 0091）
 ADR: 0003（缓存准入）、0007（意图判定）、0068（跨店共享）、0084（命中判据）、0091（程序范围）
-Status: implemented（独立 Verifier PASS，待所有者签收）　Claimed by: Codex　Blocked by: 237（已合并）
+Status: done（2026-11-29 所有者书面签收；独立 Verifier PASS，P0/P1 无；合并 `7c6849e`；`ci-subset` `46247429976` success）　Claimed by: Codex　Blocked by: 237（已合并）
 契约：[plans/239-u10-mix80-comparability.md](../../plans/239-u10-mix80-comparability.md)（2026-11-29 冻结）
 
 ## What to build
@@ -129,3 +129,13 @@ Status: implemented（独立 Verifier PASS，待所有者签收）　Claimed by:
 - AC5 未由复验轮重跑 3×60 s；依据是发压器/网关/产物逐字节同源，
   首轮 Verifier 复跑三档 `0.8789 / 0.8812 / 0.8793`、
   `failure=0`、`rate_limited=0`。
+
+**签收与合并（2026-11-29）**
+
+- 所有者书面签收「签收 239」。
+- 以 `--no-ff` 合并为 `7c6849e`
+  （`merge: round64 mix80 压测工装可比性（票 239，所有者签收）`）。
+- 合并与推送后 `ci-subset` run `46247429976` **success**
+  （HEAD `7c6849e`；Handoff golden set 25s、Build and JVM tests 2m53s）。
+- 分支 `codex/239-u10-mix80-comparability` 已合并；根 `README.md` 的外部
+  展示行/CRLF 改动仍未入库。

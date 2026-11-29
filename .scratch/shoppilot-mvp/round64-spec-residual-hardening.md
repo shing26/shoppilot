@@ -1,7 +1,7 @@
 # round64：内部试用就绪（第二波：验收判据与存量硬化）
 
 Round: 64（**所有者 2026-11-29 确认第二波，并按调整顺序执行**）
-Status: Open
+Status: Closed（第二波）
 边界声明：本文件只冻结范围与顺序，不代表任何票已实现。每张票仍以
 `plans/<id>-*.md` 的 Allowlist / AC / Verify / Forbidden 为准。
 
@@ -52,7 +52,8 @@ R1 / R3 / R8 维持登记；第三波 242–243 等第二波收口后重新确�
 **边界**：`退款审核要几天` 的 gold 是 `ACTION_REFUND`，当前仍
 `UNKNOWN`，本票只保证不被 T0 吸成政策。独立 Verifier 已 **PASS**
 （P0/P1 无；首轮两项 P1 已整改：AsyncLoadGen 加 `workerIndex`、
-AC6 三档四项补齐），待所有者书面签收后才写 done。
+AC6 三档四项补齐）；所有者 2026-11-29 书面签收，已合并 `7c6849e`，
+`ci-subset` `46247429976` success。**round64 第二波五票全部收口。**
 
 ## 2. 本波共同纪律
 
