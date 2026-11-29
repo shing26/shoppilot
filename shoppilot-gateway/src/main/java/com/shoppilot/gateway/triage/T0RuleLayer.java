@@ -50,6 +50,17 @@ public class T0RuleLayer {
     private static final List<String> SHIPPING_POLICY_WORDS = List.of("发什么快递", "哪家快递", "多久发货", "几天发货", "什么时候发货", "包邮", "偏远");
 
     /**
+     * 退款时限问法（票 239 / U10）：只收「退款/退钱/返款/钱 + 时间词 + 到账/退回」。
+     *
+     * <p>不能把裸「退款」加进政策词表：{@code 退款到账了吗} 是动作状态，
+     * {@code 退款审核要几天} 的 gold 是 {@code ACTION_REFUND}。这条正则要求
+     * 句中同时出现时间词与到账/退回语义，才把它当政策时限问法。
+     */
+    private static final Pattern REFUND_TIMELINE = Pattern.compile(
+            "(?:退款|退钱|返款|退回的钱|钱).{0,4}(?:多久|几天|几个工作日|多长时间|什么时候|何时)"
+                    + ".{0,4}(?:到账|退回|返还|退到|到)");
+
+    /**
      * 政策形状词（round37 安全网）：T0/T1 把一句政策诉求误判成 UNKNOWN 时，仍要能把它送回
      * 检索与空召回出口。只收**政策语义**词，不收“商品 / 推荐 / 卖什么”这类一般问答词——
      * 否则「店铺推荐什么商品」又会被灌进无关条款。
@@ -348,7 +359,8 @@ public class T0RuleLayer {
         if (query == null || query.isBlank()) {
             return false;
         }
-        return containsAny(query, FRESH_WORDS) || containsAny(query, PROMO_WORDS)
+        return REFUND_TIMELINE.matcher(query).find()
+                || containsAny(query, FRESH_WORDS) || containsAny(query, PROMO_WORDS)
                 || containsAny(query, RETURN_WORDS) || containsAny(query, SHIPPING_POLICY_WORDS)
                 || containsAny(query, POLICY_SHAPE_WORDS) || containsHotelWord(query);
     }
@@ -384,6 +396,9 @@ public class T0RuleLayer {
     }
 
     private Intent policyIntent(String query) {
+        if (REFUND_TIMELINE.matcher(query).find()) {
+            return Intent.POLICY_RETURN;
+        }
         if (containsAny(query, FRESH_WORDS)) {
             return Intent.POLICY_FRESH;
         }

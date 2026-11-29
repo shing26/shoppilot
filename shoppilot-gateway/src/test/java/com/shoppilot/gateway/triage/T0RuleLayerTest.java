@@ -23,6 +23,8 @@ class T0RuleLayerTest {
             "发什么快递, POLICY_SHIPPING",
             "跨店满减怎么算, POLICY_PROMO",
             "生鲜坏了怎么赔, POLICY_FRESH",
+            "退款多久到账, POLICY_RETURN",
+            "退款一般几个工作日到账, POLICY_RETURN",
             "几点可以办理入住, POLICY_HOTEL",
             "退房时间是几点, POLICY_HOTEL",
             "订错了能免费取消吗, POLICY_HOTEL",
@@ -35,6 +37,16 @@ class T0RuleLayerTest {
         assertThat(result.intent()).isEqualTo(expected);
         assertThat(result.cacheAdmissible()).isTrue();
         assertThat(result.layer()).isEqualTo("T0");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "退款到账了吗",
+            "退款审核要几天",
+    })
+    @DisplayName("票 239：动作状态与审核时长的 gold 不能被退款时限规则吸成政策")
+    void refundStatusOrReviewTimeIsNotT0Policy(String query) {
+        assertThat(layer.classify(query)).isEmpty();
     }
 
     // ---- R7：T002 门店细则的「看照片不能定责」升级 -------------------------------------------

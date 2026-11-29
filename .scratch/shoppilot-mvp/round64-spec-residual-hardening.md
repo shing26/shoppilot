@@ -39,6 +39,21 @@ R1 / R3 / R8 维持登记；第三波 242–243 等第二波收口后重新确�
 旧 L1 `sourceDocs` 边界只登记不回填。窄测 42/42、全仓 **903/149**；
 活体降级栈同步与 SSE 均 `degraded=true`。下一票为 239（U10）。
 
+**239 实现状态（2026-11-29，待独立 Verifier）**：`loadtest/request_ids.py`
+把 Locust 会话号改为运行 ID + PID + 单调序号、幂等键独立 UUID；
+`AsyncLoadGen` 加运行级 UUID。当前 HEAD 8 条热点中唯一残留
+`退款多久到账`（`UNKNOWN/NONE`）由 T0 窄正则收口为
+`POLICY_RETURN`，活体 8/8 第二次 `cacheLayer=L1`；
+`退款到账了吗` 仍 `ACTION_REFUND` + 槽位追问。`perf` 复跑
+100/200/400：总拦截率 **0.8773 / 0.8785 / 0.8791**，
+准入内命中 **0.9986 / 1.0 / 1.0**，三档 0 失败 0 限流。
+全仓 **907/149**；产物
+`loadtest/results/ladder-mix80-perf-20261129-134944-u10.csv`。
+**边界**：`退款审核要几天` 的 gold 是 `ACTION_REFUND`，当前仍
+`UNKNOWN`，本票只保证不被 T0 吸成政策。独立 Verifier 已 **PASS**
+（P0/P1 无；首轮两项 P1 已整改：AsyncLoadGen 加 `workerIndex`、
+AC6 三档四项补齐），待所有者书面签收后才写 done。
+
 ## 2. 本波共同纪律
 
 - 判据、gold、阈值、分母、`judge()` 零触碰；不为变绿放宽断言。
