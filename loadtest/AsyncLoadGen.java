@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -25,6 +26,8 @@ import java.util.concurrent.atomic.LongAdder;
  * 输出一行 JSON：并发、模型、窗口内成功数、QPS、p50/p95/p99、错误数。
  */
 public final class AsyncLoadGen {
+
+    private static final String RUN_ID = UUID.randomUUID().toString().substring(0, 12);
 
     private static final String[] HOT = {
             "发什么快递", "七天无理由怎么算", "跨店满减怎么算", "生鲜坏了怎么赔",
@@ -108,6 +111,7 @@ public final class AsyncLoadGen {
             List<Long> mine = new ArrayList<>(64);
             samples.add(mine);
             String[] account = accounts.get(worker % accounts.size());
+            int workerIndex = worker;
             workers.add(Thread.ofVirtual().name("load-" + worker).start(() -> {
                 long id = 0;
                 while (System.nanoTime() < stopAt) {
@@ -117,12 +121,15 @@ public final class AsyncLoadGen {
                     boolean success = false;
                     try {
                         String body = "{\"query\":\"" + query + "\",\"idempotencyToken\":\"async-"
-                                + seq + "-" + ThreadLocalRandom.current().nextInt(1_000_000) + "\"}";
+                                + RUN_ID + "-" + workerIndex + "-" + account[0] + "-" + seq + "-"
+                                + ThreadLocalRandom.current().nextInt(1_000_000) + "\"}";
                         HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint + "/api/v1/support/chat"))
                                 .timeout(Duration.ofSeconds(120))
                                 .header("Content-Type", "application/json; charset=utf-8")
                                 .header("Authorization", "Bearer " + account[2])
-                                .header("X-Conversation-Id", "async-" + account[0] + "-" + seq)
+                                .header("X-Conversation-Id",
+                                        "async-" + RUN_ID + "-" + workerIndex + "-"
+                                                + account[0] + "-" + seq)
                                 .POST(HttpRequest.BodyPublishers.ofString(body))
                                 .build();
                         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());

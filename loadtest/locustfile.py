@@ -23,9 +23,14 @@ import itertools
 import json
 import os
 import random
+import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from locust import HttpUser, between, task
+
+from request_ids import MINTER
 
 TRAFFIC_MODEL = os.environ.get("SHOPPILOT_TRAFFIC_MODEL", "l1").strip().lower()
 TENANT_MODE = os.environ.get("SHOPPILOT_TENANT_MODE", "mixed").strip().lower()
@@ -168,9 +173,9 @@ class ShopPilotUser(HttpUser):
         started = time.perf_counter()
         with self.client.post(
                 "/api/v1/support/chat",
-                json={"query": query, "idempotencyToken": f"perf-{int(time.time() * 1000)}-{random.randint(0, 999999)}"},
+                json={"query": query, "idempotencyToken": MINTER.idempotency()},
                 headers={"Authorization": f"Bearer {self.token}",
-                         "X-Conversation-Id": f"perf-{self.customer}-{int(started)}"},
+                         "X-Conversation-Id": MINTER.conversation(self.customer)},
                 name=f"chat[{kind}]",
                 catch_response=True,
                 timeout=120,

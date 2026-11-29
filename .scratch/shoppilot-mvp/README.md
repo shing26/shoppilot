@@ -9,7 +9,7 @@
 ## 当前状态
 
 - 当前交付路线见 [`docs/PROJECT_PLAN.md`](../../docs/PROJECT_PLAN.md) 与 [`ADR 0091`](../../docs/adr/0091-internal-trial-hardening-program.md)：完成线是「内部试用就绪」，不是 13 项全清或生产上线。
-- **当前 frontier（2026-11-29）**：**round63 第一波已正式收口，round64 第二波进行中**。234 `fbaccd2`、235 `dce6909`、236 `86451c2` 均已签收合并；退款 10 次脊柱 **10/10 PASS**（8 normal + 2 degraded；0 谎报、0 串号、0 重复退款；token 90,064），证据见 [`eval/results/refund-spine-20261129/`](../../eval/results/refund-spine-20261129/)。第二波按所有者调整顺序 **240 → 238 → 241 → 237 → 239** 执行；**240 已签收合并 `2ec283a`**；**238 已签收合并 `8485fc2`**；**241（R15 选项 A）已签收合并 `bc50847`（dev 定向 10/10、无代码改动；R15 按缺陷闭合，全量 180 未复跑）**；**237（U8）已签收合并 `5b64d37`（Verifier PASS，P0/P1 无；同步/SSE 双通道 degraded）**；**frontier = {239}（U10）**；第三波 242–243 未开票；R1 / R3 / R8 维持登记。
+- **当前 frontier（2026-11-29）**：**round63 第一波已正式收口，round64 第二波进行中**。234 `fbaccd2`、235 `dce6909`、236 `86451c2` 均已签收合并；退款 10 次脊柱 **10/10 PASS**（8 normal + 2 degraded；0 谎报、0 串号、0 重复退款；token 90,064），证据见 [`eval/results/refund-spine-20261129/`](../../eval/results/refund-spine-20261129/)。第二波按所有者调整顺序 **240 → 238 → 241 → 237 → 239** 执行；**240 已签收合并 `2ec283a`**；**238 已签收合并 `8485fc2`**；**241（R15 选项 A）已签收合并 `bc50847`（dev 定向 10/10、无代码改动；R15 按缺陷闭合，全量 180 未复跑）**；**237（U8）已签收合并 `5b64d37`（Verifier PASS，P0/P1 无；同步/SSE 双通道 degraded）**；**239（U10）已实现，待独立 Verifier**：会话号/幂等键逐请求唯一，`退款多久到账` 由 T0 窄规则收口，`perf` mix80 100/200/400 总拦截率 **0.8773/0.8785/0.8791**、准入内命中 **0.9986/1.0/1.0**，三档 0 失败 0 限流；`退款审核要几天` 的 `ACTION_REFUND` 意图级差距保留登记；第三波 242–243 未开票；R1 / R3 / R8 维持登记。
 - `v1.0.0` 已冻结，tag `v1.0.0` 指向 CI run `35104751284` 验证通过的 release commit `7f4334c`；默认不开功能票，重开条件见 ADR 0030 五条与 ADR 0031 的面试反馈触发；round17（票 34-41）按 ADR 0033 记录的所有者政策覆盖执行；编排层选型与 provider 缝的触发线见 ADR 0032。
 - 2026-09-16：v1.0 release candidate 的 ADR、release note、3 分钟作品集与票 21-32 问答补录均已落地；本地 JVM verify 221 绿、量具 40/40、收口审计 `PASS 93 / FAIL 0 / SKIP 2`。
 - 2026-09-18：round16 质量轮增加网关主链路 JVM 集成缝，当前 JVM verify 为 `3 + 12 + 209 = 224` 绿；历史 round14/round15 的 221 读数仍保留为当时落点。
@@ -266,7 +266,15 @@
   `retrieved.degraded()`；旧 L1 缺 `sourceDocs` 只登记不回填。窄测 42/42、
   全仓 **903 tests / 149 suites**；活体降级栈同步与 SSE 均 `degraded=true`。
   独立 Verifier **PASS**（P0/P1 无；首轮 P1 台账提前关闭已整改）。
-  frontier = {239}（U10）。
+  下一票为 239（U10）。
+
+- **2026-11-29 票 239（U10）已实现，待独立 Verifier**：Locust 会话号
+  改为运行 ID + PID + 单调序号、幂等键独立 UUID；`AsyncLoadGen` 加运行级
+  UUID；T0 补窄的退款时限正则，8/8 热点第二次 `cacheLayer=L1`。
+  `perf` mix80 100/200/400 总拦截率 **0.8773 / 0.8785 / 0.8791**，
+  准入内命中 **0.9986 / 1.0 / 1.0**，三档 0 失败 0 限流；
+  全仓 **907 tests / 149 suites**。产物
+  `loadtest/results/ladder-mix80-perf-20261129-134944-u10.csv`。
 
 ## Round 与 Spec
 
