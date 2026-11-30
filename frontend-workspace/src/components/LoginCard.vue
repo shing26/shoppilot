@@ -25,7 +25,7 @@ function toggleLogin() {
 <template>
   <section class="login-wrap">
     <div class="login-brand">
-      <div class="login-mark">SP</div>
+      <div class="login-mark">AC</div>
       <p class="eyebrow">坐席工作台</p>
       <h1>让每一张售后工单<br>都有交接、有结论</h1>
       <p class="brand-lede">
