@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ShopPilot 调试台</title>
+<title>Aftercare 运行时观测台 · 维护者工具</title>
 <style>
   :root {
     /* --ink-3 从 #8b929d（白底 2.9:1）换到 #6b7280（4.8:1）：走查第 12 项量的就是这一族小字，
@@ -23,6 +23,8 @@
     --ease: cubic-bezier(.4, 0, .2, 1);
     --dur-1: .15s; --dur-2: .18s;
     --ring: 0 0 0 3px rgba(15, 118, 110, .18);
+    /* 抽屉与遮罩跟着 header 的实际高度走；窄屏 header 折成两行时不再把按钮压住。 */
+    --header-h: 49px;
   }
   * { box-sizing: border-box; }
   /* 键盘可达性（round44 票 190）：此前整页没有可见焦点，Tab 到哪一格全靠猜。
@@ -35,9 +37,11 @@
   body { margin: 0; background: var(--bg); color: var(--ink); height: 100dvh; display: flex; flex-direction: column;
     font: 13px/1.55 system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif; }
   header { display: flex; align-items: center; gap: 10px; padding: 10px 14px;
-    background: var(--panel); border-bottom: 1px solid var(--line); height: 49px; flex: none;
+    background: var(--panel); border-bottom: 1px solid var(--line); height: var(--header-h); flex: none;
     position: relative; z-index: 21; }
-  header h1 { font-size: 14px; margin: 0 10px 0 0; font-weight: 650; }
+  header h1 { font-size: 14px; margin: 0 2px 0 0; font-weight: 650; white-space: nowrap; }
+  .tool-badge { flex: none; font-size: 10px; font-weight: 650; letter-spacing: .04em; color: var(--violet);
+    border: 1px solid #ddd6fe; background: #f5f3ff; border-radius: 999px; padding: 2px 8px; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); display: inline-block; }
   .dot.bad { background: var(--rose); }
   /* 读不到读数时的第三态。灰既不承诺"还能应答"，也不冒充"别再给它流量"：
@@ -121,10 +125,12 @@
   a.entry:hover { border-color: var(--ink-3); }
   /* 抽屉从 header 下沿开始（49px 与上面 header 的声明高度同源）：压在 header 之上时，
      「工单队列」那颗按钮会被抽屉自己盖住，点开之后就再也关不掉了（走查第 11 项）。 */
-  aside.drawer { position: fixed; inset: 49px 0 0 auto; width: min(520px,92vw); background: var(--panel);
+  aside.drawer { position: fixed; inset: var(--header-h) 0 0 auto; width: min(520px,92vw); background: var(--panel);
     border-left: 1px solid var(--line); box-shadow: -12px 0 28px rgba(20,22,26,.10);
     transform: translateX(100%); transition: transform var(--dur-2) var(--ease); display: flex; flex-direction: column; z-index: 20; }
+  aside.drawer[hidden] { display: none; }
   aside.drawer.open { transform: none; }
+  .drawer-title { font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-3);margin:0;padding:13px 12px;border-bottom:1px solid var(--line-2);font-weight:650 }
   #tickets { flex: 1; overflow: auto; }
   .tk { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; padding: 9px 12px;
     border-bottom: 1px solid var(--line-2); align-items: start; }
@@ -153,12 +159,24 @@
      走查第 12 项量的正是「同一族小字」，不是只量白底那几处。深一档到 --ink-2 即 5.5:1 起。 */
   .opslog .empty { padding: 6px 10px; color: var(--ink-2); }
   /* 遮罩压在抽屉下面、内容上面；抽屉从 header 下沿开始，不再盖住那颗「工单队列」按钮。 */
-  .scrim { position: fixed; inset: 49px 0 0 0; background: rgba(20,22,26,.28); z-index: 19; }
+  .scrim { position: fixed; inset: var(--header-h) 0 0 0; background: rgba(20,22,26,.28); z-index: 19; }
   .scrim[hidden] { display: none; }
+  /* 故障注入收进抽屉：折叠态只有页脚那一行摘要，控件本身仍在抽屉里逐项可用。 */
+  .fault-summary { white-space: normal; font-size: 11px; min-width: 0; }
+  .fault-controls { padding: 12px; overflow: auto; }
+  .fault-note { color: var(--ink-3); font-size: 11px; line-height: 1.6; margin: 14px 0 0; }
   /* 窄屏不再整块藏时间线（走查第 7 项）：换成横跨两列的一条，位置看得见、内容还在。 */
   @media (max-width: 1100px) {
     main { grid-template-columns: 200px minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(140px,34%); }
     #pane-events { grid-column: 1 / -1; }
+  }
+  @media (max-width: 700px) {
+    :root { --header-h: 88px; }
+    header { flex-wrap: wrap; align-content: center; gap: 4px 8px; padding: 6px 12px; }
+    #mode, header .grow { display: none; }
+    main { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(180px,1fr) minmax(120px,28%); }
+    #pane-id, #pane-events { grid-column: 1; }
+    .fault-summary { font-size: 10px; }
   }
   /* 减少动效（round44 票 190）：与 `tokens.css` 同一个开关。抽屉直接到位，
      不做位移动画——它不是装饰，省掉照样能用。 */
@@ -170,10 +188,12 @@
 <body>
 <header>
   <span class="dot" id="health"></span>
-  <h1>ShopPilot 调试台</h1>
+  <h1>运行时观测台</h1>
+  <span class="tool-badge">维护者工具</span>
   <span class="dim" id="mode">mode -</span>
   <span class="grow"></span>
   <div class="ctl"><span class="t">ops</span><input type="text" id="opsToken" size="14" placeholder="运维令牌"></div>
+  <button id="btnSession">会话详情</button>
   <button id="btnTickets">工单队列</button>
 </header>
 <main>
@@ -189,8 +209,7 @@
         <button class="primary sm" id="btnLogin">换身份</button>
         <button class="sm" id="btnNewConv">新会话</button>
       </div>
-      <label>当前 claims</label><div class="claims" id="claims">未签发</div>
-      <label>会话 id</label><div class="claims" id="conv"></div>
+      <p class="fault-note">令牌与会话坐标只在「会话详情」抽屉里出现；这里不再常驻。</p>
     </div>
   </section>
   <section id="pane-chat">
@@ -212,13 +231,9 @@
   </section>
 </main>
 <footer>
-  <div class="ctl"><span class="t">biz delay</span><input type="range" id="delay" min="0" max="4000" step="100" value="0"><span class="val" id="delayV">0 ms</span></div>
-  <div class="ctl"><span class="t">fail rate</span><input type="range" id="failRate" min="0" max="1" step="0.05" value="0"><span class="val" id="failRateV">0.00</span></div>
-  <div class="ctl"><span class="t">llm</span><div class="seg" id="llmSeg">
-    <button data-mode="none" aria-pressed="true">none</button><button data-mode="timeout">timeout</button><button data-mode="unavailable">unavailable</button><button data-mode="budget">budget</button>
-  </div></div>
-  <div class="ctl"><button class="sm" id="btnApply">注入</button><button class="sm" id="btnClear">清除</button>
-    <button class="sm" id="btnFlush">清缓存</button><button class="sm" id="btnDemo">复位演示单</button></div>
+  <!-- 故障注入抽屉的折叠态：只留一行状态摘要（LLM 模式 / 注入开关 / 缓存状态）。 -->
+  <div class="ctl"><button class="sm" id="btnFaults" aria-expanded="false" aria-controls="faultDrawer">故障注入</button>
+    <span class="val fault-summary" id="faultSummary">LLM none · 注入 关 · 缓存 未查询</span></div>
   <!-- 退款审核入口放页脚：header 高度被抽屉 inset 钉死在 49px，往里塞按钮要动那处几何；
        页脚本来就 flex-wrap，加一颗按钮只是多一行，不动任何既有布局。 -->
   <!-- 坐席登录也放页脚，同一条理由，且是被门禁实测逼过来的：先放进 header 时 390px 视口下
@@ -255,11 +270,41 @@
     <span class="grow">退款审核队列</span><button class="sm" id="btnCloseRefunds">关闭</button></h2>
   <div id="refundQueue"><div class="empty">尚未拉取</div></div>
 </aside>
+<!-- 故障注入：所有滑块、LLM 档位与动作按钮都在这里；折叠态只有页脚那行摘要。 -->
+<aside class="drawer" id="faultDrawer" hidden aria-label="故障注入">
+  <h2 class="drawer-title row"><span class="grow">故障注入</span><button class="sm" id="btnCloseFaults">关闭</button></h2>
+  <div class="fault-controls">
+    <label>biz delay</label>
+    <div class="row"><input type="range" id="delay" min="0" max="4000" step="100" value="0"><span class="val" id="delayV">0 ms</span></div>
+    <label>fail rate</label>
+    <div class="row"><input type="range" id="failRate" min="0" max="1" step="0.05" value="0"><span class="val" id="failRateV">0.00</span></div>
+    <label>llm 故障档位</label>
+    <div class="seg" id="llmSeg">
+      <button data-mode="none" aria-pressed="true">none</button><button data-mode="timeout">timeout</button><button data-mode="unavailable">unavailable</button><button data-mode="budget">budget</button>
+    </div>
+    <div class="row" style="margin-top:14px;flex-wrap:wrap">
+      <button class="sm" id="btnApply">注入</button><button class="sm" id="btnClear">清除</button>
+      <button class="sm" id="btnFlush">清缓存</button><button class="sm" id="btnDemo">复位演示单</button>
+    </div>
+    <p class="fault-note">故障注入与缓存操作只作用于当前演示档；执行结果落在右侧「运维回执」，读数见页脚 circuit / refunds。</p>
+  </div>
+</aside>
+<!-- 会话详情：claims JSON 与会话坐标按需查看，不再常驻身份栏。 -->
+<aside class="drawer" id="sessionDrawer" hidden aria-label="会话详情">
+  <h2 class="drawer-title row"><span class="grow">会话详情</span><button class="sm" id="btnCloseSession">关闭</button></h2>
+  <div class="body">
+    <label>当前 claims</label><div class="claims" id="claims">未签发</div>
+    <label>会话 id</label><div class="claims" id="conv"></div>
+    <p class="fault-note">这两格是维护者核对请求坐标用的，不属于买家可见信息。</p>
+  </div>
+</aside>
 <script>
 const $ = (id) => document.getElementById(id);
 const state = { token: '', tenant: 'T001', customer: 'C001', conv: crypto.randomUUID(), busy: false,
   // 坐席令牌（只读退款队列用）：内存一份，刷新即失效——调试台不做持久登录态
-  staffToken: '', staffUser: '' };
+  staffToken: '', staffUser: '',
+  // 故障摘要只说「已经生效」的状态，不说滑块上还没提交的草稿。
+  appliedFaults: { delayMs: 0, failRate: 0, mode: 'none' }, cacheState: '未查询' };
 
 function newConv() {
   state.conv = crypto.randomUUID();
@@ -534,15 +579,25 @@ function setLlmMode(mode) {
   [...$('llmSeg').children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
 }
 
+/** 折叠态那一行：只报已生效的 LLM 档位、注入开关与最近一次缓存操作。 */
+function updateFaultSummary() {
+  const a = state.appliedFaults;
+  const on = a.delayMs > 0 || a.failRate > 0 || a.mode !== 'none';
+  $('faultSummary').textContent = `LLM ${a.mode} · 注入 ${on ? '开' : '关'} · 缓存 ${state.cacheState}`;
+}
+
 async function applyFaults() {
   const delayMs = Number($('delay').value);
   const failRate = Number($('failRate').value);
   const biz = await api('PUT', '/api/v1/support/ops/fault', { delayMs, failRate });
   const mode = [...$('llmSeg').children].find((b) => b.getAttribute('aria-pressed') === 'true').dataset.mode;
   const llm = await api('PUT', '/api/v1/support/ops/llm-fault', { mode });
-  report(biz.status === 200 && llm.status === 200,
-    biz.status === 200 && llm.status === 200 ? `已注入 delay=${delayMs}ms fail=${failRate} llm=${mode}`
+  const ok = biz.status === 200 && llm.status === 200;
+  if (ok) state.appliedFaults = { delayMs, failRate, mode };
+  report(ok,
+    ok ? `已注入 delay=${delayMs}ms fail=${failRate} llm=${mode}`
       : '注入被拒绝：' + JSON.stringify(biz.body) + ' ' + JSON.stringify(llm.body));
+  updateFaultSummary();
   await refreshOps();
 }
 
@@ -550,7 +605,9 @@ async function clearFaults() {
   $('delay').value = 0; $('failRate').value = 0; syncSliders(); setLlmMode('none');
   await api('PUT', '/api/v1/support/ops/fault', { delayMs: 0, failRate: 0 });
   await api('PUT', '/api/v1/support/ops/llm-fault', { mode: 'none' });
+  state.appliedFaults = { delayMs: 0, failRate: 0, mode: 'none' };
   report(true, '故障已清除');
+  updateFaultSummary();
   await refreshOps();
 }
 
@@ -583,6 +640,9 @@ async function refreshOps() {
     if (circuit.status === 200 && circuit.body) {
       setGauge('circuit', circuit.body.circuitState + ' / ' + circuit.body.llmMode, false);
       setGauge('mode', 'mode ' + circuit.body.llmMode, false);
+      // 摘要以服务端读数为准，避免“滑块改了但还没注入”被说成已生效。
+      state.appliedFaults.mode = circuit.body.llmMode || 'none';
+      updateFaultSummary();
     } else {
       setGauge('circuit', '读不到：' + failureReason(circuit), true);
       setGauge('mode', 'mode 读不到', true);
@@ -659,6 +719,7 @@ function report(ok, message) {
 /** 走查第 11 项：抽屉原先盖住 header，那颗「工单队列」按钮被自己的抽屉挡住，
  *  跑器在第二次点它时超时 30 s 崩过。现在抽屉从 header 下沿开始，另配一层可点的遮罩。 */
 function openDrawer() {
+  closeFaultDrawer(); closeSessionDrawer(); closeRefundDrawer();
   $('drawer').classList.add('open');
   $('scrim').hidden = false;
   loadTickets();
@@ -667,6 +728,35 @@ function openDrawer() {
 function closeDrawer() {
   $('drawer').classList.remove('open');
   $('scrim').hidden = true;
+}
+
+// 故障抽屉默认 hidden（不是仅靠 transform 移出屏幕）：折叠态不占焦点、tab 不会钻进去。
+function closeFaultDrawer() {
+  $('faultDrawer').classList.remove('open');
+  $('faultDrawer').hidden = true;
+  $('btnFaults').setAttribute('aria-expanded', 'false');
+  $('scrim').hidden = true;
+}
+
+function closeSessionDrawer() {
+  $('sessionDrawer').classList.remove('open');
+  $('sessionDrawer').hidden = true;
+  $('scrim').hidden = true;
+}
+
+function openFaultDrawer() {
+  closeDrawer(); closeRefundDrawer(); closeSessionDrawer();
+  $('faultDrawer').hidden = false;
+  $('faultDrawer').classList.add('open');
+  $('btnFaults').setAttribute('aria-expanded', 'true');
+  $('scrim').hidden = false;
+}
+
+function openSessionDrawer() {
+  closeDrawer(); closeRefundDrawer(); closeFaultDrawer();
+  $('sessionDrawer').hidden = false;
+  $('sessionDrawer').classList.add('open');
+  $('scrim').hidden = false;
 }
 
 /** 工单卡片带时间戳（次一级项）：坐席排队列先看的是「这单挂了多久」。 */
@@ -710,7 +800,7 @@ async function loadTickets() {
 // ---- 退款审核抽屉（票 61 / ADR 0047）----
 // 一道只存在于 curl 里的闸门在演示现场等于不存在，所以审核必须端上可演示。
 function openRefundDrawer() {
-  closeDrawer();
+  closeDrawer(); closeFaultDrawer(); closeSessionDrawer();
   $('refundDrawer').classList.add('open');
   $('scrim').hidden = false;
   loadRefunds();
@@ -802,7 +892,9 @@ let opsTokenTimer = 0;
 $('opsToken').oninput = () => { clearTimeout(opsTokenTimer); opsTokenTimer = setTimeout(refreshOps, 400); };
 $('btnFlush').onclick = async () => {
   const r = await api('POST', '/api/v1/support/ops/cache/flush', {});
+  state.cacheState = r.status === 200 ? '已清' : '清缓存失败';
   report(r.status === 200, '清缓存 ' + JSON.stringify(r.body));
+  updateFaultSummary();
 };
 $('btnDemo').onclick = async () => {
   const r = await api('POST', '/api/v1/support/ops/demo/reset', {});
@@ -813,19 +905,27 @@ $('btnTickets').onclick = openDrawer;
 $('btnCloseTickets').onclick = closeDrawer;
 $('btnRefunds').onclick = openRefundDrawer;
 $('btnCloseRefunds').onclick = closeRefundDrawer;
-// 两个抽屉共用一层遮罩：点遮罩或按 Esc 都应把**当前打开的那个**关掉（发票抽屉打开时
-// 工单抽屉本就被 openRefundDrawer 关掉了，所以这里两个都关是安全的）。
-$('scrim').onclick = () => { closeDrawer(); closeRefundDrawer(); };
+$('btnFaults').onclick = () => {
+  if ($('faultDrawer').hidden) openFaultDrawer(); else closeFaultDrawer();
+};
+$('btnCloseFaults').onclick = closeFaultDrawer;
+$('btnSession').onclick = openSessionDrawer;
+$('btnCloseSession').onclick = closeSessionDrawer;
+// 所有抽屉共用一层遮罩：点遮罩或按 Esc 把当前打开的那个关掉。
+$('scrim').onclick = () => { closeDrawer(); closeRefundDrawer(); closeFaultDrawer(); closeSessionDrawer(); };
 // Esc 关抽屉：键盘用户不该只能去找那颗鼠标才看得见的关闭按钮
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if ($('drawer').classList.contains('open')) closeDrawer();
   if ($('refundDrawer').classList.contains('open')) closeRefundDrawer();
+  if ($('faultDrawer').classList.contains('open')) closeFaultDrawer();
+  if ($('sessionDrawer').classList.contains('open')) closeSessionDrawer();
 });
 
 (async function boot() {
   newConv();
   syncSliders();
+  updateFaultSummary();
   // 先签一个身份再拉店铺清单：租户下拉是运维代理端点，没身份会被 AuthFilter 401，
   // 于是静默退化成页面里那份兜底名单——那正是"写死名单会和后端分家"的起点。
   await login();

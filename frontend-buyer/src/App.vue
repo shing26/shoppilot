@@ -40,6 +40,7 @@ import Composer from './components/Composer.vue'
 import SideActivity from './components/SideActivity.vue'
 import ServiceCard from './components/ServiceCard.vue'
 import TicketDrawer from './components/TicketDrawer.vue'
+import SessionDrawer from './components/SessionDrawer.vue'
 import PasswordDialog from './components/PasswordDialog.vue'
 
 const STORAGE_KEY = 'shoppilot.buyer.session'
@@ -62,6 +63,7 @@ const username = ref('')
 const password = ref('')
 const showLogin = ref(false)
 const showPassword = ref(false)
+const showSession = ref(false)
 const demoLoading = ref(false)
 const session = ref<Session | null>(readStoredSession())
 const loginError = ref('')
@@ -834,7 +836,6 @@ function clearStoredChat() {
             :messages="messages"
             :asking="asking"
             :store-label="storeLabel"
-            :conversation-id="conversationId"
             :order-no="orderContextNo"
             :feedback-draft="feedbackDraft"
             :feedback-in-flight="feedbackInFlight"
@@ -842,6 +843,7 @@ function clearStoredChat() {
             @rate="rateMessage"
             @submit-feedback="submitFeedback"
             @cancel-feedback="cancelFeedback"
+            @open-session="showSession = true"
           />
 
           <Composer v-model:query="query" :asking="asking" @submit="ask" @stop="stopAnswer" />
@@ -878,15 +880,13 @@ function clearStoredChat() {
             :order-logistics="orderLogistics"
             :order-detail-loading="orderDetailLoading"
             :order-detail-error="orderDetailError"
-            :conversation-id="conversationId"
-            :buyer-name="who"
-            :store-label="storeLabel"
             :order-context-no="orderContextNo"
             @refresh-orders="refreshOrders"
             @refresh-tickets="refreshTickets"
             @toggle-order="toggleOrder"
             @ask-order="askOrder"
             @open-ticket="openTicket"
+            @open-session="showSession = true"
           />
           <ServiceCard />
         </aside>
@@ -902,6 +902,14 @@ function clearStoredChat() {
       :now="now"
       @close="closeTicket"
       @refresh="loadTicketDetail()"
+    />
+
+    <SessionDrawer
+      v-if="showSession"
+      :conversation-id="conversationId"
+      :buyer-name="who"
+      :store-label="storeLabel"
+      @close="showSession = false"
     />
   </main>
 </template>

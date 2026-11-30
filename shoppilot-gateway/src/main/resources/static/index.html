@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ShopPilot · 售后服务工作台</title>
+<title>Aftercare · 售后服务工作台</title>
 <style>
   :root {
     --paper: #f5f2ec;
@@ -221,6 +221,12 @@
     gap: 16px;
     scroll-margin-top: 20px;
   }
+  .entry-layer {
+    margin: 0 0 10px;
+    color: var(--ink-3);
+    font-size: 12px;
+    letter-spacing: .04em;
+  }
   .entry {
     background: var(--panel);
     border: 1px solid var(--line);
@@ -350,10 +356,10 @@
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="/" aria-label="ShopPilot 首页">
-      <span class="logo">SP</span>
+    <a class="brand" href="/" aria-label="Aftercare 首页">
+      <span class="logo">AC</span>
       <span>
-        <span class="brand-name">ShopPilot</span>
+        <span class="brand-name">Aftercare</span>
         <span class="brand-sub" style="display:block">售后服务工作台</span>
       </span>
     </a>
@@ -412,6 +418,7 @@
     </aside>
   </section>
 
+  <p class="entry-layer">产品入口 · 买家端与坐席台</p>
   <section class="entries" id="entries" aria-label="产品入口">
     <article class="entry primary">
       <div class="entry-head">
@@ -464,18 +471,19 @@
     </dl>
   </section>
 
-  <details class="ops">
+  <!-- 维护者工具不与产品入口并列：折叠区里只留运行时观测台与只读探针。 -->
+  <details class="ops" id="maintainer-tools">
     <summary>
-      <strong>工程入口</strong>
-      <span>调试台、就绪探针与运行指标，供开发与运维排障使用</span>
+      <strong>维护者工具</strong>
+      <span>运行时观测台与只读探针，不属于产品入口</span>
       <span class="chev">›</span>
     </summary>
     <div class="ops-body">
-      <a class="btn" href="/console.html">打开调试台</a>
+      <a class="btn" href="/console.html">运行时观测台</a>
       <a class="btn" href="/actuator/health/readiness" target="_blank" rel="noreferrer">readiness</a>
       <a class="btn" href="/actuator/prometheus" target="_blank" rel="noreferrer">metrics</a>
       <a class="btn" href="/admin/debug">/admin/debug</a>
-      <p class="note">调试台会展示令牌、故障注入与缓存操作，不属于产品面；生产部署应按运维规范限制访问。</p>
+      <p class="note">运行时观测台会展示令牌、故障注入与缓存操作，仅供维护者排障；演示时请在买家端与坐席台之后打开。</p>
     </div>
   </details>
 </main>
@@ -485,10 +493,18 @@
   <span class="sep">|</span>
   <span>演示档数据不跨重启保留；正式档以部署配置为准</span>
   <span class="sep">|</span>
-  <span class="mono">ShopPilot</span>
+  <span class="mono">Aftercare</span>
 </footer>
 
 <script>
+  // ?mode=debug 是维护者的直达路径：展开折叠区并滚到它，但不把它塞进产品入口。
+  if (new URLSearchParams(window.location.search).get('mode') === 'debug') {
+    const tools = document.getElementById('maintainer-tools')
+    if (tools) {
+      tools.open = true
+      tools.scrollIntoView({ block: 'nearest' })
+    }
+  }
   (async () => {
     const dot = document.getElementById('status-dot')
     const text = document.getElementById('status-text')

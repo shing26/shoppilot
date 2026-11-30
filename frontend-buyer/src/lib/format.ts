@@ -49,11 +49,19 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
   REFUNDED: '已退款',
 }
 
+/**
+ * 买家看到的回复预期：只说大致时段，不把内部 SLA 倒计时与超时戳搬进对话。
+ * 判读仍走共享的 `minutesLeft`，只是换成买家语言；工单状态一个字没动。
+ */
 export function slaText(ticket: Ticket, now: number): string {
-  if (ticket.escalatedAt) return '已超时（状态不变）'
+  if (ticket.escalatedAt) return '已加急跟进，请稍等'
   const left = minutesLeft(ticket.slaDeadline, now)
-  if (left === null) return '—'
-  return left >= 0 ? `剩 ${left} 分钟` : `超时 ${-left} 分钟`
+  if (left === null) return '预计 24 小时内回复'
+  if (left <= 0) return '我们正在加紧处理，稍后答复你'
+  if (left <= 60) return '预计 1 小时内回复'
+  if (left <= 240) return '预计 4 小时内回复'
+  if (left <= 1440) return '预计 24 小时内回复'
+  return `预计 ${Math.ceil(left / 1440)} 天内回复`
 }
 
 /** 工单来源的产品化说法；未知来源原样显示，不吞掉信息。 */

@@ -57,7 +57,7 @@ onUnmounted(() => {
         <li class="done"><span>已提交</span><time>{{ formatTime(ticket.createdAt) }}</time></li>
         <li v-if="ticket.assignee" class="done"><span>坐席 {{ ticket.assignee }} 已接入</span></li>
         <li v-if="ticket.escalatedAt" class="warn">
-          <span>已超时升级</span><time>{{ formatTime(ticket.escalatedAt) }}</time>
+          <span>已加急跟进</span><time>{{ formatTime(ticket.escalatedAt) }}</time>
         </li>
         <li :class="{ done: ticket.status === 'RESOLVED' }">
           <span>{{ STATUS_LABEL[ticket.status] ?? ticket.status }}</span>

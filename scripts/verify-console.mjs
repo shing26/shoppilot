@@ -83,6 +83,10 @@ await page.waitForFunction(() => (document.getElementById('claims')?.textContent
 await page.fill('#opsToken', OPS_TOKEN);
 await page.waitForTimeout(600);
 
+// 故障控件现在收在默认折叠的抽屉里。下面几次清缓存/注入/复位都先展开抽屉，
+// 操作完再关掉，让问答与工单那几步仍在正常页面上做；判据本身一字未动。
+await page.click('#btnFaults');
+
 // 身份区：claims 必须解出来，租户下拉必须来自代理而不是写死
 const claims = await page.textContent('#claims');
 const parsedClaims = JSON.parse(claims);
@@ -170,6 +174,7 @@ check('first-token wait shows an in-progress line and takes it away',
 
 // 演示二：缓存命中路径的推送形态必须不同（一次性下发 = 1 帧）
 await page.click('#btnFlush');
+await page.click('#btnCloseFaults');
 await page.fill('#q', '七天无理由怎么算');
 await page.click('#btnSend');
 await page.waitForFunction(() => document.querySelectorAll('#timeline .ev.done').length > 0, null, { timeout: 90000 });
@@ -193,6 +198,7 @@ check('cache hit renders as one-shot (1 token frame)', hitSeen && hitChips === 1
   `hit=${hitSeen} meta="${(hitMeta || '').trim()}" chips=${hitChips}`);
 
 // 演示三：故障注入经代理生效，并落一张可查工单
+await page.click('#btnFaults');
 await page.fill('#failRate', '1');
 await page.click('#btnApply');
 await page.waitForTimeout(400);
@@ -217,6 +223,7 @@ const fallbackText = sawFallback
   : '';
 check('injected failure degrades to a queryable ticket', /TOOL_UNAVAILABLE/.test(fallbackText) && /T\d{10}/.test(fallbackText), (fallbackText || '(no fallback frame)').trim());
 await page.click('#btnClear');
+await page.click('#btnCloseFaults');
 
 // 工单抽屉
 await page.click('#btnTickets');
@@ -305,8 +312,10 @@ async function pendingRefundViaTool(orderNo) {
   }
 }
 
+await page.click('#btnFaults');
 await page.click('#btnDemo');
 await page.waitForTimeout(1200);
+await page.click('#btnCloseFaults');
 const sawPendingViaChat = await pendingRefundViaChat('90001');
 const sawPending = sawPendingViaChat || await pendingRefundViaTool('90001');
 check('refund request surfaces PENDING_APPROVAL in the live stream (ticket 61)', sawPendingViaChat,
