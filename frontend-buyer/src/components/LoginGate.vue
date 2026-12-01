@@ -28,7 +28,7 @@ function toggleLogin() {
 <template>
   <section class="gate">
     <div class="gate-brand">
-      <div class="gate-mark">SP</div>
+      <div class="gate-mark">AC</div>
       <p class="eyebrow">买家服务</p>
       <h1>订单、政策与售后，<br>在同一条对话里说清楚</h1>
       <p class="lede">

@@ -22,8 +22,6 @@ const props = defineProps<{
   asking: boolean
   /** 店铺名，会话头用它说明「正在和谁对话」。 */
   storeLabel: string
-  /** 会话号；没有回答时为空。 */
-  conversationId: string
   /** 本次对话里识别到的订单号；为空时不显示关联 chip。 */
   orderNo: string
   /** 正在写原因的那一条（只有点踩会展开表单）；null 表示没有。 */
@@ -38,6 +36,7 @@ const emit = defineEmits<{
   rate: [index: number, verdict: 'UP' | 'DOWN']
   submitFeedback: []
   cancelFeedback: []
+  openSession: []
 }>()
 
 // ── 滚动跟随（round45 票 191）──────────────────────────────────────────────
@@ -90,7 +89,7 @@ onMounted(() => {
         <span v-if="orderNo" class="order-chip">
           关联订单 <b class="mono">{{ orderNo }}</b>
         </span>
-        <span v-if="conversationId" class="conv mono" :title="'会话号 ' + conversationId">{{ conversationId }}</span>
+        <button class="link session-trigger" type="button" @click="emit('openSession')">会话详情</button>
       </div>
     </header>
 
@@ -116,14 +115,17 @@ onMounted(() => {
         <template v-else>{{ m.text }}</template>
       </div>
       <p v-if="m.note" class="fallback">{{ m.note }}</p>
-      <details v-if="m.trace?.length" class="agent-run" :open="!!m.pending">
+      <!-- 逐条运行轨迹默认收起：回答下方先只给结论，想看过程再点开。 -->
+      <details v-if="m.trace?.length" class="agent-run">
         <summary>
           <span class="agent-dot" :class="{ running: m.pending }"></span>
-          <span class="agent-title">{{ m.pending ? 'Agent 正在执行' : 'Agent 执行记录' }}</span>
-          <span class="agent-meta">{{ m.trace.length }} 步<template v-if="agentDuration(m.trace)"> · {{ agentDuration(m.trace) }}</template></span>
+          <span class="agent-title">查看处理过程</span>
           <span class="agent-chevron">›</span>
         </summary>
         <div class="agent-body">
+          <p class="agent-overview">
+            {{ m.trace.length }} 步<template v-if="agentDuration(m.trace)"> · {{ agentDuration(m.trace) }}</template>
+          </p>
           <ol v-if="agentPlanSteps(m.trace).length" class="agent-plan">
             <li v-for="(item, pi) in agentPlanSteps(m.trace)" :key="pi">
               <span class="plan-dot"></span><span>{{ item }}</span>
@@ -235,10 +237,10 @@ onMounted(() => {
   font-variant-numeric: tabular-nums;
 }
 .order-chip b { font-weight: 600; }
-.conv {
-  color: var(--ink-3); font-size: 12px; max-width: 150px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.session-trigger {
+  flex: none; font-size: 12px; color: var(--teal); white-space: nowrap;
 }
+.session-trigger:hover { text-decoration: underline; }
 .day-divider {
   display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12px;
   letter-spacing: .06em; text-transform: uppercase;
@@ -289,7 +291,7 @@ onMounted(() => {
 .agent-dot.running { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(15, 118, 110, .12); } }
 .agent-title { color: var(--ink); font-weight: 600; }
-.agent-meta { color: var(--ink-3); font-size: 12px; }
+.agent-overview { margin: 0; color: var(--ink-3); font-size: 12px; }
 .agent-chevron { margin-left: auto; color: var(--ink-3); transition: transform .15s ease; }
 .agent-run[open] .agent-chevron { transform: rotate(90deg); }
 .agent-body { padding: 10px 12px 12px; display: grid; gap: 12px; }
@@ -385,7 +387,7 @@ onMounted(() => {
 
 @media (max-width: 640px) {
   .thread-head { padding: 10px 14px; }
-  .conv { display: none; }
+  .session-trigger { min-height: 40px; display: inline-flex; align-items: center; padding: 0 6px; }
   .order-chip { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
   .thread { padding: 16px 14px 6px; }
   .msg { max-width: 96%; }

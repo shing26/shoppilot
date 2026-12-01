@@ -21,10 +21,10 @@ const roleLabel = computed(() => {
 
 <template>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="返回 ShopPilot 入口">
-      <span class="logo">SP</span>
+    <a class="brand" href="/" aria-label="返回 Aftercare 入口">
+      <span class="logo">AC</span>
       <div>
-        <strong>ShopPilot</strong>
+        <strong>Aftercare</strong>
         <small>坐席工作台</small>
       </div>
     </a>

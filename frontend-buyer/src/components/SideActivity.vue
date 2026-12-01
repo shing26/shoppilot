@@ -32,10 +32,6 @@ const props = defineProps<{
   orderDetailError: string
   /** 本次对话识别到的订单号；用于「本次涉及的订单」上下文卡。 */
   orderContextNo: string
-  /** 会话号、买家与店铺用于侧栏底部的会话信息，不参与任何请求。 */
-  conversationId: string
-  buyerName: string
-  storeLabel: string
 }>()
 
 const emit = defineEmits<{
@@ -44,6 +40,7 @@ const emit = defineEmits<{
   toggleOrder: [orderNo: string]
   askOrder: [order: MyOrder]
   openTicket: [ticket: Ticket]
+  openSession: []
 }>()
 
 // P0 侧栏：默认只露出 2 条，避免工单历史把聊天淹没。
@@ -176,7 +173,7 @@ function refreshActive() {
           <p class="ticket-query">{{ t.userQuery }}</p>
           <div class="ticket-timeline">
             <span class="step done">已提交 <time>{{ formatTime(t.createdAt) }}</time></span>
-            <span v-if="t.escalatedAt" class="step warn">已超时升级 <time>{{ formatTime(t.escalatedAt) }}</time></span>
+            <span v-if="t.escalatedAt" class="step warn">已加急跟进 <time>{{ formatTime(t.escalatedAt) }}</time></span>
             <span class="step" :class="{ done: t.status === 'RESOLVED' }">
               {{ STATUS_LABEL[t.status] ?? t.status }}<template v-if="t.status !== 'RESOLVED'"> · {{ slaText(t, now) }}</template>
             </span>
@@ -194,15 +191,8 @@ function refreshActive() {
       </button>
     </template>
 
-    <section class="session-info">
-      <h2>会话信息</h2>
-      <dl>
-        <div><dt>会话号</dt><dd class="mono">{{ conversationId || '提问后生成' }}</dd></div>
-        <div><dt>买家</dt><dd>{{ buyerName || '未登录' }}</dd></div>
-        <div><dt>所属店铺</dt><dd>{{ storeLabel }}</dd></div>
-        <div><dt>答复依据</dt><dd>每次回答附命中条款</dd></div>
-      </dl>
-    </section>
+    <!-- 会话号等信息按需在抽屉里看，不再常驻侧栏。 -->
+    <button class="link session-detail" type="button" @click="emit('openSession')">会话详情 →</button>
   </section>
 </template>
 
@@ -299,24 +289,16 @@ function refreshActive() {
 .step.warn::before { background: var(--amber); }
 .step time { margin-left: 4px; font-variant-numeric: tabular-nums; }
 .ticket-meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-.session-info {
-  margin-top: 16px;
-  padding-top: 12px;
+.session-detail {
+  margin-top: 16px; padding-top: 12px;
+  width: 100%; text-align: left;
   border-top: 1px solid var(--line);
+  font-size: 12px;
 }
-.session-info h2 { margin: 0 0 8px; font-size: 13px; }
-.session-info dl { margin: 0; display: grid; gap: 6px; }
-.session-info div { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; align-items: baseline; }
-.session-info dt { color: var(--ink-3); font-size: 12px; }
-.session-info dd {
-  margin: 0; color: var(--ink-2); font-size: 12px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 触屏目标 ≥40px（round47 票 196）；桌面密度不变。 */
 @media (max-width: 640px) {
+  /* 触屏目标 ≥40px（round47 票 196）；桌面密度不变。 */
   .side-tab { min-height: 40px; }
+  .session-detail { min-height: 40px; }
   .ticket-card { padding: 20px; }
   .tab-refresh {
     display: inline-flex; align-items: center; justify-content: center;

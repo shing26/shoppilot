@@ -25,11 +25,11 @@ const identityLabel = computed(() => {
 
 <template>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="返回 ShopPilot 入口">
-      <span class="logo">SP</span>
+    <a class="brand" href="/" aria-label="返回 Aftercare 入口">
+      <span class="logo">AC</span>
       <div>
         <strong>{{ storeLabel }}</strong>
-        <small>ShopPilot · 买家服务</small>
+        <small>Aftercare · 买家服务</small>
       </div>
     </a>
     <div class="top-right">
