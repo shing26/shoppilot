@@ -15,6 +15,8 @@ import { minutesLeft, type CitationDetail, type Ticket } from '../types'
 export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
+  /** 本次回答的网关 answerId（= traceId），用于刷新后回读服务端轨迹。 */
+  answerId?: string
   pending?: boolean
   note?: string
   citations?: CitationDetail[]
@@ -36,6 +38,74 @@ export interface ChatMessage {
   /** `sending` 期间按钮锁住；`done` 之后换成一句回执。 */
   feedbackState?: 'sending' | 'done'
   feedbackError?: string
+}
+
+/** 服务端留档的轨迹步；只含状态名与相对上一步的耗时。 */
+export interface ServerRunTraceStep {
+  state: string
+  elapsedMillis?: number
+}
+
+/** 服务端留档的 plan 执行事实；不含工具入参。 */
+export interface ServerRunPlanStep {
+  tool: string
+  status?: string
+  latencyMillis?: number
+  attempt?: number
+  reflection?: boolean
+}
+
+export interface ServerRunCitation {
+  ruleId?: string
+  heading?: string
+  doc?: string
+}
+
+/** GET /api/v1/support/runs/{answerId} 的返回形状。 */
+export interface ServerAgentRun {
+  answerId: string
+  tenantId?: string
+  customerId?: string
+  conversationId?: string
+  intent?: string | null
+  fallbackReason?: string | null
+  cacheLayer?: string | null
+  degraded?: boolean
+  promptVersion?: string | null
+  trace?: ServerRunTraceStep[]
+  plan?: ServerRunPlanStep[]
+  citations?: ServerRunCitation[]
+  createdAt?: string
+}
+
+const SERVER_STATE_LABEL: Record<string, string> = {
+  INTAKE: '接收请求',
+  TRIAGE: '识别意图',
+  CACHE_READ: '查询缓存',
+  RETRIEVE: '检索政策条款',
+  PLAN: '组织回答',
+  TOOL_EXEC: '调用业务系统',
+  SLOT_ASK: '补充必要信息',
+  REPLY: '生成回复',
+  CACHE_WRITE: '写入缓存',
+  FALLBACK: '转人工兜底',
+}
+
+export function serverStateLabel(state: string): string {
+  return SERVER_STATE_LABEL[state] ?? state
+}
+
+export function serverRunDuration(run: ServerAgentRun): string {
+  const total = (run.trace ?? []).reduce((sum, step) => sum + (step.elapsedMillis ?? 0), 0)
+  if (total <= 0) return ''
+  return total < 1000 ? `${total}ms` : `${(total / 1000).toFixed(1)}s`
+}
+
+export function serverPlanText(step: ServerRunPlanStep): string {
+  const status = step.status ? ` · ${step.status}` : ''
+  const latency = typeof step.latencyMillis === 'number' ? ` · ${step.latencyMillis}ms` : ''
+  const reflection = step.reflection ? ' · 反思重试' : ''
+  return `${step.tool}${status}${latency}${reflection}`
 }
 
 export const ORDER_STATUS_LABEL: Record<string, string> = {

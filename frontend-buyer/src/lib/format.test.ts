@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from './format'
+import {
+  renderMarkdown,
+  serverPlanText,
+  serverRunDuration,
+  serverStateLabel,
+} from './format'
 
 describe('renderMarkdown', () => {
   it('把粗体与行内代码渲染成固定标签', () => {
@@ -35,5 +40,27 @@ describe('renderMarkdown', () => {
     expect(renderMarkdown('第一段\n\n**还没闭合')).toBe(
       '<p>第一段</p><p>**还没闭合</p>',
     )
+  })
+})
+
+describe('server run formatting', () => {
+  it('状态名翻成买家能读的中文，未知状态原样显示', () => {
+    expect(serverStateLabel('TOOL_EXEC')).toBe('调用业务系统')
+    expect(serverStateLabel('UNKNOWN_STATE')).toBe('UNKNOWN_STATE')
+  })
+
+  it('耗时按轨迹步累加，空轨迹给空串', () => {
+    expect(serverRunDuration({ answerId: 'a', trace: [{ state: 'INTAKE', elapsedMillis: 120 },
+      { state: 'REPLY', elapsedMillis: 30 }] })).toBe('150ms')
+    expect(serverRunDuration({ answerId: 'a', trace: [{ state: 'INTAKE' }] })).toBe('')
+  })
+
+  it('plan 文案只拼接工具名、状态与耗时（不含参数）', () => {
+    expect(serverPlanText({
+      tool: 'queryOrderDetail',
+      status: 'OK',
+      latencyMillis: 42,
+      reflection: true,
+    })).toBe('queryOrderDetail · OK · 42ms · 反思重试')
   })
 })

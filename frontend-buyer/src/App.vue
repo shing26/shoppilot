@@ -585,6 +585,7 @@ async function runAnswer(text: string, index: number) {
     status: result.status,
     failureText: result.status === 200 ? undefined : describe(result, ''),
     body: result.body as {
+      answerId?: string
       ticketId: string | null
       citationDetails: CitationDetail[]
       fallbackReason: string | null
@@ -834,6 +835,7 @@ function clearStoredChat() {
             v-if="messages.length"
             v-model:feedback-reason="feedbackReason"
             :messages="messages"
+            :auth-token="session?.token ?? ''"
             :asking="asking"
             :store-label="storeLabel"
             :order-no="orderContextNo"

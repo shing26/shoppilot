@@ -4,9 +4,16 @@
  * <p>覆盖 round46/round47 定下来的三条现场约定：存档按店铺归属、刷新时在流式中的回答
  * 按中断收尾、一次回答的 499 / 失败 / 成功三种收尾文案互不串。
  */
-import { describe, expect, it } from 'vitest'
-import { beginAnswer, CHAT_LIMIT, restoreChat, serializeChat, settleAnswer } from './chat'
-import type { ChatMessage } from './format'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  beginAnswer,
+  CHAT_LIMIT,
+  fetchAgentRun,
+  restoreChat,
+  serializeChat,
+  settleAnswer,
+} from './chat'
+import type { ChatMessage, ServerAgentRun } from './format'
 
 const stored = (overrides: Record<string, unknown> = {}) =>
   JSON.stringify({
@@ -99,6 +106,7 @@ describe('beginAnswer / settleAnswer', () => {
       feedbackError: '旧的错',
       citations: [{ ruleId: 'R-1', heading: '标题', doc: 'x' }],
       trace: [{ kind: 'state', label: '旧步骤' }],
+      answerId: 'old-trace',
     }
     beginAnswer(target)
     expect(target).toMatchObject({ pending: true, text: '', trace: [] })
@@ -109,6 +117,7 @@ describe('beginAnswer / settleAnswer', () => {
     expect(target.feedback).toBeUndefined()
     expect(target.feedbackState).toBeUndefined()
     expect(target.feedbackError).toBeUndefined()
+    expect(target.answerId).toBeUndefined()
   })
 
   it('499：标记已停止，空回答给一句兜底', () => {
@@ -176,5 +185,48 @@ describe('beginAnswer / settleAnswer', () => {
       body: { ticketId: null, citationDetails: [detail], fallbackReason: null },
     })
     expect(target.citations).toEqual([detail])
+  })
+
+  it('200：answerId 写回消息对象，供刷新后回读服务端轨迹', () => {
+    const target: ChatMessage = { role: 'assistant', text: '答' }
+    settleAnswer(target, {
+      status: 200,
+      body: { answerId: 'trace-123', ticketId: null, citationDetails: [], fallbackReason: null },
+    })
+    expect(target.answerId).toBe('trace-123')
+  })
+})
+
+describe('fetchAgentRun', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('按 answerId 拉取服务端留档，并带上登录令牌', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe('/api/v1/support/runs/run-1')
+      expect(init?.headers).toMatchObject({ Authorization: 'Bearer token' })
+      return new Response(JSON.stringify({
+        answerId: 'run-1',
+        trace: [{ state: 'REPLY', elapsedMillis: 9 }],
+      }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await fetchAgentRun('token', 'run-1')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.status).toBe(200)
+    expect((result.body as ServerAgentRun).trace?.[0].state).toBe('REPLY')
+  })
+
+  it('404 与网关不可达都不抛出，交给聊天流显示一句提示', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })))
+    expect((await fetchAgentRun('token', 'run-gone')).status).toBe(404)
+
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('offline')
+    }))
+    const unreachable = await fetchAgentRun('token', 'run-offline')
+    expect(unreachable.status).toBe(0)
+    expect(unreachable.body).toMatchObject({ message: expect.stringContaining('网关不可达') })
   })
 })

@@ -9,7 +9,8 @@
  * 包括「刷新时还在流式中的回答按中断收尾」这条 round46 的约定。
  */
 import type { CitationDetail } from '../types'
-import type { ChatMessage } from './format'
+import type { ChatMessage, ServerAgentRun } from './format'
+import { request, type ApiResult } from 'frontend-shared'
 
 /** 存档上限：只留最近 100 条，避免长会话把 sessionStorage 配额吃满。 */
 export const CHAT_LIMIT = 100
@@ -79,6 +80,7 @@ export function beginAnswer(target: ChatMessage) {
   target.stopped = false
   target.failed = false
   target.note = undefined
+  target.answerId = undefined
   target.citations = undefined
   target.text = ''
   target.trace = []
@@ -92,6 +94,7 @@ export interface AnswerOutcome {
   /** 非 200 时由调用方用 `describe()` 算好的展示文案。 */
   failureText?: string
   body?: {
+    answerId?: string
     ticketId: string | null
     citationDetails?: CitationDetail[]
     fallbackReason: string | null
@@ -119,6 +122,7 @@ export function settleAnswer(target: ChatMessage, outcome: AnswerOutcome): strin
   }
   const body = outcome.body
   if (!body) return null
+  if (body.answerId) target.answerId = body.answerId
   target.citations = body.citationDetails ?? []
   if (!target.text.trim()) {
     target.text = '这次没有收到完整回答，可以重试，或直接转人工。'
@@ -132,4 +136,15 @@ export function settleAnswer(target: ChatMessage, outcome: AnswerOutcome): strin
       : '这次没能直接答出来，已转人工处理，不用再重复描述。'
   }
   return body.ticketId
+}
+
+/**
+ * 按 answerId 回读服务端留档。失败只返回状态与一句话，由聊天流自己展示，
+ * 不抛异常、不阻塞对话（SP-2）。
+ */
+export async function fetchAgentRun(token: string, answerId: string): Promise<ApiResult<ServerAgentRun>> {
+  if (!token || !answerId) {
+    return { status: 0, body: { message: '缺少登录态或回答编号' } }
+  }
+  return request<ServerAgentRun>('/api/v1/support/runs/' + encodeURIComponent(answerId), { token })
 }
