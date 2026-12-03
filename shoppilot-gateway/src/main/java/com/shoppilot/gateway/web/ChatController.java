@@ -7,6 +7,7 @@ import com.shoppilot.gateway.agent.FallbackReason;
 import com.shoppilot.gateway.agent.EventSink;
 import com.shoppilot.gateway.agent.FallbackService;
 import com.shoppilot.gateway.agent.PromptCatalog;
+import com.shoppilot.gateway.agentrun.AgentRunRecorder;
 import com.shoppilot.gateway.feedback.FeedbackService;
 import com.shoppilot.gateway.cache.CacheService;
 import com.shoppilot.gateway.channel.Channel;
@@ -54,16 +55,25 @@ public class ChatController {
     private final ChatAdmission admission;
     private final PromptCatalog promptCatalog;
     private final FeedbackService feedbackService;
+    private final AgentRunRecorder agentRuns;
     private final ObjectMapper mapper;
     private final Timer ttftTimer;
     private final ExecutorService streamExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ChatController(AgentStateMachine agent, ObjectMapper mapper, MeterRegistry registry,
                           PromptCatalog promptCatalog, FeedbackService feedbackService, ChatAdmission admission) {
+        this(agent, mapper, registry, promptCatalog, feedbackService, admission, AgentRunRecorder.disabled());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ChatController(AgentStateMachine agent, ObjectMapper mapper, MeterRegistry registry,
+                          PromptCatalog promptCatalog, FeedbackService feedbackService, ChatAdmission admission,
+                          AgentRunRecorder agentRuns) {
         this.agent = agent;
         this.admission = admission;
         this.promptCatalog = promptCatalog;
         this.feedbackService = feedbackService;
+        this.agentRuns = agentRuns;
         this.mapper = mapper;
         // TTFT 口径：服务端收到请求 -> 写出首个 token 帧，不含网络往返
         this.ttftTimer = Timer.builder("shoppilot_ttft_seconds")
@@ -99,6 +109,7 @@ public class ChatController {
             // 一行"这一单办完了"：四个坐标由日志模板带出来，按 traceId grep 才捞得到东西
             log.info("同步问答完成 intent={} cache={} degraded={}", result.intent(), result.cacheLayer(),
                     result.degraded());
+            agentRuns.recordAsync(traceId, result);
             return ResponseEntity.ok(ChatResponse.of(traceId, result, Channel.WEB.label()));
         } finally {
             ChannelContext.clear();
@@ -151,6 +162,7 @@ public class ChatController {
                         result.intent() == null ? null : result.intent().name(),
                         result.fallbackReason() == null ? null : result.fallbackReason().name(),
                         result.citations(), result.ticketId());
+                agentRuns.recordAsync(traceId, result);
                 emitter.complete();
                 log.info("流式问答完成 intent={} cache={} degraded={}", result.intent(), result.cacheLayer(),
                         result.degraded());

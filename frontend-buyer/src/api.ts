@@ -183,7 +183,7 @@ export function myTicket(token: string, ticketId: string): Promise<ApiResult<Tic
 }
 
 /** 同步问答。SSE 那条在 `stream.ts` 里，因为它要逐帧处理。 */
-export function ask(token: string, query: string, conversationId: string): Promise<ApiResult<{ answer: string; ticketId: string | null }>> {
+export function ask(token: string, query: string, conversationId: string): Promise<ApiResult<{ answerId: string; answer: string; ticketId: string | null }>> {
   return request('/api/v1/support/chat', {
     method: 'POST',
     token,
@@ -238,7 +238,7 @@ export async function streamAnswer(
   onToken: (chunk: string) => void,
   onTrace?: (step: AgentRunStep) => void,
   signal?: AbortSignal,
-): Promise<ApiResult<{ ticketId: string | null; citations: Citation[]; citationDetails: CitationDetail[]; fallbackReason: string | null }>> {
+): Promise<ApiResult<{ answerId: string; ticketId: string | null; citations: Citation[]; citationDetails: CitationDetail[]; fallbackReason: string | null }>> {
   const send = (accessToken: string) => fetch('/api/v1/support/chat/stream', {
     method: 'POST',
     headers: {
@@ -281,6 +281,7 @@ export async function streamAnswer(
   // 分帧下沉到 `lib/sse.ts`（round48 票 205）：边界规则与下沉前逐字一致，见该文件头。
   const frames = new SseFrameReader()
   let answer = ''
+  let answerId = ''
   let ticketId: string | null = null
   let citations: Citation[] = []
   let citationDetails: CitationDetail[] = []
@@ -325,6 +326,7 @@ export async function streamAnswer(
           onTrace?.({ kind: 'fallback', label: '转人工兜底', status: fallbackReason ?? undefined })
         } else if (event === 'done') {
           const parsed = asObject(safeParse(data))
+          answerId = String(parsed.answerId ?? answerId)
           // round33 / ADR 0067：详情优先，citations 那份字符串契约照旧留着（旧客户端读它）
           citationDetails = (parsed.citationDetails as CitationDetail[]) ?? citationDetails
           citations = (parsed.citations as Citation[]) ?? citations
@@ -338,7 +340,7 @@ export async function streamAnswer(
     }
     return { status: 0, body: { message: '流式连接中断，请重试' } }
   }
-  return { status: 200, body: { ticketId, citations, citationDetails, fallbackReason } }
+  return { status: 200, body: { answerId, ticketId, citations, citationDetails, fallbackReason } }
 }
 
 function safeParse(raw: string): unknown {

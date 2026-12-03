@@ -5,8 +5,8 @@
  * <p>`messages` 是**按引用**传进来的：流式回答在根组件里原地改对象
  * （`text += chunk`、`trace = [...]`），任何拷贝都会让文字停在某一帧。
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import type { ChatMessage } from '../lib/format'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import type { ChatMessage, ServerAgentRun } from '../lib/format'
 import {
   agentDuration,
   agentPhases,
@@ -15,10 +15,16 @@ import {
   agentStepTone,
   groupCitations,
   renderMarkdown,
+  serverPlanText,
+  serverRunDuration,
+  serverStateLabel,
 } from '../lib/format'
+import { fetchAgentRun } from '../lib/chat'
 
 const props = defineProps<{
   messages: ChatMessage[]
+  /** 当前登录令牌；服务端留档按 answerId 回读时使用。 */
+  authToken: string
   asking: boolean
   /** 店铺名，会话头用它说明「正在和谁对话」。 */
   storeLabel: string
@@ -72,7 +78,81 @@ watch([() => props.messages.length, lastTextLength], async ([count], [previous])
 
 onMounted(() => {
   if (threadEl.value) threadEl.value.scrollTop = threadEl.value.scrollHeight
+  loadMissingServerRuns()
 })
+
+// ── 服务端留档（SP-2）────────────────────────────────────────────────────────
+// 本地 trace 为空时自动回读；本地 trace 仍在时只在用户点开「服务端留档」后回读。
+interface ServerRunState {
+  loading?: boolean
+  loaded?: boolean
+  error?: string
+  run?: ServerAgentRun
+}
+
+const serverRuns = reactive<Record<string, ServerRunState>>({})
+
+function loadServerRun(answerId: string) {
+  if (!answerId) return
+  const current = serverRuns[answerId]
+  if (current?.loading || current?.loaded) return
+  if (!props.authToken) {
+    serverRuns[answerId] = { loaded: true, error: '登录态已失效，暂时读不到服务端轨迹。' }
+    return
+  }
+  serverRuns[answerId] = { loading: true }
+  void fetchAgentRun(props.authToken, answerId)
+    .then((result) => {
+      if (result.status === 200 && result.body && typeof result.body === 'object') {
+        serverRuns[answerId] = { loaded: true, run: result.body as ServerAgentRun }
+        return
+      }
+      serverRuns[answerId] = {
+        loaded: true,
+        error: result.status === 404
+          ? '这条回答的服务端留档已不可见（可能超过 30 天）。'
+          : '服务端轨迹暂时读不到，不影响本次对话。',
+      }
+    })
+    .catch(() => {
+      serverRuns[answerId] = { loaded: true, error: '服务端轨迹暂时读不到，不影响本次对话。' }
+    })
+}
+
+function loadMissingServerRuns() {
+  for (const message of props.messages) {
+    if (message.role === 'assistant' && message.answerId && !message.trace?.length) {
+      loadServerRun(message.answerId)
+    }
+  }
+}
+
+watch(
+  () => props.messages.map((message) => message.answerId ?? '').join('|'),
+  loadMissingServerRuns,
+)
+
+function onServerToggle(answerId: string, event: Event) {
+  const target = event.target as HTMLDetailsElement | null
+  if (target?.open) loadServerRun(answerId)
+}
+
+function traceOf(answerId: string) {
+  return serverRuns[answerId]?.run?.trace ?? []
+}
+
+function planOf(answerId: string) {
+  return serverRuns[answerId]?.run?.plan ?? []
+}
+
+function citationsOf(answerId: string) {
+  return serverRuns[answerId]?.run?.citations ?? []
+}
+
+function durationOf(answerId: string) {
+  const run = serverRuns[answerId]?.run
+  return run ? serverRunDuration(run) : ''
+}
 </script>
 
 <template>
@@ -149,6 +229,54 @@ onMounted(() => {
               <li v-for="(step, si) in m.trace" :key="si" :class="step.kind">{{ agentStepText(step) }}</li>
             </ol>
           </details>
+        </div>
+      </details>
+      <!-- 服务端留档：默认收起；本地 trace 为空时自动回读，否则点开再拉。 -->
+      <details
+        v-if="m.role === 'assistant' && m.answerId"
+        class="agent-run server-run"
+        @toggle="onServerToggle(m.answerId, $event)"
+      >
+        <summary>
+          <span class="agent-dot"></span>
+          <span class="agent-title">服务端留档</span>
+          <span class="server-hint">刷新/换标签页后仍可回看</span>
+          <span class="agent-chevron">›</span>
+        </summary>
+        <div class="agent-body">
+          <p v-if="serverRuns[m.answerId]?.loading" class="agent-overview">正在读取服务端轨迹…</p>
+          <p v-else-if="serverRuns[m.answerId]?.error" class="run-error">
+            {{ serverRuns[m.answerId]?.error }}
+          </p>
+          <template v-else-if="serverRuns[m.answerId]?.run">
+            <p class="agent-overview">
+              {{ traceOf(m.answerId).length }} 步<template v-if="durationOf(m.answerId)">
+                · {{ durationOf(m.answerId) }}</template>
+              <template v-if="serverRuns[m.answerId]?.run?.degraded"> · 降级</template>
+            </p>
+            <ol class="server-steps">
+              <li v-for="(step, si) in traceOf(m.answerId)" :key="si">
+                <span class="step-dot"></span>
+                <span>{{ serverStateLabel(step.state) }}</span>
+                <span v-if="step.elapsedMillis" class="server-meta">+{{ step.elapsedMillis }}ms</span>
+              </li>
+            </ol>
+            <ol v-if="planOf(m.answerId).length" class="agent-plan server-plan">
+              <li v-for="(step, pi) in planOf(m.answerId)" :key="pi">
+                <span class="plan-dot"></span><span>{{ serverPlanText(step) }}</span>
+              </li>
+            </ol>
+            <div v-if="citationsOf(m.answerId).length" class="server-cites">
+              <p class="agent-overview">引用 {{ citationsOf(m.answerId).length }} 条</p>
+              <ul>
+                <li v-for="(citation, ci) in citationsOf(m.answerId)" :key="ci">
+                  <span>{{ citation.heading || citation.ruleId || '（未标注）' }}</span>
+                  <span v-if="citation.doc" class="server-meta">{{ citation.doc }}</span>
+                </li>
+              </ul>
+            </div>
+          </template>
+          <p v-else class="agent-overview">展开后读取这条回答的服务端轨迹。</p>
         </div>
       </details>
       <div v-if="m.stopped || m.failed" class="msg-actions">
@@ -322,6 +450,14 @@ onMounted(() => {
   content: ''; position: absolute; left: -16px; top: 6px; width: 4px; height: 4px;
   border-radius: 50%; background: var(--teal-line);
 }
+.server-run { border-style: dashed; }
+.server-hint { color: var(--ink-3); font-size: 12px; }
+.server-steps { list-style: none; margin: 0; padding: 0 0 0 3px; display: grid; gap: 4px; }
+.server-steps li { display: flex; align-items: flex-start; gap: 8px; color: var(--ink-2); line-height: 1.45; }
+.server-meta { color: var(--ink-3); font-size: 12px; margin-left: 4px; }
+.run-error { margin: 0; color: var(--amber-ink); font-size: 12px; }
+.server-cites ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.server-cites li { display: flex; align-items: baseline; gap: 8px; color: var(--ink-2); line-height: 1.45; }
 .msg-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; text-align: left; }
 .msg-actions .fine { margin: 0; }
 .fallback {
