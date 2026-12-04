@@ -16,9 +16,6 @@ defineProps<{
   selectedConversation: ChannelConversation | null
   selectedConversationId: string
   conversationLoading: boolean
-  conversationError: string
-  conversationNote: string
-  notificationError: string
   notificationsEnabled: boolean
   soundEnabled: boolean
   conversationInFlight: string
@@ -52,9 +49,6 @@ const emit = defineEmits<{
       </div>
     </div>
     <p class="hint">飞书会话收件箱。接管后 Agent 不再自动回复，坐席回复会直接发回飞书；新消息走 SSE 实时推送。</p>
-    <p v-if="notificationError" class="err">{{ notificationError }}</p>
-    <p v-if="conversationError" class="err">{{ conversationError }}</p>
-    <p v-if="conversationNote" class="note">{{ conversationNote }}</p>
     <p v-if="conversationLoading" class="empty">正在读取渠道会话…</p>
 
     <div v-else class="conversation-layout">

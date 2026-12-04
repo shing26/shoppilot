@@ -22,8 +22,6 @@ const props = defineProps<{
   refundCount: number
   loading: boolean
   loadError: string
-  actionError: string
-  actionNote: string
   inFlight: string
   now: number
 }>()
@@ -187,10 +185,6 @@ async function copySelectedId() {
     <p class="toolbar-hint">
       按优先级排序；SLA 只标记超时，不承诺解决时限。
     </p>
-
-    <p v-if="loadError" class="err">{{ loadError }}</p>
-    <p v-if="actionError" class="err">{{ actionError }}</p>
-    <p v-if="actionNote" class="note">{{ actionNote }}</p>
 
     <div class="workspace" :class="{ 'show-detail': mobileDetail && selected }">
       <section class="queue-pane">

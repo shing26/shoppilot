@@ -10,7 +10,6 @@ import { formatTime, ratioText, secondsText } from '../lib/format'
 defineProps<{
   quality: QualityReport | null
   qualityLoading: boolean
-  qualityError: string
   blockedReasonEntries: Array<[string, number]>
   auditActionEntries: Array<[string, number]>
   handoffContextLossCount: number
@@ -29,7 +28,6 @@ const emit = defineEmits<{ refresh: [] }>()
     </div>
     <p class="hint">只读旁路报表：Handoff、工具风险与摩擦模式来自本进程累计指标；坐席动作来自审计流最近 15 分钟。这里不做任何干预动作。</p>
 
-    <p v-if="qualityError" class="err">{{ qualityError }}</p>
     <p v-if="qualityLoading" class="empty">正在读取编排质量报表…</p>
 
     <template v-else-if="quality">
