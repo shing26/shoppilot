@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="440" viewBox="0 0 1600 440" role="img" aria-labelledby="heroTitle heroDesc">
-  <title id="heroTitle">ShopPilot — 可验证、可审计、可回归的受控 Agent 运行时</title>
-  <desc id="heroDesc">ShopPilot 把概率模型放进确定性工程边界：意图级联、双层缓存、十态有界状态机、四轮工具上限与涉资动作人工门禁。</desc>
+  <title id="heroTitle">Aftercare — 可验证、可审计、可回归的受控 Agent 运行时</title>
+  <desc id="heroDesc">Aftercare 把概率模型放进确定性工程边界：意图级联、双层缓存、十态有界状态机、四轮工具上限与涉资动作人工门禁。</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0B1512"/>
@@ -33,7 +33,7 @@
   <circle cx="760" cy="430" r="180" fill="#2DD4A7" fill-opacity="0.05" filter="url(#softGlow)"/>
 
   <g font-family="'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif">
-    <text x="96" y="86" fill="#7DE2C4" font-size="16" font-weight="600" letter-spacing="3.2">SHOPPILOT / CONTROLLED AGENT RUNTIME</text>
+    <text x="96" y="86" fill="#7DE2C4" font-size="16" font-weight="600" letter-spacing="3.2">AFTERCARE / CONTROLLED AGENT RUNTIME</text>
     <text x="96" y="164" fill="#F4FAF7" font-size="48" font-weight="700" letter-spacing="-1.2">让 Agent 跑在</text>
     <text x="96" y="220" fill="#F4FAF7" font-size="48" font-weight="700" letter-spacing="-1.2">可验证的轨道上</text>
     <text x="96" y="270" fill="#B8CCC4" font-size="21">10 态有界状态机 · 4 轮工具硬上限 · 三层意图防御 · 涉资动作人工门禁</text>
