@@ -5,7 +5,7 @@
  * <p>`channelForm` 按引用传入并就地编辑：它是根组件里的一棵小树，六个字段各自
  * 定义 model 只会让模板更难读；这里没有跨组件共享，改的是同一对象。
  */
-import type { ChannelConnection, ChannelProbe, WebhookProbeResult } from '../api'
+import type { ChannelConnection } from '../api'
 import type { ChannelForm } from '../lib/ui'
 import { ref } from 'vue'
 
@@ -13,13 +13,9 @@ defineProps<{
   channel: ChannelConnection | null
   channelForm: ChannelForm
   channelLoading: boolean
-  channelError: string
-  channelNote: string
   channelSaving: boolean
   channelTesting: boolean
-  channelProbe: ChannelProbe | null
   webhookTesting: boolean
-  webhookProbe: WebhookProbeResult | null
 }>()
 
 const emit = defineEmits<{ refresh: []; save: []; test: []; 'test-webhook': [url: string] }>()
@@ -46,9 +42,6 @@ function stateLabel(state: string | undefined): string {
       </button>
     </div>
     <p class="hint">飞书单连接。保存先探测凭据，再原子切换长连接；切换不了会明确显示「需重启」并保留上一份可用配置。密钥只存本机文件，页面不回显。</p>
-
-    <p v-if="channelError" class="err">{{ channelError }}</p>
-    <p v-if="channelNote" class="note">{{ channelNote }}</p>
 
     <article v-if="channel" class="channel-card">
       <header class="channel-head">
@@ -93,7 +86,6 @@ function stateLabel(state: string | undefined): string {
           {{ channelTesting ? '测试中…' : '测试凭据' }}
         </button>
       </div>
-      <p v-if="channelProbe" class="note" :class="{ err: !channelProbe.ok }">{{ channelProbe.message }}</p>
     </form>
 
     <form class="channel-form" @submit.prevent="emit('test-webhook', webhookUrl)">
@@ -107,7 +99,6 @@ function stateLabel(state: string | undefined): string {
           {{ webhookTesting ? '测试中…' : '测试 webhook' }}
         </button>
       </div>
-      <p v-if="webhookProbe" class="note" :class="{ err: !webhookProbe.ok }">{{ webhookProbe.message }}</p>
     </form>
   </section>
 </template>

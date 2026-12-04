@@ -11,7 +11,7 @@
  * 子组件只画与发事件；SSE 流、`Notification` 权限、`AudioContext`、push 订阅、
  * service worker 消息都留在这里，因为它们各只有一份。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import {
   channelPushPublicKey,
   claimTicket,
@@ -74,6 +74,7 @@ import KnowledgeView from './components/KnowledgeView.vue'
 import ResolveDialog from './components/ResolveDialog.vue'
 import RefundDialog from './components/RefundDialog.vue'
 import PasswordDialog from './components/PasswordDialog.vue'
+import FeedbackLayer, { type FeedbackNotice, type FeedbackTone } from './components/FeedbackLayer.vue'
 
 const STORAGE_KEY = 'shoppilot.session'
 
@@ -184,6 +185,65 @@ const draftFeedbackId = ref('')
 const draft = ref<RevisionDraft>(emptyDraft())
 const kbNote = ref('')
 const kbError = ref('')
+
+/**
+ * 统一反馈层（S1）：六视图的动作结果不再画在页面流里。
+ * 每个来源固定一个 id，新文案覆盖旧文案；空串表示该来源已清空。
+ */
+const notices = ref<FeedbackNotice[]>([])
+
+function upsertNotice(id: string, tone: FeedbackTone, message: string) {
+  const index = notices.value.findIndex((notice) => notice.id === id)
+  if (index >= 0) {
+    if (notices.value[index].tone === tone && notices.value[index].message === message) return
+    notices.value[index] = { id, tone, message }
+    return
+  }
+  notices.value.push({ id, tone, message })
+}
+
+function dismissNotice(id: string) {
+  const index = notices.value.findIndex((notice) => notice.id === id)
+  if (index >= 0) notices.value.splice(index, 1)
+}
+
+function bindFeedback(id: string, tone: FeedbackTone, source: Ref<string>) {
+  watch(source, (message) => {
+    if (!message) {
+      dismissNotice(id)
+      return
+    }
+    upsertNotice(id, tone, message)
+  })
+}
+
+function bindProbe<T extends { ok: boolean; message: string }>(id: string, source: Ref<T | null>) {
+  watch(source, (probe) => {
+    if (!probe?.message) {
+      dismissNotice(id)
+      return
+    }
+    upsertNotice(id, probe.ok ? 'success' : 'error', probe.message)
+  })
+}
+
+bindFeedback('queue:load', 'error', loadError)
+bindFeedback('queue:action:error', 'error', actionError)
+bindFeedback('queue:action:success', 'success', actionNote)
+bindFeedback('refunds:load', 'error', refundError)
+bindFeedback('refunds:action:success', 'success', refundNote)
+bindFeedback('knowledge:feedback-load', 'error', feedbackError)
+bindFeedback('knowledge:revisions-load', 'error', revisionsError)
+bindFeedback('knowledge:action:error', 'error', kbError)
+bindFeedback('knowledge:action:success', 'success', kbNote)
+bindFeedback('conversations:notification', 'error', notificationError)
+bindFeedback('conversations:action:error', 'error', conversationError)
+bindFeedback('conversations:action:success', 'success', conversationNote)
+bindFeedback('channels:action:error', 'error', channelError)
+bindFeedback('channels:action:success', 'success', channelNote)
+bindFeedback('quality:load', 'error', qualityError)
+bindProbe('channels:probe', channelProbe)
+bindProbe('channels:webhook-probe', webhookProbe)
 
 let timer = 0
 
@@ -364,6 +424,7 @@ function signOut() {
   draft.value = emptyDraft()
   kbNote.value = ''
   kbError.value = ''
+  notices.value = []
 }
 
 async function refresh() {
@@ -470,6 +531,8 @@ async function confirmResolve() {
     return
   }
   inFlight.value = `${ticket.id}:resolve`
+  actionNote.value = ''
+  actionError.value = ''
   resolveError.value = ''
   const result = await resolveTicket(ticket.id, session.value, note)
   inFlight.value = ''
@@ -1134,6 +1197,7 @@ async function confirmRefund() {
   const refund = refundTarget.value
   if (!refund || !session.value || refundInFlight.value) return
   refundInFlight.value = refund.refundId
+  refundNote.value = ''
   refundDialogError.value = ''
   const result = await reviewRefund(refund.refundId, refundDecision.value, refundDialogNote.value.trim(), session.value)
   refundInFlight.value = 0
@@ -1276,8 +1340,6 @@ function clearStoredSession() {
             :refund-count="refunds.length"
             :loading="loading"
             :load-error="loadError"
-            :action-error="actionError"
-            :action-note="actionNote"
             :in-flight="inFlight"
             :now="now"
             @change-queue="changeQueue"
@@ -1298,9 +1360,6 @@ function clearStoredSession() {
             :selected-conversation="selectedConversation"
             :selected-conversation-id="selectedConversationId"
             :conversation-loading="conversationLoading"
-            :conversation-error="conversationError"
-            :conversation-note="conversationNote"
-            :notification-error="notificationError"
             :notifications-enabled="notificationsEnabled"
             :sound-enabled="soundEnabled"
             :conversation-in-flight="conversationInFlight"
@@ -1317,7 +1376,6 @@ function clearStoredSession() {
             v-else-if="view === 'refunds'"
             :refunds="refunds"
             :refund-error="refundError"
-            :refund-note="refundNote"
             :refund-in-flight="refundInFlight"
             :refund-tickets="refundTickets"
             @open="openRefund"
@@ -1335,8 +1393,6 @@ function clearStoredSession() {
             :revisions="revisions"
             :revisions-loading="revisionsLoading"
             :revisions-error="revisionsError"
-            :action-note="kbNote"
-            :action-error="kbError"
             :in-flight="inFlight"
             @refresh="refreshKnowledge"
             @review="reviewFeedbackItem"
@@ -1352,13 +1408,9 @@ function clearStoredSession() {
             :channel="channel"
             :channel-form="channelForm"
             :channel-loading="channelLoading"
-            :channel-error="channelError"
-            :channel-note="channelNote"
             :channel-saving="channelSaving"
             :channel-testing="channelTesting"
-            :channel-probe="channelProbe"
             :webhook-testing="webhookTesting"
-            :webhook-probe="webhookProbe"
             @refresh="refreshChannels"
             @save="saveChannel"
             @test="testChannel"
@@ -1369,7 +1421,6 @@ function clearStoredSession() {
             v-else
             :quality="quality"
             :quality-loading="qualityLoading"
-            :quality-error="qualityError"
             :blocked-reason-entries="blockedReasonEntries"
             :audit-action-entries="auditActionEntries"
             :handoff-context-loss-count="handoffContextLossCount"
@@ -1399,6 +1450,8 @@ function clearStoredSession() {
       @close="closeRefund"
       @confirm="confirmRefund"
     />
+
+    <FeedbackLayer :items="notices" @dismiss="dismissNotice" />
   </main>
 </template>
 

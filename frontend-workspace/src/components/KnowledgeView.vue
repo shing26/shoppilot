@@ -40,8 +40,6 @@ const props = defineProps<{
   revisions: KnowledgeRevision[]
   revisionsLoading: boolean
   revisionsError: string
-  actionNote: string
-  actionError: string
   /** 与根上的动作锁同一个 ref：`kb:<动作>:<id>`。 */
   inFlight: string
 }>()
@@ -127,9 +125,6 @@ function scopeOf(value: string): string {
       </li>
     </ol>
 
-    <p v-if="actionError" class="err">{{ actionError }}</p>
-    <p v-if="actionNote" class="note">{{ actionNote }}</p>
-
     <!-- ① 复核队列 -------------------------------------------------------------- -->
     <section class="panel review-panel">
       <header class="panel-head">
@@ -137,7 +132,7 @@ function scopeOf(value: string): string {
         <span class="fine">biz-mock 侧 PENDING 且答案为 DOWN 的反馈</span>
       </header>
       <p v-if="feedbackLoading" class="empty">正在读取复核队列…</p>
-      <p v-else-if="feedbackError" class="err">{{ feedbackError }}</p>
+      <p v-else-if="feedbackError" class="empty">暂时无法读取复核队列，请刷新重试。</p>
       <p v-else-if="!feedback.length" class="empty">
         队列是空的：买家点踩且当次答案判为不达标，才会进来。
       </p>
@@ -244,7 +239,7 @@ function scopeOf(value: string): string {
         <span class="fine">草稿可发布或驳回；发布后仍需 ingest</span>
       </header>
       <p v-if="revisionsLoading" class="empty">正在读取修订…</p>
-      <p v-else-if="revisionsError" class="err">{{ revisionsError }}</p>
+      <p v-else-if="revisionsError" class="empty">暂时无法读取修订，请刷新重试。</p>
       <p v-else-if="!revisions.length" class="empty">本店还没有修订稿。</p>
       <ul v-else class="revision-list">
         <li v-for="revision in revisions" :key="revision.id" class="revision-card" :class="revision.status.toLowerCase()">

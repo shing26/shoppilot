@@ -15,7 +15,6 @@ import { payloadField } from '../lib/format'
 const props = defineProps<{
   refunds: RefundItem[]
   refundError: string
-  refundNote: string
   refundInFlight: number
   /** 当前队列里的工单；用来把退款与 `source=REFUND_APPROVAL` 的审批单对上。 */
   refundTickets: Ticket[]
@@ -52,8 +51,6 @@ const rows = computed<RefundRow[]>(() =>
       <span class="count">{{ refunds.length }}</span>
     </div>
     <p class="hint">资金动作的责任人必须是已验签账号；放行/驳回都会记进审计。</p>
-    <p v-if="refundError" class="err">{{ refundError }}</p>
-    <p v-if="refundNote" class="note">{{ refundNote }}</p>
     <p v-if="!refunds.length && !refundError" class="empty">当前没有待审核的退款申请</p>
     <div v-else class="refund-list">
       <article v-for="row in rows" :key="row.refund.refundId" class="refund-card">
