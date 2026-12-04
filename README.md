@@ -5,6 +5,7 @@
 <h1>ShopPilot</h1>
 
 <p><strong>可验证、可审计、可回归的受控 Agent 运行时</strong></p>
+<p><sub>简历展示名：<b>Aftercare</b> · GitHub 仓库沿用历史名 <code>shoppilot</code>，正文以定位句为准</sub></p>
 
 <p>
 <a href="https://github.com/shing26/shoppilot/actions/workflows/ci-subset.yml"><img src="https://github.com/shing26/shoppilot/actions/workflows/ci-subset.yml/badge.svg" alt="CI"></a>
