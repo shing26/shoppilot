@@ -1,11 +1,11 @@
 <div align="center">
 
-<img src="docs/readme-banner.svg" alt="ShopPilot：可验证、可审计、可回归的受控 Agent 运行时" width="100%" />
+<img src="docs/readme-banner.svg" alt="Aftercare：可验证、可审计、可回归的受控 Agent 运行时" width="100%" />
 
-<h1>ShopPilot</h1>
+<h1>Aftercare</h1>
 
 <p><strong>可验证、可审计、可回归的受控 Agent 运行时</strong></p>
-<p><sub>简历展示名：<b>Aftercare</b> · GitHub 仓库沿用历史名 <code>shoppilot</code>，正文以定位句为准</sub></p>
+<p><sub>GitHub 仓库沿用历史名 <code>shoppilot</code> · 正文以定位句为准</sub></p>
 
 <p>
 <a href="https://github.com/shing26/shoppilot/actions/workflows/ci-subset.yml"><img src="https://github.com/shing26/shoppilot/actions/workflows/ci-subset.yml/badge.svg" alt="CI"></a>
@@ -60,12 +60,12 @@
 
 <table>
 <tr>
-<td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="ShopPilot 产品导航：买家端、坐席控制台、运维调试台与服务状态"></a><br/><sub><b>产品导航</b>：买家端、坐席控制台、工程调试入口与服务状态同页。</sub></td>
-<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="ShopPilot 买家端：对话、我的订单、我的工单与 Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、订单、工单进度与可展开的 Agent Run 在同一工作区。</sub></td>
+<td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="Aftercare 产品导航：买家端、坐席控制台、运维调试台与服务状态"></a><br/><sub><b>产品导航</b>：买家端、坐席控制台、工程调试入口与服务状态同页。</sub></td>
+<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、我的订单、我的工单与 Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、订单、工单进度与可展开的 Agent Run 在同一工作区。</sub></td>
 </tr>
 <tr>
-<td width="50%"><a href="docs/r44-workspace-queue-desktop.png"><img src="docs/r44-workspace-queue-desktop.png" width="100%" alt="ShopPilot 坐席工作台：工单队列、优先级、退款审核与编排质量"></a><br/><sub><b>坐席工作台</b>：队列、优先级、退款审核、编排质量与买家原话。</sub></td>
-<td width="50%"><a href="docs/console.png"><img src="docs/console.png" width="100%" alt="ShopPilot 运维调试台：状态机时间线、故障注入、工具调用与工单队列"></a><br/><sub><b>运维调试台</b>：状态机时间线、故障注入、工具调用与工单队列。</sub></td>
+<td width="50%"><a href="docs/r44-workspace-queue-desktop.png"><img src="docs/r44-workspace-queue-desktop.png" width="100%" alt="Aftercare 坐席工作台：工单队列、优先级、退款审核与编排质量"></a><br/><sub><b>坐席工作台</b>：队列、优先级、退款审核、编排质量与买家原话。</sub></td>
+<td width="50%"><a href="docs/console.png"><img src="docs/console.png" width="100%" alt="Aftercare 运维调试台：状态机时间线、故障注入、工具调用与工单队列"></a><br/><sub><b>运维调试台</b>：状态机时间线、故障注入、工具调用与工单队列。</sub></td>
 </tr>
 </table>
 
@@ -104,7 +104,7 @@
   [`docs/STATUS.md`](docs/STATUS.md)；历史读数与未达成项在 [`docs/EVIDENCE.md`](docs/EVIDENCE.md)，两处不要混读。
 - **Docker Hub 401 / Maven 网络不通**：用镜像站基础镜像（`SHOPPILOT_MAVEN_IMAGE` / `SHOPPILOT_JRE_IMAGE`，见 RUNBOOK），或 `python scripts/demo.py --prebuilt`（用本机已构建 jar，不走 Dockerfile 的 Maven stage）。
 
-> **核心哲学**：大模型本质是具有随机性、高延迟与幻觉风险的概率引擎。**ShopPilot** 不盲目采用重型封装的黑盒 Agent 框架，而是基于 **Spring MVC + Java 21 虚拟线程**，以确定性的经典系统工程手段为大模型交互构建高吞吐、防击穿、防死循环与涉资不可抵赖的工业级运行底座。
+> **核心哲学**：大模型本质是具有随机性、高延迟与幻觉风险的概率引擎。**Aftercare** 不盲目采用重型封装的黑盒 Agent 框架，而是基于 **Spring MVC + Java 21 虚拟线程**，以确定性的经典系统工程手段为大模型交互构建高吞吐、防击穿、防死循环与涉资不可抵赖的工业级运行底座。
 
 发布声明与冻结策略见 [RELEASE.md](RELEASE.md)；逐条数字的证据文件与复现命令见 [`docs/EVIDENCE.md`](docs/EVIDENCE.md)——**未达成的也照写**。
 
