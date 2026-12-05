@@ -5,8 +5,8 @@
  * <p>只收当前口令与新口令；账号由服务端从已验签令牌取，页面上没有账号输入框——
  * 那会让「改谁的口令」重新变成一个可伪造的参数。
  */
-import { ref } from 'vue'
-import { changePassword, describePasswordChange } from 'frontend-shared'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { changePassword, describePasswordChange, trapDialogFocus } from 'frontend-shared'
 
 const props = defineProps<{ token: string }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
@@ -16,6 +16,25 @@ const next = ref('')
 const confirm = ref('')
 const busy = ref(false)
 const error = ref('')
+
+// 与工作台共用同一套键盘礼让（round46 票 193 / design S4）：Esc 关闭、Tab 圈定、
+// 打开时焦点落在第一个口令输入框、关闭后还给打开它的控件。
+// 保存进行中不关闭——请求在途时界面不能消失。
+const panel = ref<HTMLElement | null>(null)
+let release: (() => void) | null = null
+
+function requestClose() {
+  if (busy.value) return
+  emit('close')
+}
+
+onMounted(() => {
+  if (panel.value) release = trapDialogFocus(panel.value, requestClose)
+})
+onUnmounted(() => {
+  release?.()
+  release = null
+})
 
 async function submit() {
   error.value = ''
@@ -42,8 +61,16 @@ async function submit() {
 </script>
 
 <template>
-  <div class="mask" role="presentation" @click.self="emit('close')">
-    <form class="dialog" role="dialog" aria-modal="true" aria-labelledby="pwd-title" @submit.prevent="submit">
+  <div class="scrim" role="presentation" @click.self="requestClose">
+    <form
+      ref="panel"
+      class="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pwd-title"
+      tabindex="-1"
+      @submit.prevent="submit"
+    >
       <p class="eyebrow">账号安全</p>
       <h2 id="pwd-title">修改登录口令</h2>
       <p class="lede">修改成功后，其他设备上的登录会失效，需要用新口令重新登录。</p>
@@ -57,8 +84,8 @@ async function submit() {
         <input v-model="confirm" type="password" autocomplete="new-password" required />
       </label>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <div class="actions">
-        <button class="ghost" type="button" @click="emit('close')">取消</button>
+      <div class="dialog-actions">
+        <button class="ghost" type="button" :disabled="busy" @click="requestClose">取消</button>
         <button class="primary" type="submit" :disabled="busy || !current || !next">
           {{ busy ? '正在保存…' : '保存新口令' }}
         </button>
@@ -68,29 +95,7 @@ async function submit() {
 </template>
 
 <style scoped>
-.mask {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(18, 24, 22, 0.42);
-}
-.dialog {
-  width: min(420px, 100%);
-  display: grid;
-  gap: 12px;
-  padding: 22px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: 0 18px 48px rgba(18, 24, 22, 0.18);
-}
-.dialog h2 { margin: 0; font-size: 19px; letter-spacing: -0.01em; }
 .lede { margin: 0 0 4px; color: var(--ink-2); font-size: 13px; line-height: 1.6; }
-label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
-input { min-height: 40px; padding: 0 12px; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-.err { margin: 0; color: var(--danger-ink); font-size: 13px; }
+label { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+input { min-height: 40px; padding: 0 12px; box-sizing: border-box; }
 </style>
