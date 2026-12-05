@@ -54,3 +54,16 @@ git status --porcelain
 6. 你拥有这个 PR 直到可以合并：盯 CI（Build and JVM tests 含 Frontend builds workspace + buyer、Handoff golden set）与 review，失败或被打回自行修，修好再回报。不要合并、不要自行关闭。
 7. 完成后回报：分支、HEAD SHA、PR 完整 URL、CI 状态。
 8. 不引入新依赖、不改设计语言、不做契约外的顺手重构。
+
+---
+
+## 实施记录
+
+- 分支 `feat/design-s4-buyer-dialog`，base `origin/main` `ff03d23`；PR #11。
+- `PasswordDialog.vue`：根容器改为 `scrim`（保留 `role="presentation"`，`@click.self` 走 `requestClose`）；内容区改为 `dialog` + `tabindex="-1"`，保留 `role="dialog"` / `aria-modal` / `aria-labelledby`；按钮容器改为 `dialog-actions`，取消按钮 `:disabled="busy"`；删除 scoped `.mask` / `.dialog` / `.dialog h2` / `.actions` / `.err`；接入 `trapDialogFocus(panel, requestClose)`，`onUnmounted` 释放并把焦点还给打开它的控件；`requestClose` 在 `busy` 时直接返回。
+- `base.css`：新增 `.scrim`（z-index 60、`rgba(20, 22, 26, .38)`）、`.dialog`（`--radius-lg` / `--shadow-3`、宽度维持 420px）、`.dialog h2`、`.dialog-actions`；错误文字走既有 `.err`（`--rose`）。
+- `PasswordDialog.test.ts`：新增 4 条（共享外壳与 `tabindex`；页级 `.scrim` 的 z-index 60；`.err` 的 `--rose` 且无 `--danger-ink`；`trapDialogFocus` 与 busy 守卫）。
+- 验证：`npm ci` / `npm run test`（6 files / 54 tests，含 PasswordDialog 4）/ `npm run typecheck` / `npm run build` 全通过；提交产物后完整重跑一次，二次构建无 diff、无未跟踪文件，`static/workspace/**` 无变化，`git status --porcelain` 为空。
+- AC4 旧实现会红：把组件临时换回 `ff03d23` 版本、保留新测试与 `base.css`，同一测试文件结果 `3 failed | 1 passed`（只有只读 `base.css` 的断言通过）；恢复 HEAD 后工作树干净。
+- 已知差异：`.dialog` 宽度取买家弹窗原有 420px（工作台为 540px），其余遮罩色、圆角、阴影与工作台同族；标题字号随共享 `.dialog h2` 由 19px 变为 17px。
+
