@@ -98,6 +98,8 @@ export interface AnswerOutcome {
     ticketId: string | null
     citationDetails?: CitationDetail[]
     fallbackReason: string | null
+    /** 流里是否收到过 `done`；undefined（旧调用点/旧存档）按完整回答处理。 */
+    complete?: boolean
   }
 }
 
@@ -122,6 +124,16 @@ export function settleAnswer(target: ChatMessage, outcome: AnswerOutcome): strin
   }
   const body = outcome.body
   if (!body) return null
+  // HTTP 200 不等于回答完整：README 的 SSE 契约把「没收到 done」定为客户端判定失败的唯一依据。
+  // 上游提前收流时代理照样回 200，若在这里当成功，半截回答就永远停在「已完成」。
+  if (body.complete === false) {
+    target.failed = true
+    if (!target.text.trim()) {
+      target.text = '这次没有收到完整回答，可以重试，或直接转人工。'
+    }
+    target.note = '这次没有收到完整回答，可以重试；问题已经留在上面。'
+    return null
+  }
   if (body.answerId) target.answerId = body.answerId
   target.citations = body.citationDetails ?? []
   if (!target.text.trim()) {
