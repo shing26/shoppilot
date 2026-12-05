@@ -231,6 +231,14 @@ export interface AgentRunStep {
 }
 
 /** SSE 流的响应体（`EventSource` 不支持 POST，所以逐帧手读，ADR 0006 的同款理由）。 */
+/**
+ * 逐帧读一条 SSE 回答。
+ *
+ * <p>`complete` 记录这条流是否真的收到过 `done`：README 的 SSE 契约把「没收到 `done`」
+ * 定为客户端判定失败的唯一依据。流读完但没有 `done`（连接被上游提前收起、代理截断等）
+ * 时 HTTP 仍是 200，`answerId/citations` 也都是空的——只看 HTTP 状态会把半截回答当成完成，
+ * 所以把「收到过 done」原样交给调用方判定（`lib/chat.ts` 的 `settleAnswer`）。
+ */
 export async function streamAnswer(
   token: string,
   query: string,
@@ -238,7 +246,7 @@ export async function streamAnswer(
   onToken: (chunk: string) => void,
   onTrace?: (step: AgentRunStep) => void,
   signal?: AbortSignal,
-): Promise<ApiResult<{ answerId: string; ticketId: string | null; citations: Citation[]; citationDetails: CitationDetail[]; fallbackReason: string | null }>> {
+): Promise<ApiResult<{ answerId: string; ticketId: string | null; citations: Citation[]; citationDetails: CitationDetail[]; fallbackReason: string | null; complete: boolean }>> {
   const send = (accessToken: string) => fetch('/api/v1/support/chat/stream', {
     method: 'POST',
     headers: {
@@ -286,6 +294,8 @@ export async function streamAnswer(
   let citations: Citation[] = []
   let citationDetails: CitationDetail[] = []
   let fallbackReason: string | null = null
+  // README 的 SSE 契约：客户端判定失败的唯一依据是「没收到 done」。
+  let sawDone = false
 
   try {
     for (;;) {
@@ -325,6 +335,7 @@ export async function streamAnswer(
           ticketId = (parsed.ticketId as string) ?? ticketId
           onTrace?.({ kind: 'fallback', label: '转人工兜底', status: fallbackReason ?? undefined })
         } else if (event === 'done') {
+          sawDone = true
           const parsed = asObject(safeParse(data))
           answerId = String(parsed.answerId ?? answerId)
           // round33 / ADR 0067：详情优先，citations 那份字符串契约照旧留着（旧客户端读它）
@@ -340,7 +351,7 @@ export async function streamAnswer(
     }
     return { status: 0, body: { message: '流式连接中断，请重试' } }
   }
-  return { status: 200, body: { answerId, ticketId, citations, citationDetails, fallbackReason } }
+  return { status: 200, body: { answerId, ticketId, citations, citationDetails, fallbackReason, complete: sawDone } }
 }
 
 function safeParse(raw: string): unknown {

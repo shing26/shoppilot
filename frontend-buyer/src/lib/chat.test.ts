@@ -5,6 +5,7 @@
  * 按中断收尾、一次回答的 499 / 失败 / 成功三种收尾文案互不串。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { streamAnswer } from '../api'
 import {
   beginAnswer,
   CHAT_LIMIT,
@@ -12,6 +13,7 @@ import {
   restoreChat,
   serializeChat,
   settleAnswer,
+  type AnswerOutcome,
 } from './chat'
 import type { ChatMessage, ServerAgentRun } from './format'
 
@@ -194,6 +196,86 @@ describe('beginAnswer / settleAnswer', () => {
       body: { answerId: 'trace-123', ticketId: null, citationDetails: [], fallbackReason: null },
     })
     expect(target.answerId).toBe('trace-123')
+  })
+})
+
+describe('截断的流（无 done）', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const settle = async (result: Awaited<ReturnType<typeof streamAnswer>>, target: ChatMessage) =>
+    settleAnswer(target, {
+      status: result.status,
+      failureText: result.status === 200 ? undefined : '失败',
+      body: result.body as AnswerOutcome['body'],
+    })
+
+  it('流读完但没有 done：判失败、保留半句、给出重试说明（旧实现当成功）', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      'event: token\ndata: "已经收到的一半"\n\n',
+      { status: 200 },
+    )))
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    const result = await streamAnswer('token', '在吗', 'conv-1', (chunk) => { target.text += chunk })
+
+    expect(result.status).toBe(200)
+    expect((result.body as { complete: boolean }).complete).toBe(false)
+    expect(await settle(result, target)).toBeNull()
+    expect(target.failed).toBe(true)
+    expect(target.stopped).not.toBe(true)
+    expect(target.text).toBe('已经收到的一半')
+    expect(target.note).toBe('这次没有收到完整回答，可以重试；问题已经留在上面。')
+  })
+
+  it('一个 token 都没收到的截断流：补上重试/转人工的兜底文案', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 200 })))
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    const result = await streamAnswer('token', '在吗', 'conv-1', () => undefined)
+
+    await settle(result, target)
+    expect(target.failed).toBe(true)
+    expect(target.text).toBe('这次没有收到完整回答，可以重试，或直接转人工。')
+  })
+
+  it('收到 done 的正常回答不判失败', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      'event: token\ndata: "完整回答"\n\nevent: done\ndata: {"answerId":"a-1"}\n\n',
+      { status: 200 },
+    )))
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    const result = await streamAnswer('token', '在吗', 'conv-1', (chunk) => { target.text += chunk })
+
+    expect(result.status).toBe(200)
+    expect((result.body as { complete: boolean }).complete).toBe(true)
+    await settle(result, target)
+    expect(target.failed).not.toBe(true)
+    expect(target.stopped).not.toBe(true)
+    expect(target.text).toBe('完整回答')
+    expect(target.answerId).toBe('a-1')
+    expect(target.note).toBeUndefined()
+  })
+
+  it('499 主动停止仍是已停止，不判失败', async () => {
+    const controller = new AbortController()
+    const encoder = new TextEncoder()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({
+      start(stream) {
+        stream.enqueue(encoder.encode('event: token\ndata: "已经生成的一半"\n\n'))
+        controller.abort()
+      },
+      pull(stream) {
+        stream.error(new DOMException('aborted', 'AbortError'))
+      },
+    }), { status: 200 })))
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    const result = await streamAnswer(
+      'token', '在吗', 'conv-1', (chunk) => { target.text += chunk }, undefined, controller.signal,
+    )
+
+    expect(result.status).toBe(499)
+    await settle(result, target)
+    expect(target.stopped).toBe(true)
+    expect(target.failed).not.toBe(true)
+    expect(target.text).toBe('已经生成的一半')
   })
 })
 
