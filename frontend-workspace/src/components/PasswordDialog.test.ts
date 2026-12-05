@@ -25,4 +25,24 @@ describe('PasswordDialog', () => {
     expect(baseStyles).toMatch(/\.err\s*\{[^}]*color:\s*var\(--rose\)/)
     expect(tokens).toContain('--rose:')
   })
+
+  it('复用共享 scrim/dialog 外壳，不再有私有遮罩', async () => {
+    const html = await renderToString(createSSRApp(PasswordDialog, { token: 'token' }))
+
+    expect(html).toMatch(/<div class="scrim"/)
+    expect(html).toMatch(/<form[^>]*class="dialog"/)
+    expect(html).toMatch(/<form[^>]*role="dialog"/)
+    expect(html).toMatch(/<form[^>]*aria-modal="true"/)
+    expect(html).toMatch(/<form[^>]*tabindex="-1"/)
+    expect(html).toContain('class="dialog-actions"')
+    expect(source).not.toMatch(/\.mask\s*\{/)
+    expect(source).not.toContain('z-index: 80')
+  })
+
+  it('接入共享键盘礼让，并在保存中守卫关闭', () => {
+    expect(source).toContain('trapDialogFocus')
+    expect(source).toMatch(/trapDialogFocus\(panel\.value,\s*requestClose\)/)
+    expect(source).toMatch(/function requestClose\(\)\s*\{[^}]*busy\.value/)
+    expect(source).toMatch(/<button class="ghost"[^>]*:disabled="busy"[^>]*@click="requestClose"/)
+  })
 })
