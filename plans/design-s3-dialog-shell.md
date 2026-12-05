@@ -53,3 +53,15 @@ git status --porcelain                                                          
 6. 你拥有这个 PR 直到可以合并：盯 CI 与 review（特别是「Frontend builds (workspace + buyer, 0-token)」与「Handoff golden set」），失败或被打回自行修，修好再回报。不要合并、不要自行关闭。
 7. 完成后回报：分支、HEAD SHA、PR 完整 URL、CI 状态。
 8. 不引入新依赖、不改设计语言、不做契约外的顺手重构。
+
+---
+
+## 实施记录
+
+- 分支 `feat/design-s3-dialog-shell`，base `origin/main` `61da7c6`；PR #10。
+- `PasswordDialog.vue`：根容器改为 `scrim` 并保留 `role="presentation"`；内容区改为 `dialog` + `tabindex="-1"`，保留 `role="dialog"` / `aria-modal` / `aria-labelledby`；按钮容器改为 `dialog-actions`；删除 scoped `.mask` / `.dialog` / `.actions` 与 z-index 80 私有遮罩；scoped 只留字段、输入与 `.err` 排版。接入 `trapDialogFocus(panel, requestClose)`，`requestClose` 在 `busy` 时直接返回，取消按钮同时 `:disabled="busy"`。
+- `PasswordDialog.test.ts`：只追加 2 条（共享 scrim/dialog 外壳与 `tabindex`；`trapDialogFocus` 与 busy 守卫），既有 2 条未改。
+- 验证：`npm ci` / `npm run test`（6 files / 30 tests，含 PasswordDialog 4）/ `npm run typecheck` / `npm run build` 全通过；提交产物后完整重跑一次，二次构建无 diff、无未跟踪文件，`static/buyer/**` 无变化。
+- AC6 旧实现会红：把组件临时换回 `a16fd8f` 版本后跑同一测试文件，结果 `2 failed | 2 passed`；恢复 HEAD 后工作树干净。
+- AC5 范围（协调方裁决）：工作台侧（`frontend-workspace` + `styles/base.css`）已统一为 `.scrim`；买家端 `frontend-buyer/src/components/PasswordDialog.vue` 仍保留自建 scoped `.mask`（z-index 60），属已知差异，本轮不动，留作后续单独一批处理（需放开 buyer 产物并单独验证）。
+
