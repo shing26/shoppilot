@@ -48,13 +48,13 @@ async function submit() {
       <h2 id="ws-pwd-title">修改登录口令</h2>
       <p class="lede">修改成功后，其他设备上的登录会失效，需要用新口令重新登录。</p>
       <label>当前口令
-        <input v-model="current" type="password" autocomplete="current-password" required />
+        <input v-model="current" name="current-password" type="password" autocomplete="current-password" required />
       </label>
       <label>新口令
-        <input v-model="next" type="password" autocomplete="new-password" required />
+        <input v-model="next" name="new-password" type="password" autocomplete="new-password" required />
       </label>
       <label>再次输入新口令
-        <input v-model="confirm" type="password" autocomplete="new-password" required />
+        <input v-model="confirm" name="confirm-password" type="password" autocomplete="new-password" required />
       </label>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
       <div class="actions">
@@ -92,5 +92,5 @@ async function submit() {
 label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
 input { min-height: 40px; padding: 0 12px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-.err { margin: 0; color: var(--danger-ink); font-size: 13px; }
+.err { margin: 0; color: var(--rose); font-size: 13px; }
 </style>

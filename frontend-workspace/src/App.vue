@@ -63,7 +63,7 @@ import { countTickets, filterTickets } from './lib/queue'
 import { canView, firstVisibleView, hasCapability, normalizeCapabilities } from './lib/nav'
 import { DOMAINS, POLICY_INTENTS, SCOPES, type ChannelForm, type StatusFilter, type WorkspaceView } from './lib/ui'
 import TopBar from './components/TopBar.vue'
-import LoginCard from './components/LoginCard.vue'
+import LoginCard, { createLoginSubmitGate } from './components/LoginCard.vue'
 import SideNav from './components/SideNav.vue'
 import QueueView from './components/QueueView.vue'
 import ConversationsView from './components/ConversationsView.vue'
@@ -84,6 +84,7 @@ const password = ref('')
 const showLogin = ref(false)
 const showPassword = ref(false)
 const demoLoading = ref(false)
+const loginLoading = ref(false)
 const session = ref<Session | null>(readStoredSession())
 const loginError = ref('')
 const queue = ref<string>('ALL')
@@ -296,18 +297,24 @@ const accessDeniedMessage = computed(() => {
   return '当前账号没有访问这个功能的权限。'
 })
 
+const submitLogin = createLoginSubmitGate((busy) => {
+  loginLoading.value = busy
+})
+
 async function doLogin() {
-  loginError.value = ''
-  const result = await login(tenant.value.trim(), username.value.trim(), password.value)
-  if (result.status !== 200) {
-    loginError.value = result.status === 0
-      ? (messageOf(result.body) ?? '网关不可达')
-      : (messageOf(result.body) ?? `登录失败（HTTP ${result.status}）`)
-    session.value = null
-    clearStoredSession()
-    return
-  }
-  await acceptSession(result.body as Session)
+  await submitLogin(async () => {
+    loginError.value = ''
+    const result = await login(tenant.value.trim(), username.value.trim(), password.value)
+    if (result.status !== 200) {
+      loginError.value = result.status === 0
+        ? (messageOf(result.body) ?? '网关不可达')
+        : (messageOf(result.body) ?? `登录失败（HTTP ${result.status}）`)
+      session.value = null
+      clearStoredSession()
+      return
+    }
+    await acceptSession(result.body as Session)
+  })
 }
 
 async function doDemoLogin(role: 'agent' | 'admin') {
@@ -1293,6 +1300,7 @@ function clearStoredSession() {
       v-model:password="password"
       v-model:show-login="showLogin"
       :demo-loading="demoLoading"
+      :login-loading="loginLoading"
       :login-error="loginError"
       @demo-login="doDemoLogin"
       @submit="doLogin"

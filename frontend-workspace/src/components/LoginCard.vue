@@ -1,3 +1,24 @@
+<script lang="ts">
+/**
+ * 账号登录的单飞闸门：请求进行中再次提交直接忽略。
+ * 演示登录使用 App.vue 的独立 `demoLoading`，不走这里。
+ */
+export function createLoginSubmitGate(setBusy: (busy: boolean) => void) {
+  let pending = false
+  return async function run(task: () => Promise<void>): Promise<void> {
+    if (pending) return
+    pending = true
+    setBusy(true)
+    try {
+      await task()
+    } finally {
+      pending = false
+      setBusy(false)
+    }
+  }
+}
+</script>
+
 <script setup lang="ts">
 /**
  * 未登录入口（round44 票 188 从 `App.vue` 拆出）。
@@ -12,6 +33,7 @@ const showLogin = defineModel<boolean>('showLogin', { required: true })
 
 defineProps<{
   demoLoading: boolean
+  loginLoading: boolean
   loginError: string
 }>()
 
@@ -48,12 +70,12 @@ function toggleLogin() {
         <button class="ghost" type="button" :disabled="demoLoading" @click="emit('demoLogin', 'admin')">管理员体验</button>
       </div>
       <form v-if="showLogin" class="login-form" @submit.prevent="emit('submit')">
-        <label>店铺编号<input v-model="tenant" type="text" placeholder="例如 T001" /></label>
-        <label>坐席账号<input v-model="username" type="text" placeholder="例如 agent" /></label>
-        <label>口令<input v-model="password" type="password" placeholder="演示口令见 .env" /></label>
-        <button class="primary" type="submit">登录</button>
+        <label>店铺编号<input v-model="tenant" name="tenant" type="text" placeholder="例如 T001" /></label>
+        <label>坐席账号<input v-model="username" name="username" type="text" autocomplete="username" placeholder="例如 agent" /></label>
+        <label>口令<input v-model="password" name="password" type="password" autocomplete="current-password" placeholder="演示口令见 .env" /></label>
+        <button class="primary" type="submit" :disabled="loginLoading">{{ loginLoading ? '登录中…' : '登录' }}</button>
       </form>
-      <p v-if="loginError" class="err">{{ loginError }}</p>
+      <p v-if="loginError" class="err" role="alert">{{ loginError }}</p>
       <p class="fine">一键体验仅在演示档可用；正式部署请用账号口令登录。</p>
     </div>
   </section>
