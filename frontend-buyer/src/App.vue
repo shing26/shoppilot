@@ -62,6 +62,57 @@ export function settleFeedback(
   target.feedbackError = ''
   return null
 }
+
+/** 一张展开卡重拉后的结果；某一路没拿到 200 时为 null，由调用方决定是否保留旧值。 */
+export interface ExpandedOrderData<TDetail, TLogistics> {
+  detail: TDetail | null
+  logistics: TLogistics | null
+  error: string
+}
+
+/**
+ * 刷新列表后该重拉哪张展开卡（b4-sp-orders）。
+ *
+ * <p>`docs/trial/trial-script.md` 的 T06 把「买家刷新订单卡」当作审批结果的读回动作。
+ * 只更新列表不够：状态、退款进度与物流都在详情/物流接口里。没有展开卡（空串）或
+ * 该单已不在列表里都返回空串，调用方据此不发额外请求。
+ */
+export function expandedOrderToReload(
+  expandedOrderNo: string,
+  orders: readonly { orderNo: string }[],
+): string {
+  if (!expandedOrderNo) return ''
+  return orders.some((order) => order.orderNo === expandedOrderNo) ? expandedOrderNo : ''
+}
+
+/**
+ * 并行拉取一张展开卡的详情与物流（b4-sp-orders 从 `toggleOrder` 下沉）。
+ *
+ * <p>`stillCurrent` 在响应落地前再问一次：刷新与用户切换/收起并发时，过期响应直接丢弃，
+ * 不能把已经换过的卡片覆盖成上一张。返回 null 即「这次读取已过期」，调用方不得写回。
+ *
+ * <p>传 `describeFailure` 而不是直接导入 `describe`，是因为本块与 `<script setup>` 编译进
+ * 同一个模块，重复导入同名绑定会冲突；调用点各自注入自己的失败文案。
+ */
+export async function loadExpandedOrder<TDetail, TLogistics>(
+  token: string,
+  orderNo: string,
+  fetchDetail: (token: string, orderNo: string) => Promise<ApiResult<TDetail>>,
+  fetchLogistics: (token: string, orderNo: string) => Promise<ApiResult<TLogistics>>,
+  stillCurrent: () => boolean,
+  describeFailure: (result: ApiResult<unknown>) => string,
+): Promise<ExpandedOrderData<TDetail, TLogistics> | null> {
+  const [detail, logistics] = await Promise.all([
+    fetchDetail(token, orderNo),
+    fetchLogistics(token, orderNo),
+  ])
+  if (!stillCurrent()) return null
+  return {
+    detail: detail.status === 200 ? (detail.body as TDetail) : null,
+    logistics: logistics.status === 200 ? (logistics.body as TLogistics) : null,
+    error: detail.status === 200 ? '' : describeFailure(detail),
+  }
+}
 </script>
 
 <script setup lang="ts">
@@ -155,6 +206,19 @@ const orderDetail = ref<OrderDetail | null>(null)
 const orderLogistics = ref<OrderLogistics | null>(null)
 const orderDetailLoading = ref(false)
 const orderDetailError = ref('')
+/**
+ * 展开卡的读取序号（b4-sp-orders）：切换、收起、刷新都会递增。
+ *
+ * <p>只比对订单号不够——A→刷新→B→再切回 A 时，A 的旧响应会命中同号而覆盖新数据。
+ * 响应落地前同时核对序号与当前展开号，过期的直接丢弃。
+ */
+let orderLoadSeq = 0
+
+/** 某次读取是否仍是当前展开卡：序号没被后来者顶掉，且订单号仍是用户看着的那张。 */
+function orderLoadGuard(seq: number, orderNo: string): () => boolean {
+  return () => orderLoadSeq === seq && expandedOrderNo.value === orderNo
+}
+
 const sideTab = ref<'orders' | 'tickets'>('orders')
 const showAllOrders = ref(false)
 const showAllTickets = ref(false)
@@ -459,12 +523,41 @@ async function refreshOrders() {
     return
   }
   orders.value = result.body
-  if (expandedOrderNo.value && !orders.value.some((order) => order.orderNo === expandedOrderNo.value)) {
-    expandedOrderNo.value = ''
-    orderDetail.value = null
-    orderLogistics.value = null
-    orderDetailError.value = ''
+  // 展开中的卡也要重拉（b4-sp-orders）：T06 让买家刷新卡片读回审批结果，
+  // 只更新列表时卡里的状态、退款进度与物流还停在首次展开那一刻。
+  const orderNo = expandedOrderToReload(expandedOrderNo.value, orders.value)
+  if (!orderNo) {
+    // 没展开就没有额外请求；原来展开的单已不在列表里才清空卡片。
+    if (expandedOrderNo.value) {
+      orderLoadSeq += 1
+      expandedOrderNo.value = ''
+      orderDetail.value = null
+      orderLogistics.value = null
+      orderDetailLoading.value = false
+      orderDetailError.value = ''
+    }
+    return
   }
+  const token = session.value.token
+  const seq = ++orderLoadSeq
+  const data = await loadExpandedOrder(
+    token,
+    orderNo,
+    loadOrderDetail,
+    loadOrderLogistics,
+    orderLoadGuard(seq, orderNo),
+    (failure) => describe(failure, ''),
+  )
+  if (!data) return
+  orderDetailLoading.value = false
+  // 刷新是静默的：拿到的那一路写新值；失败的那一路保留卡上已有内容，不把卡片清空。
+  if (data.detail) {
+    orderDetail.value = data.detail
+    orderDetailError.value = ''
+  } else if (!orderDetail.value) {
+    orderDetailError.value = data.error
+  }
+  if (data.logistics) orderLogistics.value = data.logistics
 }
 
 async function askOrder(order: MyOrder) {
@@ -485,6 +578,8 @@ async function askOrder(order: MyOrder) {
  */
 async function toggleOrder(orderNo: string) {
   if (expandedOrderNo.value === orderNo) {
+    // 收起也作废在途读取：否则回来的响应会把刚清掉的卡片又填上。
+    orderLoadSeq += 1
     expandedOrderNo.value = ''
     orderDetail.value = null
     orderLogistics.value = null
@@ -498,21 +593,21 @@ async function toggleOrder(orderNo: string) {
   orderDetailError.value = ''
   if (!session.value) return
   const token = session.value.token
+  const seq = ++orderLoadSeq
   orderDetailLoading.value = true
-  const [detail, logistics] = await Promise.all([
-    loadOrderDetail(token, orderNo),
-    loadOrderLogistics(token, orderNo),
-  ])
-  if (expandedOrderNo.value !== orderNo) return
+  const data = await loadExpandedOrder(
+    token,
+    orderNo,
+    loadOrderDetail,
+    loadOrderLogistics,
+    orderLoadGuard(seq, orderNo),
+    (failure) => describe(failure, ''),
+  )
+  if (!data) return
   orderDetailLoading.value = false
-  if (detail.status === 200) {
-    orderDetail.value = detail.body as OrderDetail
-  } else {
-    orderDetailError.value = describe(detail, '')
-  }
-  if (logistics.status === 200) {
-    orderLogistics.value = logistics.body as OrderLogistics
-  }
+  orderDetail.value = data.detail
+  orderLogistics.value = data.logistics
+  orderDetailError.value = data.error
 }
 
 async function refreshTickets() {

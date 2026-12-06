@@ -1,0 +1,80 @@
+# 契约 — ShopPilot 刷新后展开订单卡不更新（P1，冻结 v1.0）
+
+## 基线
+仓库 shing26/shoppilot，base main `baf0279aaa06750356dc6c3539af221c58f90400`（2026-12-06）。
+
+审计事实：
+- `frontend-buyer/src/App.vue:380-402` `refreshOrders()` 只更新 `orders`；仅当订单从列表消失才清空展开态，从不重拉 `orderDetail` / `orderLogistics`。
+- `:436-449` 详情与物流只在 `toggleOrder()` 首次展开时并行加载。
+- `docs/trial/trial-script.md` T06 明确以「买家刷新订单卡」作为审批结果读回动作。
+
+## Allowed paths
+- `frontend-buyer/src/App.vue`
+- `frontend-buyer/src/**/*.test.ts`（只新增/扩展本功能测试）
+- `shoppilot-gateway/src/main/resources/static/buyer/**`（仅构建产物）
+- `plans/design-b4-sp-orders.md`（契约原样 + 实施记录）
+
+## Acceptance criteria
+- **AC1 刷新重拉详情**：存在 `expandedOrderNo` 时，`refreshOrders()` 在刷新列表后同时重拉该订单的详情与物流（并行），并用新数据更新展开卡（状态、退款进度、物流）。
+- **AC2 竞态守卫**：刷新与用户切换/收起订单并发时，过期响应不得覆盖当前展开卡；复用 `toggleOrder` 已有的 orderNo/序号守卫模式。
+- **AC3 无额外请求**：没有展开订单时刷新只拉列表；收起后不再拉详情。
+- **AC4 测试**：新增/扩展测试：展开某单 → 刷新 → 断言详情与物流各被重拉且卡片显示新退款进度；切换订单后旧响应到达被丢弃。旧实现上第一条必须红。
+- **AC5 门禁与产物**（`cd frontend-buyer`）：`npm ci`、`npm run test`、`npm run typecheck`、`npm run build`；`static/buyer/**` 重新构建提交、`static/workspace/**` 不变；二次构建后 `git status --porcelain -- static/buyer static/workspace` 为空。
+- **AC6 范围**：不改接口/后端/其它页面；diff 只允许上述文件。
+
+## Forbidden
+- 改接口或服务端；改既有断言；新增依赖；合并、关闭 PR。
+
+## 交付
+独立 worktree，从 base 起分支；提交 push 并开 PR 到 main；自持 PR 到 CI 全绿；回报冻结 HEAD、CI、测试数与红证据、产物 status、diff 清单。不合并、不关闭。
+
+---
+
+# 实施记录
+
+## 身份与基线
+
+- 仓库：`shing26/shoppilot`
+- worktree：`D:\orca\workspaces\ShopPilot\b4-sp-orders`
+- 分支：`shing26/b4-sp-orders`
+- 基线（`git fetch origin main` 后核对）：`baf0279aaa06750356dc6c3539af221c58f90400` = `origin/main`
+- 全部改动只在契约 Allowed paths 内。
+
+## 实现
+
+1. `frontend-buyer/src/App.vue`
+   - 普通 `<script lang="ts">` 块新增两个可测出口（沿用 `settleFeedback` 的下沉模式）：
+     - `expandedOrderToReload(expandedOrderNo, orders)`：没展开（`''`）或该单已不在列表里返回 `''`，否则返回订单号——AC3 的「不额外请求」就落在这一句。
+     - `loadExpandedOrder(token, orderNo, fetchDetail, fetchLogistics, stillCurrent, describeFailure)`：并行拉详情与物流，响应落地前再问一次 `stillCurrent`，过期返回 `null`；某一路非 200 时该路为 `null`，由调用方决定是否保留旧值。
+   - `<script setup>` 新增 `orderLoadSeq` 读取序号：展开、收起、刷新都递增；`orderLoadGuard(seq, orderNo)` 同时核对序号与当前展开号。只比对订单号不够——A→刷新→B→再切回 A 时，A 的旧响应会命中同号。
+   - `toggleOrder()` 改用 `loadExpandedOrder()`，语义不变（切换即清卡、加载态、失败展示），新增 `orderLoadSeq` 守卫。
+   - `refreshOrders()` 在列表落地后用 `expandedOrderToReload()` 判定：无展开卡/已消失→清卡并作废在途读取；仍展开→递增序号并重拉详情与物流，成功后写回状态、退款进度与物流。刷新是静默的：某一路失败保留卡上旧内容，不把卡片清空（详情一路若本来就没有内容，才展示错误文案）。
+   - 未改接口、后端、其它页面；未新增依赖。
+2. `frontend-buyer/src/App.orders.test.ts`（新增，4 条）
+   - 展开某单后刷新：`expandedOrderToReload()` 返回该单；详情与物流各被调用一次，结果带回 `refundReview: 'RELEASED'` 与新物流节点。
+   - 切换订单后旧响应到达：序号与展开号都变，`loadExpandedOrder()` 返回 `null`，调用方不得写回。
+   - 没有展开订单 / 该单已不在列表：`expandedOrderToReload()` 返回 `''`，因此不拉详情。
+   - 物流 502 时详情仍可用、物流一路为 `null`（保留旧值），详情错误为空。
+3. 构建产物：`npm run build` 重新生成 `shoppilot-gateway/src/main/resources/static/buyer/**` 并提交；`static/workspace/**` 无改动。
+
+## 旧实现红证据
+
+- 把 `frontend-buyer/src/App.vue` 临时替换为基线版本（`git show baf0279:frontend-buyer/src/App.vue`）后跑 `npx vitest run src/App.orders.test.ts`：
+  - `Test Files 1 failed (1)` / `Tests 4 failed (4)`。
+  - 第一条失败原因：`TypeError: (0 , expandedOrderToReload) is not a function`——基线没有该出口，刷新路径也无从重拉。
+  - 临时替换已还原（`git diff --stat -- frontend-buyer/src/App.vue` 恢复为本次改动）。
+
+## 门禁实测（`cd frontend-buyer`）
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm ci` | 通过 |
+| `npm run test` | 8 files / 65 tests 全绿（新增 4 条） |
+| `npm run typecheck` | 通过（`vue-tsc --noEmit` 无输出） |
+| `npm run build` | 通过，`index-usxij0SU.js` / `index-3MUfd-4t.css` |
+| 提交后二次 `npm run build` + `git status --porcelain -- static/buyer static/workspace` | 空 |
+
+## 限制与说明
+
+- 本仓库没有 jsdom / `@vue/test-utils`，契约禁止新增依赖；测试覆盖的是 `refreshOrders()` 与 `toggleOrder()` 共用的两个模块作用域出口（该不该重拉、并行重拉、过期丢弃），没有挂载整个 `App.vue`。`refreshOrders()` 里「列表落地 → 判定 → 重拉 → 写回」的接线由代码审阅与 typecheck 保证。
+- 刷新失败时的策略是「保留卡上已有内容」而不是清空：刷新动作的目标是读回新结果，短暂的下游失败不应让买家丢掉已经看到的详情与物流。
