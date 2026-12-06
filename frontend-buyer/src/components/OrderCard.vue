@@ -1,3 +1,26 @@
+<script lang="ts">
+/**
+ * 物流失败态与重试的注入面（b5-sp-logistics）。
+ *
+ * <p>状态与请求都在 `App.vue`（与详情共用一份展开态），卡片只负责画。本轮契约的
+ * Allowed paths 不含 `SideActivity.vue`，中间层不能加 props/emits；provide/inject
+ * 让卡片跨过中间层拿到同一份状态，既不改中间层，也不在卡片里复制一份数据。
+ */
+import type { InjectionKey } from 'vue'
+
+export interface OrderLogisticsFailureView {
+  /** 物流失败文案；空串表示这次拿到了可信回执。 */
+  error: string
+  /** 重试请求在途：按钮禁用，防止重复点击。 */
+  loading: boolean
+  /** 只重拉当前展开订单的物流。 */
+  retry: () => void
+}
+
+export const ORDER_LOGISTICS_FAILURE_KEY: InjectionKey<OrderLogisticsFailureView> =
+  Symbol('shoppilot.buyer.orderLogisticsFailure')
+</script>
+
 <script setup lang="ts">
 /**
  * 买家订单深度卡（round44 票 189）。
@@ -7,7 +30,7 @@
  *
  * <p>手机号显示的是**服务端脱敏值**，这里不做任何还原或二次打码。
  */
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import { labelOf, SERVICE_FLAG_LABEL } from 'frontend-shared'
 import type { LogisticsNode, MyOrder, OrderDetail, OrderLogistics } from '../api'
 import { ORDER_STATUS_LABEL, formatTime } from '../lib/format'
@@ -22,6 +45,13 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ toggle: []; ask: [] }>()
+
+/**
+ * 物流失败态与重试入口由 `App.vue` 注入（b5-sp-logistics）；缺省为 null 时按旧行为渲染。
+ *
+ * <p>只有展开卡会渲染物流区，而同一时刻只有一张展开卡，所以这份面板级状态不会串到别的卡上。
+ */
+const logisticsFailure = inject(ORDER_LOGISTICS_FAILURE_KEY, null)
 
 interface ProgressStep {
   label: string
@@ -166,7 +196,22 @@ async function copyTracking() {
               <time>{{ formatTime(node.occurredAt) }}</time>
             </li>
           </ol>
-          <p v-else class="empty">还没有物流轨迹。订单发货后会在这里逐个出现节点。</p>
+          <!--
+            失败不再伪装空态（b5-sp-logistics）：物流请求失败时画错误态与重试入口；
+            只有拿到回执且节点为空（logistics 非 null）才显示「还没有轨迹」。
+          -->
+          <div v-else-if="logisticsFailure?.error" class="logistics-failure" role="alert">
+            <p class="err">{{ logisticsFailure.error }}</p>
+            <button
+              class="link"
+              type="button"
+              :disabled="logisticsFailure.loading"
+              @click.stop="logisticsFailure.retry()"
+            >
+              {{ logisticsFailure.loading ? '重试中…' : '重试' }}
+            </button>
+          </div>
+          <p v-else-if="logistics" class="empty">还没有物流轨迹。订单发货后会在这里逐个出现节点。</p>
         </section>
       </template>
     </div>
@@ -228,9 +273,11 @@ async function copyTracking() {
 .address-line { margin: 3px 0 0; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
 .tracking { margin: 0 0 8px; font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tracking .link { font-size: 12px; }
+.logistics-failure { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.logistics-failure .err { margin: 0; font-size: 12px; }
+.logistics-failure .link { font-size: 12px; }
 
-.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.timeline li {
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }.timeline li {
   position: relative; padding-left: 14px; display: grid; gap: 1px; color: var(--ink-3); font-size: 12px;
 }
 .timeline li::before {

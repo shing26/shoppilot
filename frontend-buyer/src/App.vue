@@ -64,11 +64,50 @@ export function settleFeedback(
   return null
 }
 
-/** 一张展开卡重拉后的结果；某一路没拿到 200 时为 null，由调用方决定是否保留旧值。 */
+/** 一张展开卡重拉后的结果；某一路失败时为 null，由调用方决定是否保留旧值。 */
 export interface ExpandedOrderData<TDetail, TLogistics> {
   detail: TDetail | null
   logistics: TLogistics | null
   error: string
+  /** 物流一路的失败文案（b5-sp-logistics）；空串表示拿到了可信回执。 */
+  logisticsError: string
+}
+
+/**
+ * 物流回执是否可信（b5-sp-logistics）。
+ *
+ * <p>`request()` 在响应体不是 JSON 时仍返回原 HTTP 状态（可能是 200）加 `{message}`，
+ * 所以只看 `status === 200` 会把「回执解析失败」读成「确实没有轨迹」。这里按形状判定：
+ * 只有带 `nodes` 数组的对象才是物流回执；空数组是合法的「确实无轨迹」。
+ */
+export function isLogisticsReceipt(body: unknown): body is OrderLogistics {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false
+  return Array.isArray((body as { nodes?: unknown }).nodes)
+}
+
+/** 一次物流读取的结局；`logistics` 非 null 且 `nodes` 为空才是「确实没有轨迹」。 */
+export interface LogisticsRead {
+  logistics: OrderLogistics | null
+  error: string
+}
+
+/**
+ * 把一次物流回执折成「有轨迹 / 确实为空 / 失败」三种结局（b5-sp-logistics）。
+ *
+ * <p>非 2xx、网络异常（status 0）与 200 但回执形状不对都算失败；失败文案统一以
+ * 「物流查询失败」开头，卡片据此画错误态而不是空态。
+ */
+export function readLogistics(
+  result: ApiResult<unknown>,
+  describeFailure: (result: ApiResult<unknown>) => string,
+): LogisticsRead {
+  if (result.status !== 200) {
+    return { logistics: null, error: `物流查询失败：${describeFailure(result)}` }
+  }
+  if (!isLogisticsReceipt(result.body)) {
+    return { logistics: null, error: '物流查询失败：回执无法解析' }
+  }
+  return { logistics: result.body, error: '' }
 }
 
 /**
@@ -102,16 +141,22 @@ export async function loadExpandedOrder<TDetail, TLogistics>(
   fetchLogistics: (token: string, orderNo: string) => Promise<ApiResult<TLogistics>>,
   stillCurrent: () => boolean,
   describeFailure: (result: ApiResult<unknown>) => string,
+  readLogisticsReceipt: (
+    result: ApiResult<unknown>,
+    describeFailure: (result: ApiResult<unknown>) => string,
+  ) => { logistics: TLogistics | null; error: string },
 ): Promise<ExpandedOrderData<TDetail, TLogistics> | null> {
   const [detail, logistics] = await Promise.all([
     fetchDetail(token, orderNo),
     fetchLogistics(token, orderNo),
   ])
   if (!stillCurrent()) return null
+  const logisticsRead = readLogisticsReceipt(logistics, describeFailure)
   return {
     detail: detail.status === 200 ? (detail.body as TDetail) : null,
-    logistics: logistics.status === 200 ? (logistics.body as TLogistics) : null,
+    logistics: logisticsRead.logistics,
     error: detail.status === 200 ? '' : describeFailure(detail),
+    logisticsError: logisticsRead.error,
   }
 }
 
@@ -145,6 +190,14 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
   const orderDetailLoading = vueRef(false)
   const orderDetailError = vueRef('')
   /**
+   * 物流失败态与重试在途态（b5-sp-logistics）。
+   *
+   * <p>之前只有 `orderLogistics: null`：失败与「确实没有轨迹」共用同一个空态。现在失败
+   * 单独记一行文案，卡片据此画「物流查询失败 + 重试」，不再伪装成「还没有轨迹」。
+   */
+  const orderLogisticsError = vueRef('')
+  const orderLogisticsLoading = vueRef(false)
+  /**
    * 展开卡的读取序号（b4-sp-orders）：切换、收起、刷新都会递增。
    *
    * <p>只比对订单号不够——A→刷新→B→再切回 A 时，A 的旧响应会命中同号而覆盖新数据。
@@ -165,6 +218,8 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
     orderLogistics.value = null
     orderDetailError.value = ''
     orderDetailLoading.value = false
+    orderLogisticsError.value = ''
+    orderLogisticsLoading.value = false
   }
 
   async function refreshOrders() {
@@ -193,6 +248,8 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
       return
     }
     const seq = ++orderLoadSeq
+    // 刷新会作废在途的重试：它的响应回来时守卫不过，不会再把加载态复位。
+    orderLogisticsLoading.value = false
     const data = await loadExpandedOrder(
       token,
       orderNo,
@@ -200,6 +257,7 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
       deps.fetchLogistics,
       orderLoadGuard(seq, orderNo),
       deps.describeFailure,
+      readLogistics,
     )
     if (!data) return
     orderDetailLoading.value = false
@@ -210,7 +268,13 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
     } else if (!orderDetail.value) {
       orderDetailError.value = data.error
     }
-    if (data.logistics) orderLogistics.value = data.logistics
+    if (data.logistics) {
+      orderLogistics.value = data.logistics
+      orderLogisticsError.value = ''
+    } else if (!orderLogistics.value) {
+      // 卡上本来就没有轨迹时，失败才亮出来；已有轨迹则保留（b5-sp-logistics）。
+      orderLogisticsError.value = data.logisticsError
+    }
   }
 
   /**
@@ -228,6 +292,8 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
     orderDetail.value = null
     orderLogistics.value = null
     orderDetailError.value = ''
+    orderLogisticsError.value = ''
+    orderLogisticsLoading.value = false
     const token = deps.token()
     if (!token) return
     const seq = ++orderLoadSeq
@@ -239,12 +305,37 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
       deps.fetchLogistics,
       orderLoadGuard(seq, orderNo),
       deps.describeFailure,
+      readLogistics,
     )
     if (!data) return
     orderDetailLoading.value = false
     orderDetail.value = data.detail
     orderLogistics.value = data.logistics
     orderDetailError.value = data.error
+    orderLogisticsError.value = data.logisticsError
+  }
+
+  /**
+   * 只重拉当前展开订单的物流（b5-sp-logistics）。
+   *
+   * <p>失败态下的「重试」不整页刷新，也不重拉列表与详情：刚才失败的只有物流这一路。
+   * 序号照常递增，切换订单、收起或再次重试都会作废这次读取；按钮的禁用态由
+   * `orderLogisticsLoading` 决定，在途时重复点击直接返回。
+   */
+  async function retryLogistics() {
+    const orderNo = expandedOrderNo.value
+    if (!orderNo || orderLogisticsLoading.value) return
+    const token = deps.token()
+    if (!token) return
+    const seq = ++orderLoadSeq
+    orderLogisticsLoading.value = true
+    orderLogisticsError.value = ''
+    const result = await deps.fetchLogistics(token, orderNo)
+    if (!orderLoadGuard(seq, orderNo)()) return
+    orderLogisticsLoading.value = false
+    const read = readLogistics(result, deps.describeFailure)
+    orderLogistics.value = read.logistics
+    orderLogisticsError.value = read.error
   }
 
   /** 登出：清列表与展开卡，并作废任何在途读取。 */
@@ -264,8 +355,11 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
     orderLogistics,
     orderDetailLoading,
     orderDetailError,
+    orderLogisticsError,
+    orderLogisticsLoading,
     refreshOrders,
     toggleOrder,
+    retryLogistics,
     resetOrders,
   }
 }
@@ -283,7 +377,7 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
  * 不持有副本——`session` 一份喂登录门、每个 API 调用和 gate/layout 切换，
  * 复制出去就会出现「登录了但没登录」。
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import {
   answerFeedback,
   demoBuyerLogin,
@@ -310,6 +404,7 @@ import LoginGate from './components/LoginGate.vue'
 import ChatThread from './components/ChatThread.vue'
 import Composer from './components/Composer.vue'
 import SideActivity from './components/SideActivity.vue'
+import { ORDER_LOGISTICS_FAILURE_KEY } from './components/OrderCard.vue'
 import ServiceCard from './components/ServiceCard.vue'
 import TicketDrawer from './components/TicketDrawer.vue'
 import SessionDrawer from './components/SessionDrawer.vue'
@@ -367,8 +462,11 @@ const {
   orderLogistics,
   orderDetailLoading,
   orderDetailError,
+  orderLogisticsError,
+  orderLogisticsLoading,
   refreshOrders,
   toggleOrder,
+  retryLogistics,
   resetOrders,
 } = createOrdersPanel({
   token: () => session.value?.token ?? null,
@@ -377,6 +475,23 @@ const {
   fetchLogistics: loadOrderLogistics,
   describeFailure: (failure) => describe(failure, ''),
 })
+
+/**
+ * 物流失败态与重试入口下发给展开卡（b5-sp-logistics）。
+ *
+ * <p>状态本来就在这一层（与详情共用一份展开态），但本轮契约的 Allowed paths 不含
+ * `SideActivity.vue`，中间层不能加 props/emits。用 provide/inject 跨过中间层传同一份
+ * 状态，而不是在卡片里复制一份或在中间层加一层转发——两个入口（展开/刷新与重试）
+ * 仍只改这一份 `orderLogistics`。
+ */
+provide(
+  ORDER_LOGISTICS_FAILURE_KEY,
+  reactive({
+    error: orderLogisticsError,
+    loading: orderLogisticsLoading,
+    retry: retryLogistics,
+  }),
+)
 
 const sideTab = ref<'orders' | 'tickets'>('orders')
 const showAllOrders = ref(false)
