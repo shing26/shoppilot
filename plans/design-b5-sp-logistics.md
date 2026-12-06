@@ -82,7 +82,24 @@
 
 ## 旧实现红证据
 
-（见下节，待补原始输出）
+做法：把 `readLogistics()` 临时改回 base 的「`status !== 200` 只返回 null、没有错误文案」
+分支（`isLogisticsReceipt` / `LogisticsRead` / `retryLogistics` 等导出全部保留），再跑
+`npm run test`。红来自行为断言，不是编译或缺少导出：
+
+```
+FAIL  src/App.logistics.test.ts > 物流失败不再伪装空态 > 物流接口 502：展开卡进入错误态，详情照常渲染
+AssertionError: expected '' to contain '物流查询失败'
+...
+FAIL  src/App.logistics.test.ts > 物流失败不再伪装空态 > 点重试：只重拉当前展开订单的物流，成功后切回轨迹
+AssertionError: expected '' to contain '物流查询失败'
+...
+Test Files  1 failed | 8 passed (9)
+     Tests  7 failed | 70 passed (77)
+```
+
+7 条红全部是 `AssertionError`（错误态缺失）；同一命令行里没有 TS/Vite 编译错误，
+丢回真实实现后 77/77 全绿。原始输出保存在本机
+`...\orca\chat-scratch\60039bf748d6cc499ca65dbf2a69bccc\b5-red.log`，不入库。
 
 ## 门禁实测（`cd frontend-buyer`）
 
@@ -92,8 +109,14 @@
 | `npm run test` | 9 files / 77 tests 全绿（新增 1 file / 10 条） |
 | `npm run typecheck` | 通过（`vue-tsc --noEmit` 无输出） |
 | `npm run build` | 通过 |
-| 二次 `npm run build` + `git status --porcelain -- static/buyer static/workspace` | 待核对 |
+| 二次 `npm run build` + `git status --porcelain -- static/buyer static/workspace` | 空（构建产物可复现；workspace 未动） |
+
+以上在 `npm ci` 重装依赖后重跑一遍，结果相同；第二次构建后两个静态目录的 `git status`
+仍为空。
 
 ## CI
 
-（待 PR 创建后补）
+- PR：https://github.com/shing26/shoppilot/pull/15（目标 `main`；仓库默认分支是 `main`，无 `master`）
+- 工作流 `ci-subset`：`Handoff golden set`、`Build and JVM tests`（含两个前端的
+  `npm ci` / `typecheck` / `build` / 产物逐字节断言 / `vitest`）。
+- 本分支只改买家端源码与 `static/buyer/**`，CI 对 `static/workspace/**` 的产物断言不受影响。
