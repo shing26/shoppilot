@@ -321,6 +321,10 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
    * <p>失败态下的「重试」不整页刷新，也不重拉列表与详情：刚才失败的只有物流这一路。
    * 序号照常递增，切换订单、收起或再次重试都会作废这次读取；按钮的禁用态由
    * `orderLogisticsLoading` 决定，在途时重复点击直接返回。
+   *
+   * <p>在途期间**不清错误文案**：卡片以「有错误」为条件画失败态，先清掉会把错误文案与
+   * 重试按钮一起摘掉，`disabled` 与「重试中…」就永远没有机会显示。错误只在拿到成功回执
+   * 后由 `readLogistics` 返回的空串清除；失败则覆盖回新的失败文案。
    */
   async function retryLogistics() {
     const orderNo = expandedOrderNo.value
@@ -329,7 +333,6 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
     if (!token) return
     const seq = ++orderLoadSeq
     orderLogisticsLoading.value = true
-    orderLogisticsError.value = ''
     const result = await deps.fetchLogistics(token, orderNo)
     if (!orderLoadGuard(seq, orderNo)()) return
     orderLogisticsLoading.value = false

@@ -8,14 +8,19 @@
  * <p>这里实例化 `createOrdersPanel()`（`<script setup>` 用的同一份状态机），从
  * `toggleOrder()` / `retryLogistics()` / `refreshOrders()` 这三个用户入口驱动：
  * 展开 → 注入物流失败 → 断言错误态 → 点重试（调用 `retryLogistics()`，即卡片按钮的
- * 唯一动作）→ 断言只重拉物流并渲染回轨迹。仓库没有 jsdom / `@vue/test-utils`，契约也
- * 禁止新增依赖，因此「卡片渲染」断言落在喂给 `OrderCard` 的 `orderLogistics` /
- * `orderLogisticsError` 这两个响应式状态上（卡片按它们画时间轴 / 错误态 / 空态）。
+ * 唯一动作）→ 断言只重拉物流并渲染回轨迹。
+ *
+ * <p>多数断言落在喂给 `OrderCard` 的 `orderLogistics` / `orderLogisticsError` 响应式状态上。
+ * 涉及「按钮是否真的渲染成 disabled / 加载文案」的那条用 `vue/server-renderer` 把真实
+ * `OrderCard` 渲成 HTML：它随 `vue` 一起来，不是新增依赖，也不需要 jsdom。
  */
+import { createSSRApp, h, provide, reactive } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import type { ApiResult } from 'frontend-shared'
 import { createOrdersPanel } from './App.vue'
 import type { MyOrder, OrderAddress, OrderDetail, OrderLogistics } from './api'
+import OrderCard, { ORDER_LOGISTICS_FAILURE_KEY } from './components/OrderCard.vue'
 
 const ADDRESS: OrderAddress = {
   receiverName: '林夏',
@@ -118,6 +123,38 @@ function makePanel(options: PanelOptions = {}) {
     describeFailure,
   })
   return { panel, fetchOrders, fetchDetail, fetchLogistics }
+}
+
+/**
+ * 把真实 `OrderCard` 渲成 HTML（b5-sp-logistics）。
+ *
+ * <p>测「在途时按钮是 disabled 且写着重试中…」必须看真实渲染结果，不能只看状态。
+ * `vue/server-renderer` 随 `vue` 一起发布，`@vue/server-renderer` 已是 `vue` 的依赖，
+ * 因此不新增任何包；也不依赖 jsdom。
+ */
+async function renderExpandedCard(
+  panel: ReturnType<typeof createOrdersPanel>,
+  logistics: OrderLogistics | null,
+): Promise<string> {
+  const app = createSSRApp({
+    setup() {
+      // 与 App.vue 的 provide 同形：同一份状态、同一个重试入口。
+      provide(ORDER_LOGISTICS_FAILURE_KEY, reactive({
+        error: panel.orderLogisticsError,
+        loading: panel.orderLogisticsLoading,
+        retry: panel.retryLogistics,
+      }))
+      return () => h(OrderCard, {
+        order: orderOf('SP-1'),
+        expanded: true,
+        detail: panel.orderDetail.value,
+        logistics,
+        loading: false,
+        error: '',
+      })
+    },
+  })
+  return renderToString(app)
 }
 
 describe('物流失败不再伪装空态', () => {
@@ -239,6 +276,50 @@ describe('物流失败不再伪装空态', () => {
     await pending
     expect(panel.orderLogisticsLoading.value).toBe(false)
     expect(panel.orderLogistics.value?.nodes[0]?.description).toBe('包裹已签收')
+  })
+
+  it('重试在途：错误文案、禁用按钮与「重试中…」仍真实渲染，成功后切回轨迹', async () => {
+    const retryWait = deferred<ApiResult<OrderLogistics>>()
+    let phase: 'expand' | 'retry' = 'expand'
+    const fetchLogistics = vi.fn((_token: string, _orderNo: string): Promise<ApiResult<OrderLogistics>> => {
+      if (phase === 'expand') {
+        return Promise.resolve<ApiResult<OrderLogistics>>({ status: 502, body: { message: '物流服务暂时不可用' } })
+      }
+      return retryWait.promise
+    })
+    const panel = createOrdersPanel({
+      token: () => 'token',
+      fetchOrders: async () => ({ status: 200, body: [orderOf('SP-1')] }),
+      fetchDetail: async (_token, orderNo) => ({ status: 200, body: detailOf(orderNo) }),
+      fetchLogistics,
+      describeFailure,
+    })
+
+    await panel.toggleOrder('SP-1')
+    expect(panel.orderLogisticsError.value).toContain('物流查询失败')
+
+    phase = 'retry'
+    const pending = panel.retryLogistics()
+
+    // 在途：失败态不能先消失。渲染真实卡片看按钮——错误文案仍在、按钮 disabled、
+    // 文案切到「重试中…」，而不是只剩一片「还没有轨迹」。
+    const during = await renderExpandedCard(panel, panel.orderLogistics.value)
+    expect(panel.orderLogisticsLoading.value).toBe(true)
+    expect(panel.orderLogisticsError.value).toContain('物流查询失败')
+    expect(during).toContain('物流查询失败')
+    expect(during).toMatch(/<button[^>]*disabled[^>]*>\s*重试中…\s*<\/button>/)
+    expect(during).not.toContain('还没有物流轨迹')
+
+    retryWait.resolve({ status: 200, body: logisticsOf('SP-1', '包裹已签收') })
+    await pending
+
+    // 成功后才清错误并切回轨迹。
+    const after = await renderExpandedCard(panel, panel.orderLogistics.value)
+    expect(panel.orderLogisticsLoading.value).toBe(false)
+    expect(panel.orderLogisticsError.value).toBe('')
+    expect(after).toContain('包裹已签收')
+    expect(after).not.toContain('物流查询失败')
+    expect(after).not.toContain('重试中…')
   })
 
   it('重试在途时切到别的订单：过期响应不覆盖新卡', async () => {
