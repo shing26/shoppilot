@@ -114,6 +114,14 @@ Test Files  1 failed | 8 passed (9)
 以上在 `npm ci` 重装依赖后重跑一遍，结果相同；第二次构建后两个静态目录的 `git status`
 仍为空。
 
+## 本机全量校验（补充）
+
+- `./mvnw.cmd -B -ntp verify` 首次与 `npm ci` 并发执行时，`shoppilot-biz-mock` 出现
+  96 个 `ClassNotFoundException: org.hibernate.internal.util.collections.CaseInsensitiveDictionary`
+  （同一时段 git 也报过 `inflate: out of memory`，属本机内存压力）；该模块源码与本次 diff 无关。
+- 串行重跑 `./mvnw.cmd -B -ntp -pl shoppilot-biz-mock -am test`：116 tests / 0 failure 通过。
+- CI 的完整 `mvnw verify`（干净 runner）通过，以此为准。
+
 ## CI
 
 - PR：https://github.com/shing26/shoppilot/pull/15（目标 `main`；仓库默认分支是 `main`，无 `master`）
