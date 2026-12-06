@@ -277,7 +277,8 @@ async function copyTracking() {
 .logistics-failure .err { margin: 0; font-size: 12px; }
 .logistics-failure .link { font-size: 12px; }
 
-.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }.timeline li {
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.timeline li {
   position: relative; padding-left: 14px; display: grid; gap: 1px; color: var(--ink-3); font-size: 12px;
 }
 .timeline li::before {
