@@ -1,3 +1,69 @@
+<script lang="ts">
+/**
+ * 反馈回执的落库判定（b3-sp-feedback，从 `submitFeedback` 的 2xx 判断下沉）。
+ *
+ * <p>网关在 biz-mock 不可达时仍回 200，但 `feedbackId` 是 null：那只说明**网关收下了请求**，
+ * 不说明反馈写进了表。以前这里只看状态码，页面就把「没落库」标成「已评价」并清掉草稿，
+ * 买家以为票投出去了，实际复核队列里什么都没有。
+ *
+ * <p>判定与状态转移都放在模块作用域，Vitest 可以直接喂回执断言结果，不必挂 DOM。
+ */
+import type { ApiResult } from 'frontend-shared'
+import type { FeedbackAck } from './api'
+
+/** `settleFeedback` 需要改写的消息字段（`ChatMessage` 的结构子集）。 */
+export interface FeedbackTarget {
+  feedback?: 'UP' | 'DOWN'
+  feedbackState?: 'sending' | 'done'
+  feedbackError?: string
+}
+
+/** 页面级草稿：评哪一条、投什么票。 */
+export interface FeedbackDraft {
+  index: number
+  verdict: 'UP' | 'DOWN'
+}
+
+/**
+ * 只有 2xx 且 `feedbackId` 非空，才说明下游真的写了库。
+ *
+ * <p>空串按未落库处理：回执里有 id 但对端给了空白值，同样不能当成已评价。
+ */
+export function deliveredFeedbackId(result: ApiResult<FeedbackAck>): string | null {
+  if (result.status < 200 || result.status >= 300) return null
+  const id = 'feedbackId' in result.body ? result.body.feedbackId : null
+  return typeof id === 'string' && id.trim() !== '' ? id : null
+}
+
+/**
+ * 把一次反馈回执落到消息对象上。
+ *
+ * <p>失败时把状态退回「未评」并写可见错误，草稿原样返回——用户可以改原因再试；
+ * 成功才写 `feedback` 并进入 `done`。
+ *
+ * @return 仍要保留的草稿；null 表示已落库，调用方可以清掉草稿与原因。
+ */
+export function settleFeedback(
+  target: FeedbackTarget,
+  draft: FeedbackDraft,
+  result: ApiResult<FeedbackAck>,
+  failureText: string,
+): FeedbackDraft | null {
+  if (!deliveredFeedbackId(result)) {
+    target.feedbackState = undefined
+    target.feedbackError =
+      result.status >= 200 && result.status < 300
+        ? '反馈未送达，请重试'
+        : failureText
+    return draft
+  }
+  target.feedback = draft.verdict
+  target.feedbackState = 'done'
+  target.feedbackError = ''
+  return null
+}
+</script>
+
 <script setup lang="ts">
 /**
  * 买家中心（round27 票 93 / ADR 0057；round44 票 188 拆成组件）。
@@ -640,6 +706,10 @@ function cancelFeedback() {
  *
  * <p>失败不吞：把下游那句话写在消息下面、把状态退回「未评」，用户可以再点一次。
  * 成功后才把 `feedback` 写进消息对象——先写再发会让失败看起来像成功。
+ *
+ * <p>HTTP 2xx 不算成功：biz-mock 不可达时网关照样回 200，但 `feedbackId` 是 null，
+ * 这一票并没有落库。只有 `settleFeedback` 判定已落库才进入 `done` 并清草稿；
+ * 否则保留草稿与当前选择，显示「反馈未送达，请重试」。
  */
 async function submitFeedback() {
   const pending = feedbackDraft.value
@@ -656,14 +726,9 @@ async function submitFeedback() {
     feedbackReason.value.trim(),
   )
   feedbackInFlight.value = false
-  if (result.status < 200 || result.status >= 300) {
-    target.feedbackState = undefined
-    target.feedbackError = describe(result, '反馈没发出去，可以再试一次')
+  if (settleFeedback(target, pending, result, describe(result, '反馈没发出去，可以再试一次'))) {
     return
   }
-  target.feedback = pending.verdict
-  target.feedbackState = 'done'
-  target.feedbackError = ''
   feedbackDraft.value = null
   feedbackReason.value = ''
   // 票已投：刷新后回执和回指会话都还在（round46 票 192）。
