@@ -74,6 +74,14 @@
 | `npm run build` | 通过，`index-usxij0SU.js` / `index-3MUfd-4t.css` |
 | 提交后二次 `npm run build` + `git status --porcelain -- static/buyer static/workspace` | 空 |
 
+## CI
+
+- PR：https://github.com/shing26/shoppilot/pull/14
+- 实现 HEAD（代码 + 测试 + 产物）：`add53717427c3bb36e147071476e8902dd766d84`
+- `Build and JVM tests`：通过（2m23s，含前端构建与 vitest）。
+- `Handoff golden set`：通过（20s）。
+- 合并态：`CLEAN` / `MERGEABLE`。
+
 ## 限制与说明
 
 - 本仓库没有 jsdom / `@vue/test-utils`，契约禁止新增依赖；测试覆盖的是 `refreshOrders()` 与 `toggleOrder()` 共用的两个模块作用域出口（该不该重拉、并行重拉、过期丢弃），没有挂载整个 `App.vue`。`refreshOrders()` 里「列表落地 → 判定 → 重拉 → 写回」的接线由代码审阅与 typecheck 保证。
