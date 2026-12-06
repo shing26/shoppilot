@@ -84,5 +84,59 @@
 
 ## 限制与说明
 
-- 本仓库没有 jsdom / `@vue/test-utils`，契约禁止新增依赖；测试覆盖的是 `refreshOrders()` 与 `toggleOrder()` 共用的两个模块作用域出口（该不该重拉、并行重拉、过期丢弃），没有挂载整个 `App.vue`。`refreshOrders()` 里「列表落地 → 判定 → 重拉 → 写回」的接线由代码审阅与 typecheck 保证。
+- 本仓库没有 jsdom / `@vue/test-utils`，契约禁止新增依赖；测试不挂载整个 `App.vue`，但已不再只测 helper：状态机下沉为 `createOrdersPanel()`，`<script setup>` 与测试实例化同一份 `refreshOrders()` / `toggleOrder()`，断言的是入口接线（详见下节整改）。「卡片渲染」断言落在直接喂给 `SideActivity` 的 `orderDetail` / `orderLogistics` 状态上。
 - 刷新失败时的策略是「保留卡上已有内容」而不是清空：刷新动作的目标是读回新结果，短暂的下游失败不应让买家丢掉已经看到的详情与物流。
+
+---
+
+# Verifier 复核整改（2026-12-06）
+
+独立 Verifier 在冻结 HEAD `2109179` 判定 **AC4 FAIL**：把 `refreshOrders()` 临时改回「只刷列表」、保留两个 helper 导出后，`App.orders.test.ts` 仍 4/4 绿——测试只验证 `expandedOrderToReload()` / `loadExpandedOrder()`，从未接线 `refreshOrders()` / `toggleOrder()`；实现方自报的红是缺失导出导致的导入级红，不算行为级。
+
+Allowed paths 不变，整改：
+
+1. `frontend-buyer/src/App.vue`
+   - 新增可测工厂 `createOrdersPanel(deps)`（普通 `<script>` 块）：承载列表/展开卡的响应式状态、读取序号与守卫，并定义 `refreshOrders()`、`toggleOrder()`、`resetOrders()`。`<script setup>` 只注入真实下游（`myOrders` / `orderDetail` / `orderLogistics` / `describe`），模板与各调用点保持不变；`signOut()` 改调 `resetOrders()`。
+   - 因此测试与产品走的是**同一个入口函数**，不是旁路 helper。
+2. `frontend-buyer/src/App.orders.test.ts` 重写为 6 条行为测试：
+   - 展开某单（`toggleOrder`）→ 刷新（`refreshOrders`）→ 详情与物流各被请求两次，卡片状态拿到新 `refundReview` 与新物流节点；
+   - 切换订单后旧响应到达被丢弃（新卡保持 SP-2）；
+   - 收起后旧响应到达被丢弃（卡片保持空）；
+   - 刷新在途时切单：刷新响应到达被丢弃，不覆盖新卡；
+   - 从未展开 / 收起后刷新只拉列表，不发详情与物流请求；
+   - 刷新时物流失败：详情照常更新、物流保留旧值。
+3. 构建产物重新生成并提交。
+
+## 行为级红证据
+
+临时把 `refreshOrders()` 在 `orders.value = result.body` 后插入 `return`（即旧语义「只刷列表」），运行 `npx vitest run src/App.orders.test.ts`：
+
+```text
+× 展开某单后点刷新：详情与物流各重拉一次，卡片读到新的退款进度
+  → expected "spy" to be called 2 times, but got 1 times   (fetchDetail)
+× 刷新在途时切到别的单：刷新响应到达被丢弃，不覆盖新卡
+  → expected false to be true                              (until: 刷新未发详情请求)
+Tests  2 failed | 4 passed (6)
+```
+
+失败点是行为级：刷新没有发出详情/物流请求，而不是缺失导出。还原后 6/6 绿。
+
+## 门禁实测（`cd frontend-buyer`）
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run test` | 8 files / 67 tests 全绿（本文件 6 条） |
+| `npm run typecheck` | 通过（无输出） |
+| `npm run build` | 通过，`index-0_Dhaaom.css` / `index-BS5nwFCu.js` |
+| 提交后二次 `npm run build` + `git status --porcelain -- static/buyer static/workspace` | 空 |
+| `static/workspace/**` | 无改动 |
+
+实现 HEAD（代码 + 测试 + 产物）：`06c86a84bba469e34e7e5800628e424db30c0e68`。
+
+## CI（整改后）
+
+- PR：https://github.com/shing26/shoppilot/pull/14
+- run：https://github.com/shing26/shoppilot/actions/runs/47645298614
+- `Build and JVM tests`：pass（2m23s，含前端 vitest）
+- `Handoff golden set`：pass（23s）
+- 合并态：`CLEAN` / `MERGEABLE`（不合并、不关闭，等原 Verifier 复核签收）。
