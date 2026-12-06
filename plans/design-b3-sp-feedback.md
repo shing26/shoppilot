@@ -79,6 +79,13 @@
 | `npm run build` | 通过，`index-Bj18F4FM.js` / `index-C4V0FbUT.css` |
 | 提交后二次 `npm run build` + `git status --porcelain -- static/buyer static/workspace` | 空（产物已提交、二次构建无 diff） |
 
+## CI
+
+- PR：https://github.com/shing26/shoppilot/pull/13
+- 首轮 `Build and JVM tests` 失败于 Maven Central `429 Too Many Requests`（下载 `maven-jar-plugin:3.5.0`，与本次改动无关）；`gh run rerun --failed` 后通过（2m32s）。
+- `Handoff golden set`：通过（24s）。
+- 合并态：`CLEAN` / `MERGEABLE`。
+
 ## 限制与说明
 
 - 测试覆盖的是 `submitFeedback()` 实际调用的 `settleFeedback()` 状态转移，没有挂载整个 `App.vue`：本仓库没有 jsdom/happy-dom 或 `@vue/test-utils`，契约禁止新增依赖；页面上错误文案的渲染分支（`ChatThread.vue` 的 `m.feedbackError`）未改动，仍由现有 `v-if` 展示。
