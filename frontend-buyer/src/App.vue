@@ -8,8 +8,9 @@
  *
  * <p>判定与状态转移都放在模块作用域，Vitest 可以直接喂回执断言结果，不必挂 DOM。
  */
+import { ref as vueRef } from 'vue'
 import type { ApiResult } from 'frontend-shared'
-import type { FeedbackAck } from './api'
+import type { FeedbackAck, MyOrder, OrderDetail, OrderLogistics } from './api'
 
 /** `settleFeedback` 需要改写的消息字段（`ChatMessage` 的结构子集）。 */
 export interface FeedbackTarget {
@@ -113,6 +114,161 @@ export async function loadExpandedOrder<TDetail, TLogistics>(
     error: detail.status === 200 ? '' : describeFailure(detail),
   }
 }
+
+/** 订单面板需要的下游能力；入口保持注入，测试可喂假实现而不挂 DOM。 */
+export interface OrdersPanelDeps {
+  token: () => string | null
+  fetchOrders: (token: string) => Promise<ApiResult<MyOrder[]>>
+  fetchDetail: (token: string, orderNo: string) => Promise<ApiResult<OrderDetail>>
+  fetchLogistics: (token: string, orderNo: string) => Promise<ApiResult<OrderLogistics>>
+  describeFailure: (result: ApiResult<unknown>) => string
+}
+
+/**
+ * 订单列表与展开卡的完整状态机（b4-sp-orders）。
+ *
+ * <p>从 `<script setup>` 原样下沉：`toggleOrder()` 是用户展开/收起入口，`refreshOrders()`
+ * 是侧栏「刷新」入口，两者共用同一份展开态、读取序号与守卫。下沉的目的不是拆 helper，
+ * 而是让测试能从**入口函数**走完整链路：展开 → 刷新 → 断言重拉与写回，而不是只测
+ * 被入口调用的零件——上一版正是零件全绿、`refreshOrders()` 却没接线。
+ *
+ * <p>`token()` 每次调用时取当前会话：登出后刷新应只清列表，不发请求。
+ */
+export function createOrdersPanel(deps: OrdersPanelDeps) {
+  const orders = vueRef<MyOrder[]>([])
+  const ordersLoading = vueRef(false)
+  const orderError = vueRef('')
+  /** 展开中的订单号（round44 票 189）：空串表示全部收起。 */
+  const expandedOrderNo = vueRef('')
+  const orderDetail = vueRef<OrderDetail | null>(null)
+  const orderLogistics = vueRef<OrderLogistics | null>(null)
+  const orderDetailLoading = vueRef(false)
+  const orderDetailError = vueRef('')
+  /**
+   * 展开卡的读取序号（b4-sp-orders）：切换、收起、刷新都会递增。
+   *
+   * <p>只比对订单号不够——A→刷新→B→再切回 A 时，A 的旧响应会命中同号而覆盖新数据。
+   * 响应落地前同时核对序号与当前展开号，过期的直接丢弃。
+   */
+  let orderLoadSeq = 0
+
+  /** 某次读取是否仍是当前展开卡：序号没被后来者顶掉，且订单号仍是用户看着的那张。 */
+  function orderLoadGuard(seq: number, orderNo: string): () => boolean {
+    return () => orderLoadSeq === seq && expandedOrderNo.value === orderNo
+  }
+
+  /** 收起并作废在途读取：否则回来的响应会把刚清掉的卡片又填上。 */
+  function clearExpanded() {
+    orderLoadSeq += 1
+    expandedOrderNo.value = ''
+    orderDetail.value = null
+    orderLogistics.value = null
+    orderDetailError.value = ''
+    orderDetailLoading.value = false
+  }
+
+  async function refreshOrders() {
+    orderError.value = ''
+    const token = deps.token()
+    if (!token) {
+      orders.value = []
+      ordersLoading.value = false
+      return
+    }
+    ordersLoading.value = true
+    const result = await deps.fetchOrders(token)
+    ordersLoading.value = false
+    if (result.status !== 200 || !Array.isArray(result.body)) {
+      orderError.value = deps.describeFailure(result)
+      orders.value = []
+      return
+    }
+    orders.value = result.body
+    // 展开中的卡也要重拉（b4-sp-orders）：T06 让买家刷新卡片读回审批结果，
+    // 只更新列表时卡里的状态、退款进度与物流还停在首次展开那一刻。
+    const orderNo = expandedOrderToReload(expandedOrderNo.value, orders.value)
+    if (!orderNo) {
+      // 没展开就没有额外请求；原来展开的单已不在列表里才清空卡片。
+      if (expandedOrderNo.value) clearExpanded()
+      return
+    }
+    const seq = ++orderLoadSeq
+    const data = await loadExpandedOrder(
+      token,
+      orderNo,
+      deps.fetchDetail,
+      deps.fetchLogistics,
+      orderLoadGuard(seq, orderNo),
+      deps.describeFailure,
+    )
+    if (!data) return
+    orderDetailLoading.value = false
+    // 刷新是静默的：拿到的那一路写新值；失败的那一路保留卡上已有内容，不把卡片清空。
+    if (data.detail) {
+      orderDetail.value = data.detail
+      orderDetailError.value = ''
+    } else if (!orderDetail.value) {
+      orderDetailError.value = data.error
+    }
+    if (data.logistics) orderLogistics.value = data.logistics
+  }
+
+  /**
+   * 展开 / 收起一张订单的深度卡（round44 票 189）。
+   *
+   * <p>详情与物流并行拉；期间用户切到别的单，回来的响应直接丢弃——否则慢响应会把
+   * 当前展开的卡片覆盖成上一张的内容。
+   */
+  async function toggleOrder(orderNo: string) {
+    if (expandedOrderNo.value === orderNo) {
+      clearExpanded()
+      return
+    }
+    expandedOrderNo.value = orderNo
+    orderDetail.value = null
+    orderLogistics.value = null
+    orderDetailError.value = ''
+    const token = deps.token()
+    if (!token) return
+    const seq = ++orderLoadSeq
+    orderDetailLoading.value = true
+    const data = await loadExpandedOrder(
+      token,
+      orderNo,
+      deps.fetchDetail,
+      deps.fetchLogistics,
+      orderLoadGuard(seq, orderNo),
+      deps.describeFailure,
+    )
+    if (!data) return
+    orderDetailLoading.value = false
+    orderDetail.value = data.detail
+    orderLogistics.value = data.logistics
+    orderDetailError.value = data.error
+  }
+
+  /** 登出：清列表与展开卡，并作废任何在途读取。 */
+  function resetOrders() {
+    clearExpanded()
+    orders.value = []
+    ordersLoading.value = false
+    orderError.value = ''
+  }
+
+  return {
+    orders,
+    ordersLoading,
+    orderError,
+    expandedOrderNo,
+    orderDetail,
+    orderLogistics,
+    orderDetailLoading,
+    orderDetailError,
+    refreshOrders,
+    toggleOrder,
+    resetOrders,
+  }
+}
 </script>
 
 <script setup lang="ts">
@@ -145,7 +301,6 @@ import {
 } from './api'
 import { logoutSession, refreshSession, setRefreshHandler, setUnauthorizedHandler } from 'frontend-shared'
 import { STATUS_LABEL, type CitationDetail, type Session, type Ticket } from './types'
-import type { MyOrder, OrderDetail, OrderLogistics } from './api'
 import { appendAgentStep, type ChatMessage } from './lib/format'
 import { beginAnswer, restoreChat, serializeChat, settleAnswer } from './lib/chat'
 import { restoreSession } from './lib/session'
@@ -197,27 +352,31 @@ const messages = ref<ChatMessage[]>(restoredChat.messages)
 const tickets = ref<Ticket[]>([])
 const ticketsLoading = ref(false)
 const ticketError = ref('')
-const orders = ref<MyOrder[]>([])
-const ordersLoading = ref(false)
-const orderError = ref('')
-/** 展开中的订单号（round44 票 189）：空串表示全部收起。 */
-const expandedOrderNo = ref('')
-const orderDetail = ref<OrderDetail | null>(null)
-const orderLogistics = ref<OrderLogistics | null>(null)
-const orderDetailLoading = ref(false)
-const orderDetailError = ref('')
 /**
- * 展开卡的读取序号（b4-sp-orders）：切换、收起、刷新都会递增。
+ * 订单列表与展开卡（b4-sp-orders）：状态机在 `createOrdersPanel()`，这里只注入真实下游。
  *
- * <p>只比对订单号不够——A→刷新→B→再切回 A 时，A 的旧响应会命中同号而覆盖新数据。
- * 响应落地前同时核对序号与当前展开号，过期的直接丢弃。
+ * <p>入口函数仍是 `refreshOrders` / `toggleOrder`，模板与各调用点不变；测试用同一工厂
+ * 喂假实现，因此覆盖的是入口接线而不是旁路 helper。
  */
-let orderLoadSeq = 0
-
-/** 某次读取是否仍是当前展开卡：序号没被后来者顶掉，且订单号仍是用户看着的那张。 */
-function orderLoadGuard(seq: number, orderNo: string): () => boolean {
-  return () => orderLoadSeq === seq && expandedOrderNo.value === orderNo
-}
+const {
+  orders,
+  ordersLoading,
+  orderError,
+  expandedOrderNo,
+  orderDetail,
+  orderLogistics,
+  orderDetailLoading,
+  orderDetailError,
+  refreshOrders,
+  toggleOrder,
+  resetOrders,
+} = createOrdersPanel({
+  token: () => session.value?.token ?? null,
+  fetchOrders: myOrders,
+  fetchDetail: loadOrderDetail,
+  fetchLogistics: loadOrderLogistics,
+  describeFailure: (failure) => describe(failure, ''),
+})
 
 const sideTab = ref<'orders' | 'tickets'>('orders')
 const showAllOrders = ref(false)
@@ -466,12 +625,7 @@ function signOut() {
   clearStoredChat()
   tickets.value = []
   ticketError.value = ''
-  orders.value = []
-  orderError.value = ''
-  expandedOrderNo.value = ''
-  orderDetail.value = null
-  orderLogistics.value = null
-  orderDetailError.value = ''
+  resetOrders()
   messages.value = []
   conversation = ''
   // 撤销 refresh 族；即使网关不可达也继续清本地会话（登出必须本地先行）。
@@ -507,59 +661,6 @@ async function askQuick(question: string) {
   await ask()
 }
 
-async function refreshOrders() {
-  orderError.value = ''
-  if (!session.value) {
-    orders.value = []
-    ordersLoading.value = false
-    return
-  }
-  ordersLoading.value = true
-  const result = await myOrders(session.value.token)
-  ordersLoading.value = false
-  if (result.status !== 200 || !Array.isArray(result.body)) {
-    orderError.value = describe(result, '')
-    orders.value = []
-    return
-  }
-  orders.value = result.body
-  // 展开中的卡也要重拉（b4-sp-orders）：T06 让买家刷新卡片读回审批结果，
-  // 只更新列表时卡里的状态、退款进度与物流还停在首次展开那一刻。
-  const orderNo = expandedOrderToReload(expandedOrderNo.value, orders.value)
-  if (!orderNo) {
-    // 没展开就没有额外请求；原来展开的单已不在列表里才清空卡片。
-    if (expandedOrderNo.value) {
-      orderLoadSeq += 1
-      expandedOrderNo.value = ''
-      orderDetail.value = null
-      orderLogistics.value = null
-      orderDetailLoading.value = false
-      orderDetailError.value = ''
-    }
-    return
-  }
-  const token = session.value.token
-  const seq = ++orderLoadSeq
-  const data = await loadExpandedOrder(
-    token,
-    orderNo,
-    loadOrderDetail,
-    loadOrderLogistics,
-    orderLoadGuard(seq, orderNo),
-    (failure) => describe(failure, ''),
-  )
-  if (!data) return
-  orderDetailLoading.value = false
-  // 刷新是静默的：拿到的那一路写新值；失败的那一路保留卡上已有内容，不把卡片清空。
-  if (data.detail) {
-    orderDetail.value = data.detail
-    orderDetailError.value = ''
-  } else if (!orderDetail.value) {
-    orderDetailError.value = data.error
-  }
-  if (data.logistics) orderLogistics.value = data.logistics
-}
-
 async function askOrder(order: MyOrder) {
   mobileSideOpen.value = false
   query.value = `帮我查一下订单 ${order.orderNo} 的物流`
@@ -568,46 +669,6 @@ async function askOrder(order: MyOrder) {
     buyerMain.value?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
   await ask()
-}
-
-/**
- * 展开 / 收起一张订单的深度卡（round44 票 189）。
- *
- * <p>详情与物流并行拉；期间用户切到别的单，回来的响应直接丢弃——否则慢响应会把
- * 当前展开的卡片覆盖成上一张的内容。
- */
-async function toggleOrder(orderNo: string) {
-  if (expandedOrderNo.value === orderNo) {
-    // 收起也作废在途读取：否则回来的响应会把刚清掉的卡片又填上。
-    orderLoadSeq += 1
-    expandedOrderNo.value = ''
-    orderDetail.value = null
-    orderLogistics.value = null
-    orderDetailError.value = ''
-    orderDetailLoading.value = false
-    return
-  }
-  expandedOrderNo.value = orderNo
-  orderDetail.value = null
-  orderLogistics.value = null
-  orderDetailError.value = ''
-  if (!session.value) return
-  const token = session.value.token
-  const seq = ++orderLoadSeq
-  orderDetailLoading.value = true
-  const data = await loadExpandedOrder(
-    token,
-    orderNo,
-    loadOrderDetail,
-    loadOrderLogistics,
-    orderLoadGuard(seq, orderNo),
-    (failure) => describe(failure, ''),
-  )
-  if (!data) return
-  orderDetailLoading.value = false
-  orderDetail.value = data.detail
-  orderLogistics.value = data.logistics
-  orderDetailError.value = data.error
 }
 
 async function refreshTickets() {
