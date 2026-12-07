@@ -61,7 +61,7 @@
 <table>
 <tr>
 <td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="Aftercare 首页：买家服务与坐席工作台两个产品入口"></a><br/><sub><b>产品导航</b>：买家服务与坐席工作台两个产品入口；维护者工具折叠在页尾。</sub></td>
-<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、我的订单、我的工单与 Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、订单、工单进度与可展开的 Agent Run 在同一工作区。</sub></td>
+<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、订单与工单侧栏、Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、可展开的 Agent Run 与「订单 / 工单」侧栏在同一工作区。</sub></td>
 </tr>
 <tr>
 <td width="50%"><a href="docs/r44-workspace-queue-desktop.png"><img src="docs/r44-workspace-queue-desktop.png" width="100%" alt="Aftercare 坐席工作台：工单队列、优先级、退款审核与编排质量"></a><br/><sub><b>坐席工作台</b>：队列、优先级、退款审核、编排质量与买家原话。</sub></td>
