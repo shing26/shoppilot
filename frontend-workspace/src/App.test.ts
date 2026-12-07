@@ -1,0 +1,386 @@
+/**
+ * 工单队列自动刷新（B8-A）的行为测试。
+ *
+ * <p>本仓的 0-token 门禁刻意不带 `@vue/test-utils` / jsdom；Vitest 在 node 环境把 SFC
+ * 编译成 SSR 形态（只有 `ssrRender`，没有客户端 `render`），所以这里**不渲染整棵组件树**：
+ * 给根组件补一个空 `render`，让 `setup` / `onMounted` / 定时器照常运行，再从组件实例的
+ * `setupState` 断言队列与选中单的真实状态。徽标与侧栏文案用 `renderToString` 单独核对，
+ * 因为它们是纯展示的 SFC，SSR 能如实渲染。
+ *
+ * <p>覆盖契约 AC7 的 a–d：
+ * a) 一个周期后自动刷新并更新列表与徽标；
+ * b) 隐藏时暂停、恢复可见立即刷新并恢复定时器；
+ * c) 轮询失败保留旧列表与选中单，只留非阻塞提示；
+ * d) 登出后停止轮询。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createRenderer, createSSRApp, nextTick, type RendererOptions } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+
+vi.mock('./api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api')>()
+  return { ...actual, listTickets: vi.fn() }
+})
+
+import App from './App.vue'
+import SideNav from './components/SideNav.vue'
+import { listTickets } from './api'
+import type { Ticket } from './types'
+
+// ── 最小宿主树：只让 Vue 有一个可挂载的容器，渲染结果不参与断言 ──────────────
+interface HostNode {
+  props: Record<string, unknown>
+  children: HostNode[]
+  parent: HostNode | null
+}
+
+function hostNode(): HostNode {
+  return { props: {}, children: [], parent: null }
+}
+
+const nodeOps: RendererOptions<HostNode, HostNode> = {
+  patchProp(el, key, _prev, next) {
+    el.props[key] = next
+  },
+  insert(el, parent) {
+    el.parent = parent
+    parent.children.push(el)
+  },
+  remove(el) {
+    el.parent = null
+  },
+  createElement() {
+    return hostNode()
+  },
+  createText() {
+    return hostNode()
+  },
+  createComment() {
+    return hostNode()
+  },
+  setText() {},
+  setElementText() {},
+  parentNode(node) {
+    return node.parent
+  },
+  nextSibling() {
+    return null
+  },
+}
+
+const renderer = createRenderer<HostNode, HostNode>(nodeOps)
+
+// ── 浏览器环境替身：App.vue 在 setup/onMounted 里读这些全局 ────────────────
+class MemoryStorage {
+  private store = new Map<string, string>()
+
+  getItem(key: string): string | null {
+    return this.store.get(key) ?? null
+  }
+
+  setItem(key: string, value: string): void {
+    this.store.set(key, value)
+  }
+
+  removeItem(key: string): void {
+    this.store.delete(key)
+  }
+}
+
+interface FakeDocument {
+  hidden: boolean
+  visibilityState: 'visible' | 'hidden'
+  addEventListener(type: string, handler: () => void): void
+  removeEventListener(type: string, handler: () => void): void
+  dispatch(type: string): void
+}
+
+function createFakeDocument(): FakeDocument {
+  const listeners = new Map<string, Set<() => void>>()
+  return {
+    hidden: false,
+    visibilityState: 'visible',
+    addEventListener(type, handler) {
+      const set = listeners.get(type) ?? new Set<() => void>()
+      set.add(handler)
+      listeners.set(type, set)
+    },
+    removeEventListener(type, handler) {
+      listeners.get(type)?.delete(handler)
+    },
+    dispatch(type) {
+      for (const handler of [...(listeners.get(type) ?? [])]) handler()
+    },
+  }
+}
+
+const SESSION = {
+  token: 'test-token',
+  accountId: 'acc-1',
+  username: 'agent',
+  role: 'AGENT',
+  tenantId: 'T001',
+  customerId: null,
+  displayName: '坐席甲',
+  capabilities: ['tickets'],
+}
+
+const globals = globalThis as Record<string, unknown>
+const ORIGINAL = {
+  window: globals.window,
+  document: globals.document,
+  location: globals.location,
+  localStorage: globals.localStorage,
+  sessionStorage: globals.sessionStorage,
+  fetch: globals.fetch,
+}
+
+function setGlobal(key: keyof typeof ORIGINAL, value: unknown): void {
+  Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
+}
+
+function restoreGlobal(key: keyof typeof ORIGINAL): void {
+  if (ORIGINAL[key] === undefined) {
+    delete globals[key]
+    return
+  }
+  setGlobal(key, ORIGINAL[key])
+}
+
+const listTicketsMock = vi.mocked(listTickets)
+
+function ticket(overrides: Partial<Ticket> = {}): Ticket {
+  return {
+    id: 'T1700000000000-1',
+    tenantId: 'T001',
+    customerId: 'C001',
+    reason: 'REFUND',
+    userQuery: '申请退款，订单一直没发货',
+    status: 'OPEN',
+    priority: 'normal',
+    createdAt: '2026-09-01T10:00:00Z',
+    source: 'DEGRADE',
+    queue: 'DEFAULT',
+    assignee: null,
+    slaDeadline: null,
+    escalatedAt: null,
+    transcript: '',
+    payload: null,
+    ...overrides,
+  }
+}
+
+const FIRST = ticket({ id: 'T1700000000000-1', userQuery: '第一张单：退款', createdAt: '2026-09-02T10:00:00Z' })
+const SECOND = ticket({
+  id: 'T1700000000000-2',
+  userQuery: '第二张单：改地址',
+  createdAt: '2026-09-01T10:00:00Z',
+})
+
+interface AppState {
+  tickets: Ticket[]
+  selectedId: string
+  loadError: string
+  loading: boolean
+  notices: { id: string; tone: string; message: string }[]
+  session: { capabilities: string[] } | null
+  signOut: () => void
+}
+
+let app: ReturnType<typeof renderer.createApp> | null = null
+let fakeDocument: FakeDocument
+
+function mountApp(): void {
+  // SSR 形态的 SFC 没有客户端 render；补一个空 render 只为让生命周期与响应式状态活起来。
+  ;(App as unknown as { render: () => null }).render = () => null
+  app = renderer.createApp(App)
+  app.provide(Symbol.for('v-scx'), { modules: new Set<string>() })
+  app.mount(hostNode())
+}
+
+function state(): AppState {
+  const instance = (app as unknown as { _instance?: { setupState: AppState } })._instance
+  if (!instance) throw new Error('App 尚未挂载')
+  return instance.setupState
+}
+
+async function settle(): Promise<void> {
+  await nextTick()
+  for (let i = 0; i < 8; i += 1) await Promise.resolve()
+  await nextTick()
+}
+
+/** 侧栏是纯展示组件：用 SSR 核对「列表长度 → 徽标」「周期 → 文案」。 */
+async function renderSideNav(ticketCount: number, refreshSeconds = 40): Promise<string> {
+  return renderToString(createSSRApp(SideNav, {
+    view: 'queue',
+    ticketCount,
+    unread: 0,
+    refundCount: 0,
+    knowledgeCount: 0,
+    tenantId: 'T001',
+    capabilities: ['tickets'],
+    role: 'AGENT',
+    refreshSeconds,
+  }))
+}
+
+function badgeOf(html: string): string {
+  return /<em[^>]*>(\d+)<\/em>/.exec(html)?.[1] ?? ''
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  fakeDocument = createFakeDocument()
+  const sessionStorage = new MemoryStorage()
+  sessionStorage.setItem('shoppilot.session', JSON.stringify(SESSION))
+  setGlobal('window', globalThis)
+  setGlobal('document', fakeDocument)
+  setGlobal('location', { search: '' })
+  setGlobal('localStorage', new MemoryStorage())
+  setGlobal('sessionStorage', sessionStorage)
+  // 登出等身份请求不应触网：所有请求都回一个空 204。
+  setGlobal('fetch', vi.fn(async () => ({ status: 204, ok: true, text: async () => '' })))
+  listTicketsMock.mockReset()
+})
+
+afterEach(() => {
+  app?.unmount()
+  app = null
+  vi.useRealTimers()
+  restoreGlobal('window')
+  restoreGlobal('document')
+  restoreGlobal('location')
+  restoreGlobal('localStorage')
+  restoreGlobal('sessionStorage')
+  restoreGlobal('fetch')
+})
+
+describe('工单队列自动刷新（B8-A）', () => {
+  it('a) 一个周期后自动刷新，列表与侧栏徽标一起更新', async () => {
+    listTicketsMock
+      .mockResolvedValueOnce({ status: 200, body: [FIRST] })
+      .mockResolvedValueOnce({ status: 200, body: [FIRST, SECOND] })
+
+    mountApp()
+    await settle()
+
+    expect(listTicketsMock).toHaveBeenCalledTimes(1)
+    expect(state().tickets.map((row) => row.id)).toEqual([FIRST.id])
+    expect(badgeOf(await renderSideNav(state().tickets.length))).toBe('1')
+    // 文案与轮询周期同源：40s 落在契约的 30–60s 内，也不再写「SLA 自动刷新」。
+    const nav = await renderSideNav(1)
+    expect(nav).toContain('队列每 40 秒自动刷新')
+    expect(nav).not.toContain('SLA 自动刷新')
+
+    await vi.advanceTimersByTimeAsync(40_000)
+    await settle()
+
+    expect(listTicketsMock).toHaveBeenCalledTimes(2)
+    expect(state().tickets.map((row) => row.id)).toEqual([FIRST.id, SECOND.id])
+    // 徽标取自同一个 tickets 长度（App 把它作为 `ticket-count` 传给侧栏）。
+    expect(badgeOf(await renderSideNav(state().tickets.length))).toBe('2')
+  })
+
+  it('b) 隐藏时暂停轮询，恢复可见立即刷新一次并恢复定时器', async () => {
+    listTicketsMock
+      .mockResolvedValueOnce({ status: 200, body: [FIRST] })
+      .mockResolvedValueOnce({ status: 200, body: [FIRST, SECOND] })
+      .mockResolvedValue({ status: 200, body: [FIRST] })
+
+    mountApp()
+    await settle()
+    expect(listTicketsMock).toHaveBeenCalledTimes(1)
+
+    fakeDocument.hidden = true
+    fakeDocument.visibilityState = 'hidden'
+    fakeDocument.dispatch('visibilitychange')
+    await vi.advanceTimersByTimeAsync(120_000)
+    await settle()
+    // 隐藏期间一个周期都不该发出。
+    expect(listTicketsMock).toHaveBeenCalledTimes(1)
+
+    fakeDocument.hidden = false
+    fakeDocument.visibilityState = 'visible'
+    fakeDocument.dispatch('visibilitychange')
+    await settle()
+    // 回来立刻补一次，而不是等下一个 40s。
+    expect(listTicketsMock).toHaveBeenCalledTimes(2)
+    expect(state().tickets.map((row) => row.id)).toEqual([FIRST.id, SECOND.id])
+
+    await vi.advanceTimersByTimeAsync(40_000)
+    await settle()
+    // 定时器已经恢复。
+    expect(listTicketsMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('b2) 上一拍还在途时不叠加新请求', async () => {
+    let resolvePending: ((value: Awaited<ReturnType<typeof listTickets>>) => void) | null = null
+    listTicketsMock
+      .mockResolvedValueOnce({ status: 200, body: [FIRST] })
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolvePending = resolve
+      }))
+
+    mountApp()
+    await settle()
+    expect(listTicketsMock).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(listTicketsMock).toHaveBeenCalledTimes(2)
+
+    // 第二拍在途，再推进一个周期仍然只有两个请求。
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(listTicketsMock).toHaveBeenCalledTimes(2)
+
+    resolvePending!({ status: 200, body: [FIRST] })
+    await settle()
+  })
+
+  it('c) 轮询失败保留旧列表与选中单，只留非阻塞提示', async () => {
+    listTicketsMock
+      .mockResolvedValueOnce({ status: 200, body: [FIRST, SECOND] })
+      .mockResolvedValueOnce({ status: 0, body: { message: '网关不可达' } })
+
+    mountApp()
+    await settle()
+
+    expect(state().tickets.map((row) => row.id)).toEqual([FIRST.id, SECOND.id])
+    expect(state().selectedId).toBe(FIRST.id)
+
+    await vi.advanceTimersByTimeAsync(40_000)
+    await settle()
+
+    // 旧列表没被清空，也不是「空队列」。
+    expect(state().tickets.map((row) => row.id)).toEqual([FIRST.id, SECOND.id])
+    // 选中单仍然是第一张。
+    expect(state().selectedId).toBe(FIRST.id)
+    // 失败只以非阻塞提示出现（统一反馈层），不占满页面。
+    expect(state().loadError).toContain('网关不可达')
+    expect(state().notices).toContainEqual(
+      expect.objectContaining({ id: 'queue:load', tone: 'error' }),
+    )
+    expect(state().notices.find((notice) => notice.id === 'queue:load')?.message).toContain('网关不可达')
+  })
+
+  it('d) 登出后停止轮询', async () => {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [FIRST] })
+
+    mountApp()
+    await settle()
+    expect(listTicketsMock).toHaveBeenCalledTimes(1)
+
+    // 先证明轮询确实在跑，再登出。
+    await vi.advanceTimersByTimeAsync(40_000)
+    await settle()
+    expect(listTicketsMock).toHaveBeenCalledTimes(2)
+
+    state().signOut()
+    await settle()
+    expect(state().session).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(120_000)
+    await settle()
+    expect(listTicketsMock).toHaveBeenCalledTimes(2)
+  })
+})
