@@ -1,0 +1,153 @@
+/**
+ * 知识修订的发布人署名（B7-A）。
+ *
+ * <p>`RevisionView` 不含 actor，页面只标得出「本次会话里当前账号做的动作」。
+ * 这里用 SSR 输出核对公开 props 的渲染结果，不 mock 组件内部实现。
+ */
+import { describe, expect, it } from 'vitest'
+import { createSSRApp } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import KnowledgeView from './KnowledgeView.vue'
+import type { KnowledgeRevision, RevisionDraft } from '../api'
+
+const draft: RevisionDraft = {
+  title: '',
+  body: '',
+  intent: 'POLICY_RETURN',
+  domain: 'ECOMMERCE',
+  scope: 'SHOP',
+}
+
+function revision(overrides: Partial<KnowledgeRevision> = {}): KnowledgeRevision {
+  return {
+    id: 'rev-1',
+    tenantId: 'T001',
+    feedbackId: 'fb-1',
+    title: '七天无理由退货的适用范围',
+    body: '正文',
+    intent: 'POLICY_RETURN',
+    domain: 'ECOMMERCE',
+    scope: 'SHOP',
+    status: 'PUBLISHED',
+    createdAt: '2026-09-01T10:00:00Z',
+    publishedAt: '2026-09-02T10:00:00Z',
+    rejectedAt: null,
+    ...overrides,
+  }
+}
+
+const baseProps = {
+  feedback: [],
+  feedbackLoading: false,
+  feedbackError: '',
+  reviewed: [],
+  reviewedTotal: 0,
+  draftFeedbackId: '',
+  draft,
+  revisions: [] as KnowledgeRevision[],
+  revisionsLoading: false,
+  revisionsError: '',
+  publishedIds: [] as readonly string[],
+  inFlight: '',
+}
+
+function render(overrides: Partial<typeof baseProps> = {}) {
+  return renderToString(createSSRApp(KnowledgeView, { ...baseProps, ...overrides }))
+}
+
+/**
+ * 取出某条修订的卡片 HTML。
+ *
+ * <p>Vue SSR 把动态 class 排在静态 class 前面（`class="published revision-card"`），
+ * 所以按 `revision-card` 切段，而不是按开标签前缀切。
+ */
+function cardOf(html: string, revisionId: string): string {
+  return html
+    .split('revision-card')
+    .find((part) => part.includes(`>${revisionId}<`)) ?? ''
+}
+
+describe('KnowledgeView 发布人署名', () => {
+  it('历史发布的修订只显示发布时间，不署当前账号', async () => {
+    const html = await render({
+      revisions: [revision({ id: 'rev-history' })],
+      publishedIds: [],
+    })
+    const card = cardOf(html, 'rev-history')
+
+    expect(card).toContain('rev-history')
+    expect(card).toContain('发布')
+    expect(card).toContain('已发布')
+    // 仅仅存在 publishedAt 说明不了是谁发的：历史/他人发布不能署当前账号。
+    expect(card).not.toContain('当前账号')
+    expect(html).not.toContain('当前账号')
+  })
+
+  it('只有本会话本人发布的修订署当前账号', async () => {
+    const html = await render({
+      revisions: [revision({ id: 'rev-mine' }), revision({ id: 'rev-other' })],
+      publishedIds: ['rev-mine'],
+    })
+
+    expect(cardOf(html, 'rev-mine')).toContain('当前账号')
+    expect(cardOf(html, 'rev-other')).not.toContain('当前账号')
+    expect(html.match(/当前账号/g)?.length).toBe(1)
+  })
+
+  it('发布成功并重新拉取列表后，标记仍在本会话内', async () => {
+    const before = await render({
+      revisions: [revision({ id: 'rev-1', status: 'DRAFT', publishedAt: null })],
+    })
+    expect(cardOf(before, 'rev-1')).toContain('待发布')
+    expect(cardOf(before, 'rev-1')).not.toContain('当前账号')
+
+    // 发布成功：App.vue 登记该 id，随后 `refreshKnowledgeRevisions()` 用服务端新数组替换列表。
+    const publishedIds = ['rev-1']
+    const afterPublish = await render({ revisions: [revision({ id: 'rev-1' })], publishedIds })
+    const afterRefresh = await render({ revisions: [revision({ id: 'rev-1' })], publishedIds })
+
+    expect(cardOf(afterPublish, 'rev-1')).toContain('当前账号')
+    expect(cardOf(afterRefresh, 'rev-1')).toContain('当前账号')
+  })
+
+  it('登出或换号清空标记后，同一条修订不再署当前账号', async () => {
+    const signed = await render({
+      revisions: [revision({ id: 'rev-1' })],
+      publishedIds: ['rev-1'],
+    })
+    const afterSwitch = await render({
+      revisions: [revision({ id: 'rev-1' })],
+      publishedIds: [],
+    })
+
+    expect(cardOf(signed, 'rev-1')).toContain('当前账号')
+    // 重新登录同一账号也不恢复历史标记：标记只认本会话动作，清空后从空集合开始。
+    expect(cardOf(afterSwitch, 'rev-1')).not.toContain('当前账号')
+  })
+
+  it('待发布与已驳回形态与 base 一致', async () => {
+    const html = await render({
+      revisions: [
+        revision({ id: 'rev-draft', status: 'DRAFT', publishedAt: null }),
+        revision({ id: 'rev-rejected', status: 'REJECTED', publishedAt: null, rejectedAt: '2026-09-03T10:00:00Z' }),
+      ],
+      // 即使标记里混入了非 PUBLISHED 的 id，也不该出现在这两张卡上。
+      publishedIds: ['rev-draft', 'rev-rejected'],
+    })
+    const draftCard = cardOf(html, 'rev-draft')
+    const rejectedCard = cardOf(html, 'rev-rejected')
+
+    expect(draftCard).toContain('待发布')
+    expect(draftCard).toContain('rev-actions')
+    expect(draftCard.match(/<button/g)?.length).toBe(2)
+    expect(draftCard).not.toContain('当前账号')
+    expect(draftCard).not.toContain('已发布，但')
+
+    expect(rejectedCard).toContain('已驳回')
+    expect(rejectedCard).toContain('驳回')
+    expect(rejectedCard).not.toContain('待发布')
+    expect(rejectedCard.match(/<button/g) ?? []).toEqual([])
+    expect(rejectedCard).not.toContain('当前账号')
+    expect(rejectedCard).not.toContain('已发布，但')
+  })
+})
