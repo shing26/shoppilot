@@ -100,8 +100,15 @@ export interface AnswerOutcome {
     fallbackReason: string | null
     /** 流里是否收到过 `done`；undefined（旧调用点/旧存档）按完整回答处理。 */
     complete?: boolean
+    /** 服务端的 `rate_limited` 帧；没收到时为 null/undefined。 */
+    rateLimited?: { retryAfterMs: number; message: string } | null
+    /** 服务端的 `status.state=ABORTED` 帧；没收到时为 null/undefined。 */
+    aborted?: { label: string; detail: string } | null
   }
 }
+
+/** 限流帧 message 为空时的兜底：只说事实，不编造工单。 */
+const RATE_LIMITED_FALLBACK = '请求过于频繁，请稍后重试。'
 
 /**
  * 一次回答的收尾。
@@ -128,6 +135,26 @@ export function settleAnswer(target: ChatMessage, outcome: AnswerOutcome): strin
   // 上游提前收流时代理照样回 200，若在这里当成功，半截回答就永远停在「已完成」。
   if (body.complete === false) {
     target.failed = true
+    // 没收到 done 的原因有先后：限流（服务端已给出重试间隔）> 编排中断 > 通用失败。
+    // 三者都判失败，但不许把前两种落成「没有收到完整回答」。
+    if (body.rateLimited) {
+      const message = body.rateLimited.message.trim() || RATE_LIMITED_FALLBACK
+      if (body.rateLimited.retryAfterMs > 0) {
+        const seconds = Math.max(1, Math.ceil(body.rateLimited.retryAfterMs / 1000))
+        target.text = `${message}（约 ${seconds} 秒后可重试）`
+      } else {
+        target.text = message
+      }
+      target.note = '请求过于频繁，可以稍后重试；问题已经留在上面。'
+      return null
+    }
+    if (body.aborted) {
+      const label = body.aborted.label.trim() || '本轮中断'
+      const detail = body.aborted.detail.trim()
+      target.text = detail ? `${label}：${detail}` : label
+      target.note = '本轮中断，可以重试；问题已经留在上面。'
+      return null
+    }
     if (!target.text.trim()) {
       target.text = '这次没有收到完整回答，可以重试，或直接转人工。'
     }

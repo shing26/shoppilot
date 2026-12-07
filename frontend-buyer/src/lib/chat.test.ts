@@ -279,6 +279,123 @@ describe('截断的流（无 done）', () => {
   })
 })
 
+/**
+ * 没收到 done 的两种「有原因」的收尾（B6-SP）：限流与编排中断。
+ * 以前一律落「这次没有收到完整回答」，用户看不出是被限流还是这一轮被打断。
+ */
+describe('限流与中断的收尾文案', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const incomplete = {
+    ticketId: null,
+    citationDetails: [],
+    fallbackReason: null,
+    complete: false,
+  }
+
+  it('限流：用服务端 message，并按 retryAfterMs 向上取整附「约 N 秒后可重试」', () => {
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    settleAnswer(target, {
+      status: 200,
+      body: {
+        ...incomplete,
+        rateLimited: { retryAfterMs: 1500, message: '当前咨询人数较多，请稍后再试。' },
+      },
+    })
+    expect(target.failed).toBe(true)
+    expect(target.text).toBe('当前咨询人数较多，请稍后再试。（约 2 秒后可重试）')
+    expect(target.note).not.toBe('这次没有收到完整回答，可以重试；问题已经留在上面。')
+  })
+
+  it('限流：message 为空时给兜底文案，retryAfterMs 为 0 时不附秒数', () => {
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    settleAnswer(target, {
+      status: 200,
+      body: { ...incomplete, rateLimited: { retryAfterMs: 0, message: '' } },
+    })
+    expect(target.failed).toBe(true)
+    expect(target.text).toBe('请求过于频繁，请稍后重试。')
+  })
+
+  it('限流：不足 1 秒也按 1 秒说，不出现「约 0 秒」', () => {
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    settleAnswer(target, {
+      status: 200,
+      body: { ...incomplete, rateLimited: { retryAfterMs: 1, message: '稍后再试。' } },
+    })
+    expect(target.text).toBe('稍后再试。（约 1 秒后可重试）')
+  })
+
+  it('中断：label + detail 落成具体原因，note 提示可重试', () => {
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    settleAnswer(target, {
+      status: 200,
+      body: { ...incomplete, aborted: { label: '本轮中断', detail: '上游模型超时' } },
+    })
+    expect(target.failed).toBe(true)
+    expect(target.text).toBe('本轮中断：上游模型超时')
+    expect(target.note).toBe('本轮中断，可以重试；问题已经留在上面。')
+  })
+
+  it('中断：label 为空时用「本轮中断」，detail 为空时不附加冒号', () => {
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    settleAnswer(target, {
+      status: 200,
+      body: { ...incomplete, aborted: { label: '', detail: '' } },
+    })
+    expect(target.text).toBe('本轮中断')
+  })
+
+  it('优先级：同时出现限流与中断时按限流文案收尾', () => {
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    settleAnswer(target, {
+      status: 200,
+      body: {
+        ...incomplete,
+        rateLimited: { retryAfterMs: 3000, message: '当前咨询人数较多，请稍后再试。' },
+        aborted: { label: '本轮中断', detail: '上游模型超时' },
+      },
+    })
+    expect(target.text).toBe('当前咨询人数较多，请稍后再试。（约 3 秒后可重试）')
+  })
+
+  it('收到 done 时即使途中出现过 rate_limited 也不判失败', () => {
+    const target: ChatMessage = { role: 'assistant', text: '完整回答' }
+    const ticketId = settleAnswer(target, {
+      status: 200,
+      body: {
+        answerId: 'a-1',
+        ticketId: null,
+        citationDetails: [],
+        fallbackReason: null,
+        complete: true,
+        rateLimited: { retryAfterMs: 1500, message: '当前咨询人数较多，请稍后再试。' },
+        aborted: null,
+      },
+    })
+    expect(ticketId).toBeNull()
+    expect(target.failed).not.toBe(true)
+    expect(target.text).toBe('完整回答')
+    expect(target.answerId).toBe('a-1')
+    expect(target.note).toBeUndefined()
+  })
+
+  it('端到端：只有 rate_limited 的流收尾为限流文案，不再是通用失败', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      'event: fallback\ndata: {"reason":"RATE_LIMITED"}\n\n'
+      + 'event: rate_limited\ndata: {"retryAfterMs":2000,"message":"当前咨询人数较多，请稍后再试。"}\n\n',
+      { status: 200 },
+    )))
+    const target: ChatMessage = { role: 'assistant', text: '' }
+    const result = await streamAnswer('token', '在吗', 'conv-1', () => undefined)
+
+    settleAnswer(target, { status: result.status, body: result.body as AnswerOutcome['body'] })
+    expect(target.failed).toBe(true)
+    expect(target.text).toBe('当前咨询人数较多，请稍后再试。（约 2 秒后可重试）')
+    expect(target.text).not.toContain('没有收到完整回答')
+  })
+})
+
 describe('fetchAgentRun', () => {
   afterEach(() => vi.unstubAllGlobals())
 

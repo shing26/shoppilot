@@ -230,6 +230,24 @@ export interface AgentRunStep {
   at?: number
 }
 
+/**
+ * 网关限流帧（`rate_limited`）的载荷。
+ *
+ * <p>限流不是 HTTP 错误：网关先发 `fallback(RATE_LIMITED)`，再发这一帧，然后直接收流，
+ * **没有 `done`**。`retryAfterMs` 原样来自服务端，非法值在解析时归 0；
+ * `message` 是服务端给的那句话，缺省为空串，由 `settleAnswer` 决定兜底文案。
+ */
+export interface RateLimitedFrame {
+  retryAfterMs: number
+  message: string
+}
+
+/** 编排中断帧（`status` + `state=ABORTED`）的载荷：`label` 是摘要，`detail` 是原因。 */
+export interface AbortedFrame {
+  label: string
+  detail: string
+}
+
 /** SSE 流的响应体（`EventSource` 不支持 POST，所以逐帧手读，ADR 0006 的同款理由）。 */
 /**
  * 逐帧读一条 SSE 回答。
@@ -238,6 +256,10 @@ export interface AgentRunStep {
  * 定为客户端判定失败的唯一依据。流读完但没有 `done`（连接被上游提前收起、代理截断等）
  * 时 HTTP 仍是 200，`answerId/citations` 也都是空的——只看 HTTP 状态会把半截回答当成完成，
  * 所以把「收到过 done」原样交给调用方判定（`lib/chat.ts` 的 `settleAnswer`）。
+ *
+ * <p>`rateLimited` / `aborted` 把「为什么没收到 done」从帧里带出来：前者是限流
+ * （服务端给了重试间隔与文案），后者是编排中断（`status.state=ABORTED` 的 label/detail）。
+ * 没有对应帧时为 `null`，调用方据此在通用失败文案前先给出具体原因。
  */
 export async function streamAnswer(
   token: string,
@@ -246,7 +268,7 @@ export async function streamAnswer(
   onToken: (chunk: string) => void,
   onTrace?: (step: AgentRunStep) => void,
   signal?: AbortSignal,
-): Promise<ApiResult<{ answerId: string; ticketId: string | null; citations: Citation[]; citationDetails: CitationDetail[]; fallbackReason: string | null; complete: boolean }>> {
+): Promise<ApiResult<{ answerId: string; ticketId: string | null; citations: Citation[]; citationDetails: CitationDetail[]; fallbackReason: string | null; complete: boolean; rateLimited: RateLimitedFrame | null; aborted: AbortedFrame | null }>> {
   const send = (accessToken: string) => fetch('/api/v1/support/chat/stream', {
     method: 'POST',
     headers: {
@@ -294,6 +316,8 @@ export async function streamAnswer(
   let citations: Citation[] = []
   let citationDetails: CitationDetail[] = []
   let fallbackReason: string | null = null
+  let rateLimited: RateLimitedFrame | null = null
+  let aborted: AbortedFrame | null = null
   // README 的 SSE 契约：客户端判定失败的唯一依据是「没收到 done」。
   let sawDone = false
 
@@ -318,7 +342,23 @@ export async function streamAnswer(
         } else if (event === 'status') {
           const parsed = asObject(safeParse(data))
           const label = String(parsed.label ?? '')
+          // 编排中断走同一条 status 帧，只是带 state=ABORTED：summary 仍进 trace，
+          // 但失败原因要单独留给收尾文案，不再当普通状态文案重复一遍。
+          if (parsed.state === 'ABORTED') {
+            aborted = { label, detail: String(parsed.detail ?? '') }
+          }
           if (label) onTrace?.({ kind: 'state', label })
+        } else if (event === 'rate_limited') {
+          const parsed = asObject(safeParse(data))
+          const rawRetryAfter = parsed.retryAfterMs
+          rateLimited = {
+            // 非数字 / 非有限值 / 非正数一律归 0：调用方据此决定要不要说「约 N 秒后」。
+            retryAfterMs:
+              typeof rawRetryAfter === 'number' && Number.isFinite(rawRetryAfter) && rawRetryAfter > 0
+                ? rawRetryAfter
+                : 0,
+            message: typeof parsed.message === 'string' ? parsed.message : '',
+          }
         } else if (event === 'tool_executing') {
           const parsed = asObject(safeParse(data))
           const label = String(parsed.label ?? '')
@@ -351,7 +391,10 @@ export async function streamAnswer(
     }
     return { status: 0, body: { message: '流式连接中断，请重试' } }
   }
-  return { status: 200, body: { answerId, ticketId, citations, citationDetails, fallbackReason, complete: sawDone } }
+  return {
+    status: 200,
+    body: { answerId, ticketId, citations, citationDetails, fallbackReason, complete: sawDone, rateLimited, aborted },
+  }
 }
 
 function safeParse(raw: string): unknown {
