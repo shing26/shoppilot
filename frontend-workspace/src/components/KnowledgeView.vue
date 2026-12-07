@@ -9,7 +9,9 @@
  * 1. **发布不等于生效**。发布只把修订行置成 PUBLISHED，进检索语料要重跑 ingest（全量重建 + 推进纪元）。
  *    所以发布成功给的是「还需重跑 ingest」，不是「已上线」。
  * 2. **稿件由人写**。复核只是「确认要改」，系统不生成、不润色正文（ADR 0039 红线）。
- * 3. **操作人只在审计日志里**。`RevisionView` 不含 actor，页面只标得出本次会话里当前账号做的动作。
+ * 3. **操作人只在审计日志里**。`RevisionView` 不含 actor，页面只标得出本次会话里当前账号做的动作：
+ *    `publishedIds` 由 `App.vue` 维护，只有本会话里当前账号发布成功的修订才署「当前账号」，
+ *    历史发布（别人或上一会话）只显示时间。
  *
  * <p>状态仍在 `App.vue`：表单草稿与队列都是根上的 ref，这一层只画与发事件。
  */
@@ -40,6 +42,13 @@ const props = defineProps<{
   revisions: KnowledgeRevision[]
   revisionsLoading: boolean
   revisionsError: string
+  /**
+   * 本会话里由当前账号发布成功的修订 id（B7-A）。
+   *
+   * <p>`RevisionView` 没有 actor，所以「当前账号」只能来自本地动作记录，不能从
+   * `publishedAt` 反推——否则历史上别人发布的修订也会被署成当前账号。
+   */
+  publishedIds: readonly string[]
   /** 与根上的动作锁同一个 ref：`kb:<动作>:<id>`。 */
   inFlight: string
 }>()
@@ -90,6 +99,11 @@ function toggling(id: string, verb: 'publish' | 'reject'): boolean {
 
 function statusOf(revision: KnowledgeRevision): string {
   return REVISION_STATUS_LABEL[revision.status] ?? revision.status
+}
+
+/** 「当前账号」只认本会话的发布动作；仅凭 `publishedAt` 说明不了是谁发的。 */
+function signedByCurrent(revision: KnowledgeRevision): boolean {
+  return props.publishedIds.includes(revision.id)
 }
 
 function intentOf(value: string): string {
@@ -266,7 +280,7 @@ function scopeOf(value: string): string {
             <li v-if="revision.publishedAt" class="done">
               <span class="dot"></span>发布
               <time>{{ formatTime(revision.publishedAt) }}</time>
-              <span class="who">当前账号</span>
+              <span v-if="signedByCurrent(revision)" class="who">当前账号</span>
             </li>
             <li v-else-if="revision.rejectedAt" class="stopped">
               <span class="dot"></span>驳回

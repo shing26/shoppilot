@@ -182,6 +182,14 @@ const reviewedTotal = ref(0)
 const revisions = ref<KnowledgeRevision[]>([])
 const revisionsLoading = ref(false)
 const revisionsError = ref('')
+/**
+ * 本会话里由当前账号发布成功的修订 id（B7-A）。
+ *
+ * <p>`RevisionView` 没有 actor，所以「当前账号」只能记在本地：发布成功后登记，
+ * 列表刷新不影响；登出或换号（`signOut` / `acceptSession`）清空，刷新页面也重新开始。
+ * 不按 `publishedAt` 反推——那会把历史上别人发布的修订署成当前账号。
+ */
+const publishedIds = ref<string[]>([])
 const draftFeedbackId = ref('')
 const draft = ref<RevisionDraft>(emptyDraft())
 const kbNote = ref('')
@@ -332,6 +340,8 @@ async function doDemoLogin(role: 'agent' | 'admin') {
 }
 
 async function acceptSession(logged: Session) {
+  // 换号即换人：上一位账号的发布标记绝不能带到新会话里（同一账号重新登录也不恢复）。
+  publishedIds.value = []
   const normalized: Session = {
     ...logged,
     capabilities: normalizeCapabilities(logged.capabilities, logged.role),
@@ -427,6 +437,7 @@ function signOut() {
   reviewedTotal.value = 0
   revisions.value = []
   revisionsError.value = ''
+  publishedIds.value = []
   draftFeedbackId.value = ''
   draft.value = emptyDraft()
   kbNote.value = ''
@@ -726,6 +737,8 @@ async function publishKnowledgeRevision(revisionId: string) {
   const result = await publishRevision(revisionId, session.value)
   inFlight.value = ''
   if (result.status >= 200 && result.status < 300) {
+    // 只记本会话本人发布的这一条；随后重拉列表不会冲掉它（B7-A）。
+    if (!publishedIds.value.includes(revisionId)) publishedIds.value = [...publishedIds.value, revisionId]
     kbNote.value = '已发布。发布不立即生效：需要重跑 ingest 才会进入检索语料。'
     await refreshKnowledgeRevisions()
     return
@@ -1401,6 +1414,7 @@ function clearStoredSession() {
             :revisions="revisions"
             :revisions-loading="revisionsLoading"
             :revisions-error="revisionsError"
+            :published-ids="publishedIds"
             :in-flight="inFlight"
             @refresh="refreshKnowledge"
             @review="reviewFeedbackItem"
