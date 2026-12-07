@@ -44,6 +44,7 @@ import {
   releaseTicket,
   resolveTicket,
   reviewRefund,
+  type ApiResult,
   type ChannelConnection,
   type ChannelConversation,
   type ChannelProbe,
@@ -256,6 +257,77 @@ bindProbe('channels:webhook-probe', webhookProbe)
 
 let timer = 0
 
+// ── 队列自动刷新（B8-A）─────────────────────────────────────────────────────
+// 30–60s 的周期由 `QUEUE_REFRESH_MS` 单点决定；SideNav 的文案也从这里取值，
+// 避免「写着自动刷新、实际只有手动入口」再次发生。
+const QUEUE_REFRESH_MS = 40_000
+let queueTimer = 0
+let queuePollInFlight = false
+let queuePollingBound = false
+
+/** 轮询只对「有 tickets 能力」的会话有意义；登出或能力被收回后必须停。 */
+function canPollQueue(): boolean {
+  return !!session.value && hasCapability(session.value.capabilities, 'tickets')
+}
+
+function stopQueuePolling(): void {
+  if (!queueTimer) return
+  window.clearInterval(queueTimer)
+  queueTimer = 0
+}
+
+/** 先停再起：任何调用路径都只留一个定时器，不会叠加。 */
+function scheduleQueuePolling(): void {
+  stopQueuePolling()
+  if (!canPollQueue() || document.hidden) return
+  queueTimer = window.setInterval(() => {
+    void pollQueue()
+  }, QUEUE_REFRESH_MS)
+}
+
+function startQueuePolling(): void {
+  if (!queuePollingBound) {
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    queuePollingBound = true
+  }
+  scheduleQueuePolling()
+}
+
+/**
+ * 可见性切换：隐藏时只停表，回来时立刻补一次并恢复周期。
+ * 立即补一次是必要的——隐藏期间可能转入了新工单，等一个完整周期才看到太慢。
+ */
+function onVisibilityChange(): void {
+  if (!canPollQueue()) {
+    stopQueuePolling()
+    return
+  }
+  if (document.hidden) {
+    stopQueuePolling()
+    return
+  }
+  void pollQueue()
+  scheduleQueuePolling()
+}
+
+/**
+ * 一次轮询。
+ *
+ * <p>单飞：上一轮没回来（慢网/断网）就跳过这一拍，不在途叠请求。
+ * `silent` 不点亮 `loading`，避免每 40s 把列表换成「正在读取队列…」；
+ * `preserveOnError` 让失败只落一条非阻塞提示，旧列表与选中单原样保留。
+ */
+async function pollQueue(): Promise<void> {
+  if (!canPollQueue() || document.hidden) return
+  if (queuePollInFlight || loading.value) return
+  queuePollInFlight = true
+  try {
+    await refresh({ silent: true, preserveOnError: true })
+  } finally {
+    queuePollInFlight = false
+  }
+}
+
 /** 顶栏只展示产品化身份：优先账号展示名，内部账号名不上屏。 */
 const who = computed(() => session.value?.displayName?.trim() ?? '')
 
@@ -362,6 +434,9 @@ async function acceptSession(logged: Session) {
   }
   if (hasCapability(normalized.capabilities, 'knowledge')) tasks.push(refreshKnowledge())
   await Promise.all(tasks)
+  // 新会话按最新能力决定轮询：登录即有 tickets 才开始，换到无 tickets 的账号就停。
+  if (canPollQueue()) startQueuePolling()
+  else stopQueuePolling()
 }
 
 /**
@@ -394,6 +469,9 @@ async function renewSession(): Promise<string | null> {
   }
   session.value = normalized
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(normalized))
+  // 续期会带回最新角色能力：失去 tickets 时立刻停表，重新获得时按最新能力起表。
+  if (canPollQueue()) scheduleQueuePolling()
+  else stopQueuePolling()
   return renewed.token
 }
 
@@ -404,6 +482,7 @@ function onPasswordChanged() {
 }
 
 function signOut() {
+  stopQueuePolling()
   stopConversationStream()
   void logoutSession()
   session.value = null
@@ -445,7 +524,15 @@ function signOut() {
   notices.value = []
 }
 
-async function refresh() {
+interface RefreshOptions {
+  /** 静默刷新：不点亮 `loading`，不把列表换成「正在读取队列…」。 */
+  silent?: boolean
+  /** 失败时保留当前列表与选中单，只留一条非阻塞提示（轮询用）。 */
+  preserveOnError?: boolean
+}
+
+async function refresh(options: RefreshOptions = {}) {
+  const { silent = false, preserveOnError = false } = options
   loadError.value = ''
   if (!session.value) {
     tickets.value = []
@@ -457,29 +544,32 @@ async function refresh() {
     loading.value = false
     return
   }
-  loading.value = true
+  if (!silent) loading.value = true
   const result = await listTickets(queue.value, session.value)
-  loading.value = false
-  if (result.status === 0) {
-    loadError.value = messageOf(result.body) ?? '网关不可达'
+  if (!silent) loading.value = false
+  const failure = queueReadError(result)
+  if (failure) {
+    loadError.value = failure
+    // 轮询失败是「这一拍没读到」，不是「队列空了」：旧列表与选中单必须留着。
+    if (preserveOnError) return
     tickets.value = []
     return
   }
-  if (result.status === 401 || result.status === 403) {
-    loadError.value = describe(result, '')
-    tickets.value = []
-    return
-  }
-  if (!Array.isArray(result.body)) {
-    loadError.value = messageOf(result.body) ?? `队列读取失败（HTTP ${result.status}）`
-    tickets.value = []
-    return
-  }
-  tickets.value = result.body
+  tickets.value = result.body as Ticket[]
   const keep = selectedId.value
   if (!keep || !filtered.value.some((ticket) => ticket.id === keep)) {
     selectedId.value = filtered.value[0]?.id ?? ''
   }
+}
+
+/** 把 `listTickets` 的失败翻成一句话；成功返回 null。口径与改动前逐字一致。 */
+function queueReadError(result: ApiResult<Ticket[]>): string | null {
+  if (result.status === 0) return messageOf(result.body) ?? '网关不可达'
+  if (result.status === 401 || result.status === 403) return describe(result, '')
+  if (!Array.isArray(result.body)) {
+    return messageOf(result.body) ?? `队列读取失败（HTTP ${result.status}）`
+  }
+  return null
 }
 
 /** 换队列：先落值再拉数据，不依赖同一事件上两个处理器的先后顺序。 */
@@ -1252,6 +1342,8 @@ onMounted(() => {
     }
     if (hasCapability(session.value.capabilities, 'knowledge')) void refreshKnowledge()
   }
+  if (canPollQueue()) startQueuePolling()
+  else stopQueuePolling()
   timer = window.setInterval(() => {
     now.value = Date.now()
   }, 10_000)
@@ -1261,6 +1353,11 @@ onUnmounted(() => {
   setUnauthorizedHandler(null)
   setRefreshHandler(null)
   window.clearInterval(timer)
+  stopQueuePolling()
+  if (queuePollingBound) {
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+    queuePollingBound = false
+  }
   stopConversationStream()
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage)
@@ -1330,6 +1427,7 @@ function clearStoredSession() {
           :tenant-id="session.tenantId"
           :capabilities="session.capabilities"
           :role="session.role"
+          :refresh-seconds="QUEUE_REFRESH_MS / 1000"
           @select="selectView"
         />
 

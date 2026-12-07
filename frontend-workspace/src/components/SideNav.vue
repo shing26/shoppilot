@@ -22,6 +22,8 @@ const props = defineProps<{
   capabilities: string[]
   /** 令牌里的角色；侧栏只做身份标识。 */
   role: string
+  /** 队列自动刷新周期（秒）。文案与 `App.vue` 的轮询常量同源，不各写一份。 */
+  refreshSeconds: number
 }>()
 
 const emit = defineEmits<{ select: [view: WorkspaceView] }>()
@@ -55,7 +57,7 @@ const can = (capability: Capability) => hasCapability(props.capabilities, capabi
     </button>
     <div class="nav-foot">
       <strong>店铺 {{ tenantId }}</strong>
-      <span>{{ roleLabel }} · SLA 自动刷新</span>
+      <span>{{ roleLabel }} · 队列每 {{ refreshSeconds }} 秒自动刷新</span>
     </div>
   </aside>
 </template>
