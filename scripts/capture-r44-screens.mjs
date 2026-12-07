@@ -87,6 +87,67 @@ await shoot('r44-kb-mobile', '/workspace/', {
   },
 });
 
+// ⑥ README 既有三图（round51 门面刷新补齐 shot）：买家 Agent Run / 买家工单详情 390 /
+//    坐席渠道会话 390。三张图此前没有生成脚本，README 直接引用；这里按真实页面走位复现。
+//
+// 买家提问后轨迹由 SSE 的 status / tool_executing / tool_result 帧累积，等回答收流
+// （发送键从「停止」变回「发送」）再展开，避免截到半条轨迹。
+const askBuyer = async (page, question) => {
+  await page.locator('.composer input').fill(question);
+  await page.locator('.composer button.primary').click();
+  await page.waitForSelector('.composer button.primary', { timeout: 180000 });
+  await page.waitForSelector('.msg.assistant .agent-run:not(.server-run) > summary', { timeout: 30000 });
+  await page.waitForTimeout(600);
+};
+
+await shoot('buyer-agent-run', '/buyer/?store=T001&guest=0', {
+  viewport: DESKTOP,
+  prepare: async (page) => {
+    await enterBuyer(page);
+    await page.waitForSelector('.buyer-side .order-list, .buyer-side .empty', { timeout: 15000 }).catch(() => {});
+    await askBuyer(page, '订单 90001 到哪了');
+    await page.locator('.msg.assistant .agent-run:not(.server-run) > summary').last().click();
+    await page.waitForTimeout(500);
+  },
+});
+
+// 买家工单详情：先让「转人工」落一张真实工单，再从移动端抽屉打开进度。
+await shoot('ui-ux03-mobile', '/buyer/?store=T001&guest=0', {
+  viewport: MOBILE,
+  prepare: async (page) => {
+    await enterBuyer(page);
+    await askBuyer(page, '转人工，订单 90001 的退款要人工处理');
+    await page.locator('.activity-trigger').click();
+    await page.locator('.side-tab:has-text("工单")').click();
+    await page.waitForSelector('.ticket-card.clickable', { timeout: 30000 });
+    await page.locator('.ticket-card.clickable').first().click();
+    await page.waitForSelector('.drawer .detail-timeline', { timeout: 15000 });
+    await page.waitForTimeout(600);
+  },
+});
+
+// 坐席渠道会话：会话来自 Redis 收件箱。演示数据可在起栈后注入；没有时用公开
+// widget key 走一笔真实入站（channel=web），保证脚本在干净栈上也能产出这张图。
+await shoot('workspace-conversations-mobile', '/workspace/', {
+  viewport: MOBILE,
+  prepare: async (page) => {
+    await enterWorkspace(page);
+    await page.locator('.side-nav button:has-text("渠道会话")').click();
+    if (!(await page.locator('.conversation-card').count())) {
+      await page.request.post(BASE + '/api/v1/widget/chat', {
+        headers: { 'X-Widget-Key': 'demo-widget-key' },
+        data: { visitorId: 'readme-refresh', message: '订单 90001 什么时候发货？' },
+      }).catch(() => {});
+      await page.locator('.side-nav button:has-text("渠道会话")').click();
+    }
+    await page.waitForSelector('.conversation-card', { timeout: 15000 });
+    await page.locator('.conversation-card').first().click();
+    await page.waitForSelector('.conversation-detail-head', { timeout: 15000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(400);
+  },
+});
+
 await browser.close();
 
 const noisy = shots.filter((shot) => shot.errors.length);
