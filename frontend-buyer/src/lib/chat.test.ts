@@ -78,6 +78,31 @@ describe('restoreChat', () => {
     const raw = stored({ messages: [{ role: 'assistant', text: '答', feedbackState: 'sending' }] })
     expect(restoreChat(raw, 'T001').chat.messages[0].feedbackState).toBeUndefined()
   })
+
+  it('同租户不同买家整份丢弃（换账号不串对话）', () => {
+    const restored = restoreChat(stored({ customerId: 'C002' }), 'T001', 'C001')
+    expect(restored.discard).toBe(true)
+    expect(restored.chat).toEqual({ conversation: '', messages: [] })
+  })
+
+  it('旧载荷没有 customerId 而当前买家有：同样丢弃', () => {
+    const restored = restoreChat(stored(), 'T001', 'C001')
+    expect(restored.discard).toBe(true)
+    expect(restored.chat.messages).toEqual([])
+  })
+
+  it('同租户同买家恢复上一条对话', () => {
+    const restored = restoreChat(stored({ customerId: 'C001' }), 'T001', 'C001')
+    expect(restored.discard).toBe(false)
+    expect(restored.chat.conversation).toBe('buyer-1')
+    expect(restored.chat.messages).toHaveLength(2)
+  })
+
+  it('当前未提供买家号时不做账号判定（与按租户恢复一致）', () => {
+    const restored = restoreChat(stored({ customerId: 'C002' }), 'T001')
+    expect(restored.discard).toBe(false)
+    expect(restored.chat.messages).toHaveLength(2)
+  })
 })
 
 describe('serializeChat', () => {
@@ -91,6 +116,16 @@ describe('serializeChat', () => {
     expect(parsed.conversation).toBe('buyer-9')
     expect(parsed.messages).toHaveLength(CHAT_LIMIT)
     expect(parsed.messages[0].text).toBe('m5')
+  })
+
+  it('载荷带上当前买家号，恢复时据此判定是不是同一个人', () => {
+    const parsed = JSON.parse(serializeChat('T001', 'buyer-9', [], 'C001'))
+    expect(parsed.customerId).toBe('C001')
+  })
+
+  it('没传买家号时也写空串：明确标出这份存档没有身份，不能被下一位买家复用', () => {
+    const parsed = JSON.parse(serializeChat('T001', 'buyer-9', []))
+    expect(parsed.customerId).toBe('')
   })
 })
 
