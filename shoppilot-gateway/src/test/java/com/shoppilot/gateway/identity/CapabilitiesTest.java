@@ -21,15 +21,18 @@ class CapabilitiesTest {
     void agentHasDailySurfacesButNoAdminSurfaces() {
         assertThat(Capabilities.of(UserRole.AGENT)).containsExactly(
                 "tickets", "conversations", "refunds", "knowledge", "quality");
+        assertThat(Capabilities.allows(UserRole.AGENT, Capabilities.OPERATIONS)).isFalse();
         assertThat(Capabilities.allows(UserRole.AGENT, Capabilities.CHANNELS)).isFalse();
         assertThat(Capabilities.allows(UserRole.AGENT, Capabilities.TENANTS)).isFalse();
     }
 
     @Test
-    @DisplayName("管理员在坐席能力之上增加渠道与店铺")
+    @DisplayName("管理员在坐席能力之上增加运营、渠道与店铺")
     void adminHasAllCapabilities() {
         assertThat(Capabilities.of(UserRole.ADMIN)).containsExactly(
-                "tickets", "conversations", "refunds", "knowledge", "quality", "channels", "tenants");
+                "tickets", "conversations", "refunds", "knowledge", "quality", "operations", "channels",
+                "tenants");
+        assertThat(Capabilities.allows(UserRole.ADMIN, Capabilities.OPERATIONS)).isTrue();
         assertThat(Capabilities.allows(UserRole.ADMIN, Capabilities.CHANNELS)).isTrue();
         assertThat(Capabilities.allows(UserRole.ADMIN, Capabilities.TENANTS)).isTrue();
     }

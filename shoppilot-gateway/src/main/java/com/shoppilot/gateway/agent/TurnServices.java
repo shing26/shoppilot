@@ -24,6 +24,7 @@ import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -192,6 +193,7 @@ final class TurnServices {
      */
     AgentResult writeClaimBlocked(TurnContext ctx, ToolName expectedWrite, boolean spuriousAsk) {
         toolRoundExhaustedCounter.increment();
+        guardBlockedDayCounter().increment();
         step(ctx.trace(), ctx.sink(), AgentState.PLAN,
                 "write-claim-blocked write-pending=" + expectedWrite.apiName()
                         + (spuriousAsk ? " ask=spurious" : ""));
@@ -202,6 +204,16 @@ final class TurnServices {
                         : "纠偏后仍未派发写工具，但正文声称已办理 ")
                         + expectedWrite.apiName(),
                 ctx.styleTier(), ctx.usage());
+    }
+
+    /**
+     * 票 246：错误承诺门禁的进程内日分桶计数。按服务器本地日期打 tag，跨日自动换桶；
+     * 进程重启清零——运营面必须把这个语义原样写给用户，不得称「今日全量」。
+     */
+    private Counter guardBlockedDayCounter() {
+        return Counter.builder("shoppilot_write_claim_blocked_total")
+                .tag("day", LocalDate.now().toString())
+                .register(registry);
     }
 
     // ── 共用小工具 ────────────────────────────────────────────────────────

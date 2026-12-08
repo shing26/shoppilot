@@ -40,6 +40,7 @@ import {
   testFeishu,
   testWebhook,
   messageOf,
+  operationsSummary,
   qualityReport,
   releaseTicket,
   resolveTicket,
@@ -52,6 +53,7 @@ import {
   type WebhookProbeResult,
   type FeedbackItem,
   type KnowledgeRevision,
+  type OperationsSummary,
   type QualityReport,
   type RefundItem,
   type RevisionDraft,
@@ -72,6 +74,7 @@ import ConversationsView from './components/ConversationsView.vue'
 import RefundsView from './components/RefundsView.vue'
 import ChannelsView from './components/ChannelsView.vue'
 import QualityView from './components/QualityView.vue'
+import OperationsView from './components/OperationsView.vue'
 import KnowledgeView from './components/KnowledgeView.vue'
 import ResolveDialog from './components/ResolveDialog.vue'
 import RefundDialog from './components/RefundDialog.vue'
@@ -167,6 +170,9 @@ let pendingConversation = new URLSearchParams(window.location.search).get('conve
 const quality = ref<QualityReport | null>(null)
 const qualityLoading = ref(false)
 const qualityError = ref('')
+const operations = ref<OperationsSummary | null>(null)
+const operationsLoading = ref(false)
+const operationsError = ref('')
 
 // ── 知识飞轮（round44 票 190；round46 票 194 改为服务端真源）────────────────
 // `feedback` 是待复核（PENDING）；`reviewedFeedback` 是已复核、还能附稿的（REVIEWED）。
@@ -360,6 +366,7 @@ const VIEW_LABEL: Record<WorkspaceView, string> = {
   knowledge: '知识飞轮',
   quality: '编排质量',
   channels: '渠道连接',
+  operations: '运营',
 }
 
 /** 当前视图是否在会话能力内；不在时主区显示明确的 403 状态，而不是空白页。 */
@@ -374,6 +381,9 @@ const accessDeniedMessage = computed(() => {
   }
   if (view.value === 'channels') {
     return '渠道连接只对管理员开放；当前账号是坐席。'
+  }
+  if (view.value === 'operations') {
+    return '运营视图只对管理员开放。'
   }
   return '当前账号没有访问这个功能的权限。'
 })
@@ -655,6 +665,28 @@ async function confirmResolve() {
   resolveError.value = describe(result, '')
 }
 
+async function refreshOperations() {
+  operationsError.value = ''
+  if (!session.value) {
+    operations.value = null
+    return
+  }
+  if (!hasCapability(session.value.capabilities, 'operations')) {
+    operations.value = null
+    operationsLoading.value = false
+    return
+  }
+  operationsLoading.value = true
+  const result = await operationsSummary(session.value)
+  operationsLoading.value = false
+  if (result.status !== 200) {
+    operationsError.value = describe(result, '')
+    operations.value = null
+    return
+  }
+  operations.value = result.body as OperationsSummary
+}
+
 async function refreshQuality() {
   qualityError.value = ''
   if (!session.value) {
@@ -872,6 +904,7 @@ function selectView(next: WorkspaceView) {
   }
   if (next === 'refunds') void refreshRefunds()
   if (next === 'quality' && (!quality.value || qualityError.value)) void refreshQuality()
+  if (next === 'operations' && (!operations.value || operationsError.value)) void refreshOperations()
   if (next === 'channels') void refreshChannels()
   if (next === 'conversations') void refreshConversations()
   if (next === 'knowledge') void refreshKnowledge()
@@ -1542,6 +1575,14 @@ function clearStoredSession() {
             @save="saveChannel"
             @test="testChannel"
             @test-webhook="testWebhookUrl"
+          />
+
+          <OperationsView
+            v-else-if="view === 'operations'"
+            :summary="operations"
+            :loading="operationsLoading"
+            :error="operationsError"
+            @refresh="refreshOperations"
           />
 
           <QualityView

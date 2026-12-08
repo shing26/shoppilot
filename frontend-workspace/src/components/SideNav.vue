@@ -55,6 +55,10 @@ const can = (capability: Capability) => hasCapability(props.capabilities, capabi
     <button v-if="can('channels')" class="nav-item" :class="{ active: view === 'channels' }" type="button" @click="emit('select', 'channels')">
       <span>渠道连接</span><em aria-hidden="true">●</em>
     </button>
+    <p v-if="can('operations')" class="nav-title nav-title-3">运营</p>
+    <button v-if="can('operations')" class="nav-item" :class="{ active: view === 'operations' }" type="button" @click="emit('select', 'operations')">
+      <span>运营</span><em aria-hidden="true">●</em>
+    </button>
     <div class="nav-foot">
       <strong>店铺 {{ tenantId }}</strong>
       <span>{{ roleLabel }} · 队列每 {{ refreshSeconds }} 秒自动刷新</span>
@@ -79,7 +83,7 @@ const can = (capability: Capability) => hasCapability(props.capabilities, capabi
   font-weight: 600;
   letter-spacing: .06em;
 }
-.nav-title-2 { margin-top: 18px; }
+.nav-title-2, .nav-title-3 { margin-top: 18px; }
 .nav-item {
   display: flex;
   align-items: center;
@@ -120,7 +124,7 @@ const can = (capability: Capability) => hasCapability(props.capabilities, capabi
 .nav-foot span { color: var(--chrome-muted); font-size: 12px; }
 
 @media (max-width: 960px) {
-  /* 最多六个视图：三列两行比一行六列好按，也不会把「渠道会话」压成两个字一行。 */
+  /* 最多七个视图：三列三行比一行七列好按，也不会把「渠道会话」压成两个字一行。 */
   .side-nav {
     height: auto;
     grid-template-columns: repeat(3, 1fr);
@@ -129,13 +133,13 @@ const can = (capability: Capability) => hasCapability(props.capabilities, capabi
     border-bottom: 1px solid var(--chrome-line);
     padding: 8px 12px;
   }
-  .nav-title, .nav-title-2, .nav-foot { display: none; }
+  .nav-title, .nav-title-2, .nav-title-3, .nav-foot { display: none; }
   .nav-item { justify-content: center; }
   .nav-item.active { box-shadow: inset 0 -2px 0 var(--teal); }
 }
 
 @media (max-width: 640px) {
-  /* 单列会把队列推到首屏之外（round47 票 197）：沿用三列两行，只把触屏高度补足。 */
+  /* 单列会把队列推到首屏之外（round47 票 197）：沿用三列布局，只把触屏高度补足。 */
   .side-nav { grid-template-columns: repeat(3, 1fr); }
   .nav-item { min-height: 40px; }
 }

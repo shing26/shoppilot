@@ -67,7 +67,7 @@ class AuthControllerDemoLoginTest {
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         Map<?, ?> body = (Map<?, ?>) response.getBody();
         assertThat(body.get("capabilities")).isEqualTo(
-                List.of("tickets", "conversations", "refunds", "knowledge", "quality", "channels", "tenants"));
+                List.of("tickets", "conversations", "refunds", "knowledge", "quality", "operations", "channels", "tenants"));
     }
 
     @Test

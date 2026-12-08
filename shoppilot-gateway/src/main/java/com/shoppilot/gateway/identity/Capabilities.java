@@ -20,6 +20,8 @@ public final class Capabilities {
     public static final String REFUNDS = "refunds";
     public static final String KNOWLEDGE = "knowledge";
     public static final String QUALITY = "quality";
+    /** 主管运营面（S-P1 / 票 246）：只读聚合，仅管理员。 */
+    public static final String OPERATIONS = "operations";
     public static final String CHANNELS = "channels";
     public static final String TENANTS = "tenants";
 
@@ -29,9 +31,9 @@ public final class Capabilities {
     private static final List<String> AGENT_CAPABILITIES = List.of(
             TICKETS, CONVERSATIONS, REFUNDS, KNOWLEDGE, QUALITY);
 
-    /** 管理员在坐席能力之上增加渠道连接与店铺清单。 */
+    /** 管理员在坐席能力之上增加运营视图、渠道连接与店铺清单。 */
     private static final List<String> ADMIN_CAPABILITIES = List.of(
-            TICKETS, CONVERSATIONS, REFUNDS, KNOWLEDGE, QUALITY, CHANNELS, TENANTS);
+            TICKETS, CONVERSATIONS, REFUNDS, KNOWLEDGE, QUALITY, OPERATIONS, CHANNELS, TENANTS);
 
     private Capabilities() {
     }
