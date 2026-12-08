@@ -8,9 +8,12 @@
  *
  * <p>判定与状态转移都放在模块作用域，Vitest 可以直接喂回执断言结果，不必挂 DOM。
  */
-import { ref as vueRef } from 'vue'
+import { ref as vueRef, type Ref } from 'vue'
 import type { ApiResult } from 'frontend-shared'
 import type { FeedbackAck, MyOrder, OrderDetail, OrderLogistics } from './api'
+import type { Session } from './types'
+import type { ChatMessage } from './lib/format'
+import { restoreChat, serializeChat } from './lib/chat'
 
 /** `settleFeedback` 需要改写的消息字段（`ChatMessage` 的结构子集）。 */
 export interface FeedbackTarget {
@@ -366,6 +369,86 @@ export function createOrdersPanel(deps: OrdersPanelDeps) {
     resetOrders,
   }
 }
+
+/** 对话存档需要的最小存储面：浏览器传 `sessionStorage`，测试喂假实现。 */
+export interface ChatStoreStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+export interface ChatStoreDeps {
+  storage: ChatStoreStorage
+  /** 存档键（本标签页一份）。 */
+  key: string
+  /** 当前登录态：每次调用时取，令牌刷新 / 换账号后不用重新绑定。 */
+  session: () => Session | null
+  /** 没有登录态时的店铺码（刷新页面 / 未登录时决定存档归属）。 */
+  storeCode: () => string
+}
+
+export interface ChatStore {
+  messages: Ref<ChatMessage[]>
+  conversation: Ref<string>
+  /** 会话写定后按当前会话重读；换账号、换店或旧载荷缺身份时清空并删键。 */
+  enter(): void
+  /** 落盘；没有会话时删键。 */
+  persist(): void
+  /** 退出：清空内存对话并删本地键。 */
+  clear(): void
+}
+
+/**
+ * 「按会话恢复 / 落盘 / 清空」的完整状态机（B9-A，与 `createOrdersPanel` 同一先例）。
+ *
+ * <p>从 `<script setup>` 下沉的原因不是拆 helper：审计 #7 的问题是**登录入口从不重读对话**，
+ * 只把判定写进 `restoreChat` 仍然会在「换账号进入」这一步断掉。测试因此从 `enter()` /
+ * `persist()` / `clear()` 这三个入口驱动，走的就是登录门与退出按钮的同一条路径。
+ *
+ * <p>存档归属 = 会话的租户 + 买家号；两者任一不同（或存档里没有买家号）都整份丢弃，
+ * 页面上的对话与 `conversation` 一并清空。
+ */
+export function createChatStore(deps: ChatStoreDeps): ChatStore {
+  const messages = vueRef<ChatMessage[]>([])
+  const conversation = vueRef('')
+
+  function enter(): void {
+    const session = deps.session()
+    const tenantId = session?.tenantId?.trim() || deps.storeCode().trim()
+    const { chat, discard } = restoreChat(
+      deps.storage.getItem(deps.key),
+      tenantId,
+      session?.customerId ?? '',
+    )
+    if (discard) deps.storage.removeItem(deps.key)
+    conversation.value = chat.conversation
+    messages.value = chat.messages
+  }
+
+  function persist(): void {
+    const session = deps.session()
+    if (!session) {
+      deps.storage.removeItem(deps.key)
+      return
+    }
+    try {
+      deps.storage.setItem(
+        deps.key,
+        serializeChat(session.tenantId, conversation.value, messages.value, session.customerId ?? ''),
+      )
+    } catch {
+      // 存不下就算了：内存里的对话仍然可用（round46 票 192）。
+    }
+  }
+
+  function clear(): void {
+    conversation.value = ''
+    messages.value = []
+    deps.storage.removeItem(deps.key)
+  }
+
+  return { messages, conversation, enter, persist, clear }
+}
 </script>
 
 <script setup lang="ts">
@@ -397,9 +480,9 @@ import {
   streamAnswer,
 } from './api'
 import { logoutSession, refreshSession, setRefreshHandler, setUnauthorizedHandler } from 'frontend-shared'
-import { STATUS_LABEL, type CitationDetail, type Session, type Ticket } from './types'
-import { appendAgentStep, type ChatMessage } from './lib/format'
-import { beginAnswer, restoreChat, serializeChat, settleAnswer } from './lib/chat'
+import { STATUS_LABEL, type CitationDetail, type Ticket } from './types'
+import { appendAgentStep } from './lib/format'
+import { beginAnswer, settleAnswer } from './lib/chat'
 import { restoreSession } from './lib/session'
 import TopBar from './components/TopBar.vue'
 import StoreCard from './components/StoreCard.vue'
@@ -444,9 +527,20 @@ const buyerMain = ref<HTMLElement | null>(null)
 const query = ref('')
 const asking = ref(false)
 const inFlight = ref<AbortController | null>(null)
-/** 本标签页的对话；刷新后从 `sessionStorage` 恢复（round46 票 192）。 */
-const restoredChat = readStoredChat()
-const messages = ref<ChatMessage[]>(restoredChat.messages)
+/**
+ * 本标签页的对话；刷新后从 `sessionStorage` 恢复（round46 票 192）。
+ *
+ * <p>B9-A：恢复、落盘与清空都走 `createChatStore()`，由登录入口在会话写定后 `enter()`。
+ * 换账号时旧对话与 `conversation` 一并清空，本地键删除，不在同店买家之间串号。
+ */
+const chatStore = createChatStore({
+  storage: sessionStorage,
+  key: CHAT_STORAGE_KEY,
+  session: () => session.value,
+  storeCode: () => STORE_CODE,
+})
+chatStore.enter()
+const messages = chatStore.messages
 const tickets = ref<Ticket[]>([])
 const ticketsLoading = ref(false)
 const ticketError = ref('')
@@ -502,7 +596,6 @@ const showAllTickets = ref(false)
 const mobileSideOpen = ref(false)
 const sideClose = ref<HTMLButtonElement | null>(null)
 const now = ref(Date.now())
-let conversation = restoredChat.conversation
 
 // ── 显式反馈（round45 票 191）───────────────────────────────────────────────
 // 一条回答下面的「有用 / 没用」。点踩落 biz-mock 的 feedback 表 → 进复核队列 →
@@ -634,6 +727,8 @@ async function enterAsDemoBuyer(): Promise<boolean> {
   guestMode.value = false
   loginError.value = ''
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(result.body))
+  // 会话写定后按当前账号重读对话（B9-A）：同账号接着上次的对话，换账号则整份丢弃。
+  chatStore.enter()
   await Promise.all([refreshTickets(), refreshOrders(), loadStoreInfo()])
   return true
 }
@@ -652,6 +747,8 @@ async function enterAsGuest(): Promise<boolean> {
     demoMode.value = false
     loginError.value = ''
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(result.body))
+    // 会话写定后按当前账号重读对话（B9-A）：同账号接着上次的对话，换账号则整份丢弃。
+    chatStore.enter()
     // 游客令牌能读到的就是这位买家自己的数据，进入后立刻拉，不等用户点刷新（round46 票 192）。
     await Promise.all([refreshTickets(), refreshOrders(), loadStoreInfo()])
     return true
@@ -687,6 +784,8 @@ async function doLogin() {
   showLogin.value = false
   password.value = ''
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(result.body))
+  // 会话写定后按当前账号重读对话（B9-A）：同账号接着上次的对话，换账号则整份丢弃。
+  chatStore.enter()
   await Promise.all([refreshTickets(), refreshOrders(), loadStoreInfo()])
 }
 
@@ -740,12 +839,11 @@ function signOut() {
   loginError.value = ''
   showLogin.value = true
   clearStoredSession()
-  clearStoredChat()
+  // 退出清空内存对话与本地键（B9-A）：B9 之前这里只删键，内存里的对话要等页面刷新才散。
+  chatStore.clear()
   tickets.value = []
   ticketError.value = ''
   resetOrders()
-  messages.value = []
-  conversation = ''
   // 撤销 refresh 族；即使网关不可达也继续清本地会话（登出必须本地先行）。
   void logoutSession()
   asking.value = false
@@ -908,7 +1006,7 @@ async function runAnswer(text: string, index: number) {
   const result = await streamAnswer(
     session.value.token,
     text,
-    conversation,
+    chatStore.conversation.value,
     (chunk) => {
       target.text += chunk
     },
@@ -941,7 +1039,7 @@ async function ask() {
   const text = query.value.trim()
   if (!session.value || asking.value || !text) return
   query.value = ''
-  if (!conversation) conversation = `buyer-${Date.now()}`
+  if (!chatStore.conversation.value) chatStore.conversation.value = `buyer-${Date.now()}`
   messages.value.push({ role: 'user', text })
   const index = messages.value.push({
     role: 'assistant',
@@ -950,7 +1048,7 @@ async function ask() {
     retryQuery: text,
     // 会话 ID 跟着这条回答走（round45 票 191）：点踩要回指**这一次**回答，
     // 而不是页面级「最后一次问」——一次打开里可能已经问了好几轮。
-    conversationId: conversation,
+    conversationId: chatStore.conversation.value,
   }) - 1
   await runAnswer(text, index)
 }
@@ -1056,37 +1154,11 @@ function clearStoredSession() {
 }
 
 /**
- * 读回本标签页的对话（round46 票 192）。
- *
- * <p>存档跟着**店铺**走：`tenantId` 与当前会话不一致就整份丢弃，换店不会看到上一家的对话。
- * 刷新时还在流式中的那条回答按「中断」收尾——页面已经重载，那条流再也回不来了，
- * 假装它还在等只会让界面永远转圈。
+ * 写回本标签页的对话；配额不足或隐私模式写不进去时静默放弃，不打断对话。
+ * B9-A：载荷带上当前账号的 `customerId`，由 `createChatStore()` 统一写入。
  */
-function readStoredChat(): { conversation: string; messages: ChatMessage[] } {
-  const tenantId = session.value?.tenantId ?? STORE_CODE
-  const { chat, discard } = restoreChat(sessionStorage.getItem(CHAT_STORAGE_KEY), tenantId)
-  if (discard) sessionStorage.removeItem(CHAT_STORAGE_KEY)
-  return chat
-}
-
-/** 写回本标签页的对话；配额不足或隐私模式写不进去时静默放弃，不打断对话。 */
 function persistChat() {
-  if (!session.value) {
-    clearStoredChat()
-    return
-  }
-  try {
-    sessionStorage.setItem(
-      CHAT_STORAGE_KEY,
-      serializeChat(session.value.tenantId, conversation, messages.value),
-    )
-  } catch {
-    // 存不下就算了：内存里的对话仍然可用（round46 票 192）。
-  }
-}
-
-function clearStoredChat() {
-  sessionStorage.removeItem(CHAT_STORAGE_KEY)
+  chatStore.persist()
 }
 </script>
 

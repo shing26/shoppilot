@@ -61,6 +61,7 @@ import { logoutSession, refreshSession, setRefreshHandler, setUnauthorizedHandle
 import { type Ticket } from './types'
 import { entriesOf } from './lib/format'
 import { countTickets, filterTickets } from './lib/queue'
+import { replyNote } from './lib/channel'
 import { canView, firstVisibleView, hasCapability, normalizeCapabilities } from './lib/nav'
 import { DOMAINS, POLICY_INTENTS, SCOPES, type ChannelForm, type StatusFilter, type WorkspaceView } from './lib/ui'
 import TopBar from './components/TopBar.vue'
@@ -1167,7 +1168,8 @@ async function sendConversationReply() {
     const body = result.body as { conversation?: ChannelConversation }
     if (body.conversation) replaceConversation(body.conversation)
     conversationReply.value = ''
-    conversationNote.value = '已发送到飞书'
+    // 回执按渠道（B9-A）：只有飞书能说「已发送到飞书」；网页会话只记入会话。
+    conversationNote.value = replyNote(conversation.channel)
     return
   }
   conversationError.value = describe(result, '')

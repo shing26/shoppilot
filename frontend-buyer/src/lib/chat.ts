@@ -31,19 +31,29 @@ const EMPTY: StoredChat = { conversation: '', messages: [] }
 /**
  * 读回本标签页的对话。
  *
- * <p>存档跟着**店铺**走：`tenantId` 与当前会话不一致就整份丢弃，换店不会看到上一家的对话。
- * 刷新时还在流式中的那条回答按「中断」收尾——页面已经重载，那条流再也回不来了，
+ * <p>存档跟着**店铺与买家**走（B9-A）：`tenantId` 与当前会话不一致就整份丢弃，换店不会
+ * 看到上一家的对话；同店换账号同样丢弃——存档里的 `customerId` 与当前买家不同，或者
+ * 根本没有 `customerId`（升级前的旧载荷）时，都不能拿来给下一位买家复用。
+ * 当前未提供 `customerId`（未登录）时不做账号判定，与 base 的租户行为一致。
+ *
+ * <p>刷新时还在流式中的那条回答按「中断」收尾——页面已经重载，那条流再也回不来了，
  * 假装它还在等只会让界面永远转圈。
  */
-export function restoreChat(raw: string | null, tenantId: string): RestoredChat {
+export function restoreChat(raw: string | null, tenantId: string, customerId?: string): RestoredChat {
   if (!raw) return { chat: { ...EMPTY, messages: [] }, discard: false }
   try {
     const stored = JSON.parse(raw) as {
       tenantId?: string
+      customerId?: string
       conversation?: string
       messages?: ChatMessage[]
     }
     if (!tenantId || stored.tenantId !== tenantId || !Array.isArray(stored.messages)) {
+      return { chat: { ...EMPTY, messages: [] }, discard: true }
+    }
+    const currentCustomerId = (customerId ?? '').trim()
+    const storedCustomerId = typeof stored.customerId === 'string' ? stored.customerId.trim() : ''
+    if (currentCustomerId && storedCustomerId !== currentCustomerId) {
       return { chat: { ...EMPTY, messages: [] }, discard: true }
     }
     const messages = stored.messages.filter(
@@ -65,10 +75,21 @@ export function restoreChat(raw: string | null, tenantId: string): RestoredChat 
   }
 }
 
-/** 写回本标签页的对话；调用方负责吞掉配额不足 / 隐私模式的异常。 */
-export function serializeChat(tenantId: string, conversation: string, messages: ChatMessage[]): string {
+/**
+ * 写回本标签页的对话；调用方负责吞掉配额不足 / 隐私模式的异常。
+ *
+ * <p>`customerId` 以追加参数引入（B9-A）：不传时写空串，表示「这份存档没有买家身份」，
+ * 下一位有身份的买家进入时会被 `restoreChat` 丢弃，不会串号。
+ */
+export function serializeChat(
+  tenantId: string,
+  conversation: string,
+  messages: ChatMessage[],
+  customerId?: string,
+): string {
   return JSON.stringify({
     tenantId,
+    customerId: customerId ?? '',
     conversation,
     messages: messages.slice(-CHAT_LIMIT),
   })
