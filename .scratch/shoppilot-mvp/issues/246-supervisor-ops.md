@@ -2,7 +2,7 @@
 
 Round: S-P1（平台化第一增量）
 ADR: 无（契约冻结决策 4：本票不新增 ADR；依据为所有者 2026-12-09 指令与冻结契约）
-Status: implemented（2026-12-09；本地 JVM/前端/文档门禁绿；live 问题卡与独立 Verifier 待补）
+Status: implemented（2026-12-09；PR [#23](https://github.com/shing26/shoppilot/pull/23) 已开，`ci-subset` 两项 checks 全绿；live 问题卡与独立 Verifier 待补）
 Claimed by: Claude（Orca worker）　Blocked by: 无
 契约：[`plans/s-p1-supervisor-ops.md`](../../plans/s-p1-supervisor-ops.md)（2026-12-09 冻结）
 
@@ -61,7 +61,7 @@ Claimed by: Claude（Orca worker）　Blocked by: 无
 
 ### 验证落点
 
-- 基线 HEAD：`6f7863719dcc269d3b5f47b5bf8571da59d38fa1`；证据与本工作区 `git status --short` 绑定（未提交）。
+- 基线 HEAD：`6f7863719dcc269d3b5f47b5bf8571da59d38fa1`；实现提交 `a1b4cbb`，文档提交 `dbfac68`；开 PR 时 `git status --short` 为空。
 - 全量 JVM：`.\mvnw.cmd -B -ntp clean verify` → **935 tests / 157 suites / 0 failures / 0 errors / 0 skipped**（13 + 121 + 750 + 51）。用 `clean` 是为了排掉本地 `target/surefire-reports` 里上一轮改名留下的 `OperationsSummaryTest` 陈旧报告；干净克隆的 CI 读数同为 935/157。
 - 覆盖率：tool-api **41.56%** / biz-mock **85.88%** / gateway **70.85%** / ticket **78.24%**，均不低于门槛。
 - 前端：`npm run typecheck`、`npm test`（**70/70**）、`npm run build` 全绿；`static/workspace/**` 已重建。
