@@ -19,12 +19,22 @@ import { renderToString } from 'vue/server-renderer'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
-  return { ...actual, listTickets: vi.fn() }
+  return {
+    ...actual,
+    listTickets: vi.fn(),
+    takeoverConversation: vi.fn(),
+    releaseConversation: vi.fn(),
+  }
 })
 
 import App from './App.vue'
 import SideNav from './components/SideNav.vue'
-import { listTickets } from './api'
+import {
+  listTickets,
+  releaseConversation,
+  takeoverConversation,
+  type ChannelConversation,
+} from './api'
 import type { Ticket } from './types'
 
 // ── 最小宿主树：只让 Vue 有一个可挂载的容器，渲染结果不参与断言 ──────────────
@@ -148,6 +158,8 @@ function restoreGlobal(key: keyof typeof ORIGINAL): void {
 }
 
 const listTicketsMock = vi.mocked(listTickets)
+const takeoverMock = vi.mocked(takeoverConversation)
+const releaseMock = vi.mocked(releaseConversation)
 
 function ticket(overrides: Partial<Ticket> = {}): Ticket {
   return {
@@ -177,6 +189,23 @@ const SECOND = ticket({
   createdAt: '2026-09-01T10:00:00Z',
 })
 
+function conversation(overrides: Partial<ChannelConversation> = {}): ChannelConversation {
+  return {
+    conversationId: 'feishu:chat-1',
+    channel: 'feishu',
+    tenantId: 'T001',
+    customerId: 'C001',
+    status: 'BOT',
+    assignee: null,
+    unread: 0,
+    messages: [],
+    lastMessage: '你好',
+    lastAt: '2026-09-02T10:00:00Z',
+    handoffTicketId: null,
+    ...overrides,
+  }
+}
+
 interface AppState {
   tickets: Ticket[]
   selectedId: string
@@ -185,6 +214,11 @@ interface AppState {
   notices: { id: string; tone: string; message: string }[]
   session: { capabilities: string[] } | null
   signOut: () => void
+  conversations: ChannelConversation[]
+  selectedConversationId: string
+  conversationNote: string
+  conversationError: string
+  runConversation: (action: 'takeover' | 'release') => Promise<void>
 }
 
 let app: ReturnType<typeof renderer.createApp> | null = null
@@ -242,6 +276,8 @@ beforeEach(() => {
   // 登出等身份请求不应触网：所有请求都回一个空 204。
   setGlobal('fetch', vi.fn(async () => ({ status: 204, ok: true, text: async () => '' })))
   listTicketsMock.mockReset()
+  takeoverMock.mockReset()
+  releaseMock.mockReset()
 })
 
 afterEach(() => {
@@ -382,5 +418,69 @@ describe('工单队列自动刷新（B8-A）', () => {
     await vi.advanceTimersByTimeAsync(120_000)
     await settle()
     expect(listTicketsMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('接管/释放回执如实反映通知是否送达（B10-A）', () => {
+  /** 挂载后选中一条渠道会话，再按指定动作跑一次回执。 */
+  async function runHandoff(
+    target: ChannelConversation,
+    action: 'takeover' | 'release',
+  ): Promise<void> {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [] })
+    mountApp()
+    await settle()
+    state().conversations = [target]
+    state().selectedConversationId = target.conversationId
+    await state().runConversation(action)
+    await settle()
+  }
+
+  it('a) feishu + noticeSent:false 的接管 → 回执含「未收到」', async () => {
+    const target = conversation({ channel: 'feishu' })
+    takeoverMock.mockResolvedValue({
+      status: 200,
+      body: { conversation: target, noticeSent: false },
+    })
+
+    await runHandoff(target, 'takeover')
+
+    expect(state().conversationNote).toContain('未收到')
+    expect(state().conversationNote).toContain('已接管')
+  })
+
+  it('b) feishu + noticeSent:true → 逐字「已接管会话」', async () => {
+    const target = conversation({ channel: 'feishu' })
+    takeoverMock.mockResolvedValue({
+      status: 200,
+      body: { conversation: target, noticeSent: true },
+    })
+
+    await runHandoff(target, 'takeover')
+
+    expect(state().conversationNote).toBe('已接管会话')
+  })
+
+  it('c) web + noticeSent:false → 逐字「已接管会话」，不警告', async () => {
+    const target = conversation({ conversationId: 'web:visitor-1', channel: 'web' })
+    takeoverMock.mockResolvedValue({
+      status: 200,
+      body: { conversation: target, noticeSent: false },
+    })
+
+    await runHandoff(target, 'takeover')
+
+    expect(state().conversationNote).toBe('已接管会话')
+    expect(state().conversationNote).not.toContain('未收到')
+  })
+
+  it('d) 非 2xx → conversationError 非空、conversationNote 为空', async () => {
+    const target = conversation({ channel: 'feishu' })
+    releaseMock.mockResolvedValue({ status: 409, body: { message: '这张会话未由你接管' } })
+
+    await runHandoff(target, 'release')
+
+    expect(state().conversationError).not.toBe('')
+    expect(state().conversationNote).toBe('')
   })
 })

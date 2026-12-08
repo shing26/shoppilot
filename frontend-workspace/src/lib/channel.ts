@@ -54,3 +54,27 @@ export function replyNote(channel: string): string {
   if (channel === WEB_CHANNEL) return '已记入会话；网页访客暂时不会实时收到'
   return '已记入会话；该渠道访客暂时不会实时收到'
 }
+
+/**
+ * 接管 / 释放回执（B10-A）：如实反映接入通知是否真的发出。
+ *
+ * <p>`ChannelInboxController.takeover` / `release` 的响应带 `noticeSent`：非飞书渠道直接
+ * 返回 `false`，飞书发送异常也返回 `false`。此前工作台只看 HTTP 2xx 就写「已接管会话」，
+ * 网页会话（或飞书发送失败）时等于替一次没有发生的投递作证。
+ *
+ * <p>只有飞书 + 明确的 `false` 才追加「未收到」；`true`、`undefined`（旧部署无此字段）与
+ * 其它渠道都保持原文案，避免网页会话被误标成通知失败。
+ */
+export function handoffNote(
+  channel: string,
+  action: 'takeover' | 'release',
+  noticeSent: boolean | undefined,
+): string {
+  const base = action === 'takeover' ? '已接管会话' : '已释放回智能助手'
+  if (channel === FEISHU_CHANNEL && noticeSent === false) {
+    return action === 'takeover'
+      ? '已接管会话，但买家未收到接入通知'
+      : '已释放回智能助手，但买家未收到通知'
+  }
+  return base
+}

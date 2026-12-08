@@ -8,6 +8,7 @@ import {
   CHANNEL_EMPTY,
   CHANNEL_INBOX_HINT,
   channelLabel,
+  handoffNote,
   replyActionLabel,
   replyNote,
   replyPlaceholder,
@@ -70,5 +71,42 @@ describe('收件箱提示与空态', () => {
   it('空态同时覆盖两种来源，不再只写飞书', () => {
     expect(CHANNEL_EMPTY).toContain('飞书')
     expect(CHANNEL_EMPTY).toContain('网页访客')
+  })
+})
+
+describe('handoffNote（B10-A：接管/释放回执如实反映通知是否送达）', () => {
+  it('feishu 接管且通知已送达 → 仍是「已接管会话」', () => {
+    expect(handoffNote('feishu', 'takeover', true)).toBe('已接管会话')
+  })
+
+  it('feishu 接管且通知未送达 → 同时说明已接管与未收到', () => {
+    const note = handoffNote('feishu', 'takeover', false)
+    expect(note).toContain('已接管')
+    expect(note).toContain('未收到')
+  })
+
+  it('feishu 释放且通知已送达 → 仍是「已释放回智能助手」', () => {
+    expect(handoffNote('feishu', 'release', true)).toBe('已释放回智能助手')
+  })
+
+  it('feishu 释放且通知未送达 → 同时说明已释放与未收到', () => {
+    const note = handoffNote('feishu', 'release', false)
+    expect(note).toContain('已释放')
+    expect(note).toContain('未收到')
+  })
+
+  it('feishu 旧响应没有 noticeSent → 与现状逐字一致', () => {
+    expect(handoffNote('feishu', 'takeover', undefined)).toBe('已接管会话')
+    expect(handoffNote('feishu', 'release', undefined)).toBe('已释放回智能助手')
+  })
+
+  it('web 渠道即便 noticeSent:false 也不警告（本就不推送）', () => {
+    expect(handoffNote('web', 'takeover', false)).toBe('已接管会话')
+    expect(handoffNote('web', 'release', false)).toBe('已释放回智能助手')
+  })
+
+  it('未知渠道同样不出现「未收到」', () => {
+    expect(handoffNote('wechat', 'takeover', false)).toBe('已接管会话')
+    expect(handoffNote('wechat', 'release', false)).toBe('已释放回智能助手')
   })
 })
