@@ -360,11 +360,16 @@ export async function streamChannelConversations(
   }
 }
 
+/**
+ * 接管 / 释放回执（B10-A）：后端 `ChannelInboxController` 除 `conversation` 外还返回
+ * `noticeSent`——只有飞书渠道真的推送成功才是 `true`；非飞书渠道与发送异常都是 `false`。
+ * 旧部署没有这个字段，所以声明为可选，由调用方按「未提供 = 旧文案」处理。
+ */
 export function takeoverConversation(
   session: Session,
   id: string,
-): Promise<ApiResult<{ conversation: ChannelConversation }>> {
-  return api<{ conversation: ChannelConversation }>(
+): Promise<ApiResult<{ conversation: ChannelConversation; noticeSent?: boolean }>> {
+  return api<{ conversation: ChannelConversation; noticeSent?: boolean }>(
     'POST',
     `/channel-conversations/${encodeURIComponent(id)}/takeover`,
     { token: session.token },
@@ -374,8 +379,8 @@ export function takeoverConversation(
 export function releaseConversation(
   session: Session,
   id: string,
-): Promise<ApiResult<{ conversation: ChannelConversation }>> {
-  return api<{ conversation: ChannelConversation }>(
+): Promise<ApiResult<{ conversation: ChannelConversation; noticeSent?: boolean }>> {
+  return api<{ conversation: ChannelConversation; noticeSent?: boolean }>(
     'POST',
     `/channel-conversations/${encodeURIComponent(id)}/release`,
     { token: session.token },

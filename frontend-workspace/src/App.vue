@@ -61,7 +61,7 @@ import { logoutSession, refreshSession, setRefreshHandler, setUnauthorizedHandle
 import { type Ticket } from './types'
 import { entriesOf } from './lib/format'
 import { countTickets, filterTickets } from './lib/queue'
-import { replyNote } from './lib/channel'
+import { handoffNote, replyNote } from './lib/channel'
 import { canView, firstVisibleView, hasCapability, normalizeCapabilities } from './lib/nav'
 import { DOMAINS, POLICY_INTENTS, SCOPES, type ChannelForm, type StatusFilter, type WorkspaceView } from './lib/ui'
 import TopBar from './components/TopBar.vue'
@@ -1143,9 +1143,14 @@ async function runConversation(action: 'takeover' | 'release') {
       : await releaseConversation(session.value, id)
   conversationInFlight.value = ''
   if (result.status >= 200 && result.status < 300) {
-    const body = result.body as { conversation?: ChannelConversation }
+    const body = result.body as { conversation?: ChannelConversation; noticeSent?: boolean }
     if (body.conversation) replaceConversation(body.conversation)
-    conversationNote.value = action === 'takeover' ? '已接管会话' : '已释放回智能助手'
+    // B10-A：只有后端明确告知通知未送达时才改口径；缺字段按旧文案（向后兼容）。
+    conversationNote.value = handoffNote(
+      body.conversation?.channel ?? selectedConversation.value?.channel ?? '',
+      action,
+      body.noticeSent,
+    )
     return
   }
   conversationError.value = describe(result, '')
