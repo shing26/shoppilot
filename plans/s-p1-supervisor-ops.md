@@ -296,6 +296,8 @@ pwsh -NoProfile -File scripts/verify-supervisor-card.ps1
 ### 4.3 gateway 测试
 
 - `shoppilot-gateway/src/test/java/com/shoppilot/gateway/identity/CapabilitiesTest.java`
+- `shoppilot-gateway/src/test/java/com/shoppilot/gateway/identity/AccountControllerTest.java`（只允许 ADMIN 能力精确数组补 `operations`，不减弱断言）
+- `shoppilot-gateway/src/test/java/com/shoppilot/gateway/identity/AuthControllerDemoLoginTest.java`（同上）
 - `shoppilot-gateway/src/test/java/com/shoppilot/gateway/web/OpsAuthorizationInterceptorTest.java`
 - `shoppilot-gateway/src/test/java/com/shoppilot/gateway/operations/OperationsSummaryServiceTest.java`（新增）
 - `shoppilot-gateway/src/test/java/com/shoppilot/gateway/web/OperationsControllerTest.java`（新增）
@@ -316,6 +318,7 @@ pwsh -NoProfile -File scripts/verify-supervisor-card.ps1
 ### 4.6 共享契约
 
 - `shoppilot-tool-api/src/main/java/com/shoppilot/tool/view/RefundOperationsView.java`（新增；含嵌套 record）
+- `shoppilot-tool-api/src/test/java/com/shoppilot/tool/view/RefundOperationsViewTest.java`（新增；覆盖率守卫，只验证 record 契约形状，不下调 tool-api LINE 地板）
 
 ### 4.7 前端
 
@@ -553,5 +556,6 @@ python3 scripts/check_coverage.py
 | --- | --- | --- | --- |
 | 2026-12-09 | 草案 v1 | 只读勘察完成；冻结产品范围、指标口径、最小 GET、Allowed paths、AC、风险与 5 个待决问题 | 本阶段任务书；HEAD `6f78637` 实测 |
 | 2026-12-09 | **冻结 v1.0** | Cc / owner 按推荐方案冻结：进程内日分桶计数 + 允许审计惰性收流；门禁仅指 `WriteClaimGuard`；对抗用 JVM 脚本化 LLM；不新增 ADR；issue 号 246。Allowed paths 增加 issue 246 与 tracker 行（实现阶段） | Cc / owner 冻结指示 |
+| 2026-12-09 | v1.1 | 第 4 节 Allowed paths 补入三个必要测试文件：`AccountControllerTest`（ADMIN 能力精确数组补 `operations`）、`AuthControllerDemoLoginTest`（同上）、`RefundOperationsViewTest`（新增，守 tool-api 覆盖率地板）；范围仅限 capability 精确值同步与覆盖率守卫，不减弱任何既有断言、不下调门槛 | Cc 复核 PR #23 时确认：新增 capability 必然改变两条既有精确断言，覆盖率地板需要新增视图测试 |
 
 > 冻结后任何口径/路径/AC 变更都必须追加一行，写明变更原因与影响；不得静默改写。
