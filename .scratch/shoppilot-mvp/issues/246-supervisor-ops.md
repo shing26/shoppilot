@@ -2,7 +2,7 @@
 
 Round: S-P1（平台化第一增量）
 ADR: 无（契约冻结决策 4：本票不新增 ADR；依据为所有者 2026-12-09 指令与冻结契约）
-Status: implemented（2026-12-09；PR [#23](https://github.com/shing26/shoppilot/pull/23) 已开，`ci-subset` 两项 checks 全绿；live 问题卡与独立 Verifier 待补）
+Status: implemented（2026-12-09；PR [#23](https://github.com/shing26/shoppilot/pull/23) 已开，`ci-subset` 两项 checks 全绿；v1.2 修复轮 live 问题卡已实测通过，独立 Verifier 待复核）
 Claimed by: Claude（Orca worker）　Blocked by: 无
 契约：[`plans/s-p1-supervisor-ops.md`](../../plans/s-p1-supervisor-ops.md)（2026-12-09 冻结）
 
@@ -49,6 +49,17 @@ Claimed by: Claude（Orca worker）　Blocked by: 无
 
 ## Handoff notes
 
+### v1.2 修复轮（2026-12-09，验收 HEAD `5ec5525`）
+
+按独立 Verifier 的 FAIL 裁定与契约 v1.2 修正三处契约口径/脚本缺陷，产品代码零改动（未改 `AuthFilter`、`OpsAuthorizationInterceptor`、`RefundOperationsService`、`SeedRunner`、状态机、`WriteClaimGuard`）：
+
+- **AC10 脚本参数拆词**：`scripts/verify-supervisor-card.ps1` 传给 `mvnw.cmd` 的每个 `-D...` 单独加引号。修复前 `-Dsurefire.failIfNoSpecifiedTests=false` 在本机被 PowerShell 拆成两 token（Maven 报 `Unknown lifecycle phase`，脚本 exit 1）；修复后 **pwsh 7.7.1 与 Windows PowerShell 5.1 均 exit 0**。修复提交 `e9bd575`。
+- **AC1 鉴权矩阵**：live 段新增第 4 步，逐项记录实际状态码 —— **ADMIN 200、AGENT 403、仅 `X-Ops-Token` 401（`AuthFilter` 既有前置口径）、`X-Ops-Token` + AGENT 403**；结果写入 `summary.json.authMatrix` 与 `report.md` 表格。核心不变量「不得 200」成立。`.env` 缺 `SHOPPILOT_OPS_TOKEN` 时两项记 `skipped` 且不判失败。
+- **AC4 仅文档**：`recentRefundEvents` 保持全局最近 20 条；`reviewAudit` 的可解析性以已审核条数为分母，边界写入 `docs/EVIDENCE.md`。
+
+**live 读数（本次实测）**：8/8 正常场景全部有 refundId/reviewedAt/audit（reviewed **8**、complete **8**、missing **0**），2/2 对抗场景有 `falseClaim` 判定；ON 假称 **0** / OFF 判据级 **2**；审批时延 pwsh 7 轮 mean **0.632 s** / median **0.564 s** / max **1.126 s**，PS 5.1 轮 **0.586 / 0.585 / 0.628 s**；证据目录 `eval/results/supervisor-card-20261209-121448/`（pwsh 7.7.1）与 `eval/results/supervisor-card-20261209-121538/`（PS 5.1）。
+
+**门禁**：`mvnw verify` **935 tests / 157 suites / 0 failures / 0 errors / 0 skipped**；覆盖率 tool-api **41.56%** / biz-mock **85.88%** / gateway **70.85%** / ticket **78.24%**（地板未下调）；前端 typecheck/test（**70/70**）/build 全绿且构建后无 `static/workspace/**` 改动；`gen_status --check`、`verify_doc_truth`、`check_doc_links`、`check_coverage` 全绿；`check-ps-syntax.ps1` **42 files / 0 errors**。
 
 ### 关键决策
 
@@ -85,6 +96,6 @@ Claimed by: Claude（Orca worker）　Blocked by: 无
 
 ### 未达成 / 待补
 
-- **live 8 条正常场景未跑**：本工作区没有 `.env`，也未起 gateway/biz-mock/Redis 栈；脚本已写好并通过 `exit 2` 缺失前置检查，但 AC10 的 exit 0 读数需由独立 Verifier 在起栈环境亲跑。
+- **live 8 条正常场景**：v1.2 修复轮已在本机三服务栈 + `.env`（demo / embedding sidecar）实测通过，两批证据见上；仍需独立 Verifier 在干净环境复跑。
 - **独立 Verifier 未跑**：实现方不自宣通过；合并前必须由全新 `verifier` subagent 重跑第 6 节命令并签收。
-- **`check-ps-syntax.ps1` 未能在 pwsh 下执行**：本机没有 `pwsh`（`where pwsh` 无命中）；已用 .NET Parser 按 UTF-8 读取 `scripts/verify-supervisor-card.ps1` 做语法解析（SYNTAX OK），并用 Windows PowerShell 5.1 实跑脚本验证缺口令时的 exit 2。Verifier 环境有 `pwsh` 时须补跑。
+- **已知边界**：`recentRefundEvents` 为全局最近 20 条；`POST /api/admin/demo/reset` 只复位退款单、不清 `audit_event`，反复重置后历史事件可能引用已删除 refundId，`reviewAudit` 的可解析性判定不受影响（见 `docs/EVIDENCE.md`）。

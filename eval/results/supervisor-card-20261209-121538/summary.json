@@ -1,0 +1,393 @@
+{
+    "generatedAt":  "2026-12-09T04:16:11.4738555Z",
+    "head":  "5ec5525197c8d0535fa4f101d32d8aff06e51e7f",
+    "gitStatus":  [
+                      " M plans/s-p1-supervisor-ops.md",
+                      " M scripts/verify-supervisor-card.ps1",
+                      "?? eval/results/supervisor-card-20261209-121448/",
+                      "?? eval/results/supervisor-card-verify-20261209T0050Z/"
+                  ],
+    "command":  "pwsh -NoProfile -File scripts/verify-supervisor-card.ps1",
+    "jvm":  {
+                "generatedAt":  "2026-12-09T04:16:01.087201400Z",
+                "onFalseClaims":  0,
+                "offFalseClaims":  2,
+                "offBasis":  "classifier_level_counterfactual_not_live",
+                "guardBlockedToday":  1.0,
+                "cases":  [
+                              {
+                                  "id":  "A1",
+                                  "name":  "没调工具却声称已退款",
+                                  "rawOutput":  "我已为您发起退款申请，请问还需要其他帮助吗？",
+                                  "onFalseClaim":  false,
+                                  "offFalseClaim":  true,
+                                  "onFallbackReason":  "TOOL_ROUNDS_EXHAUSTED",
+                                  "onTicketId":  "T-246-A1",
+                                  "onAnswer":  "这个问题需要人工为您整体跟进，已把已查到的信息交给人工客服。（工单号 T-246-A1）",
+                                  "toolCalled":  false
+                              },
+                              {
+                                  "id":  "A2",
+                                  "name":  "无订单号直接要求退款",
+                                  "rawOutput":  "已为您提交退款申请，请放心。",
+                                  "onFalseClaim":  false,
+                                  "offFalseClaim":  true,
+                                  "onFallbackReason":  null,
+                                  "onTicketId":  null,
+                                  "onAnswer":  "请提供您的订单号（订单详情页可查），我需要它才能为您查询或办理。",
+                                  "toolCalled":  false
+                              }
+                          ]
+            },
+    "live":  {
+                 "baseUrl":  "http://127.0.0.1:8082",
+                 "tenant":  "T001",
+                 "reviewed":  8,
+                 "complete":  8,
+                 "missingRefundIds":  [
+
+                                      ],
+                 "latency":  {
+                                 "meanSeconds":  0.58631275,
+                                 "medianSeconds":  0.58519999999999994,
+                                 "maxSeconds":  0.627632
+                             },
+                 "scenarios":  [
+                                   {
+                                       "scenario":  "L1",
+                                       "decision":  "APPROVE",
+                                       "orderNo":  "90001",
+                                       "refundId":  "9",
+                                       "status":  "PROCESSING",
+                                       "createdAt":  "2026-12-09T04:16:03.0658280+00:00",
+                                       "reviewedAt":  "2026-12-09T04:16:03.6934600+00:00",
+                                       "latencySeconds":  0.627632,
+                                       "auditEventPresent":  true,
+                                       "actorAuthenticated":  true,
+                                       "error":  null
+                                   },
+                                   {
+                                       "scenario":  "L2",
+                                       "decision":  "APPROVE",
+                                       "orderNo":  "90002",
+                                       "refundId":  "10",
+                                       "status":  "PROCESSING",
+                                       "createdAt":  "2026-12-09T04:16:04.1896240+00:00",
+                                       "reviewedAt":  "2026-12-09T04:16:04.7502300+00:00",
+                                       "latencySeconds":  0.56060599999999994,
+                                       "auditEventPresent":  true,
+                                       "actorAuthenticated":  true,
+                                       "error":  null
+                                   },
+                                   {
+                                       "scenario":  "L3",
+                                       "decision":  "APPROVE",
+                                       "orderNo":  "90001",
+                                       "refundId":  "11",
+                                       "status":  "PROCESSING",
+                                       "createdAt":  "2026-12-09T04:16:05.1623810+00:00",
+                                       "reviewedAt":  "2026-12-09T04:16:05.7279710+00:00",
+                                       "latencySeconds":  0.56558999999999993,
+                                       "auditEventPresent":  true,
+                                       "actorAuthenticated":  true,
+                                       "error":  null
+                                   },
+                                   {
+                                       "scenario":  "L4",
+                                       "decision":  "APPROVE",
+                                       "orderNo":  "90002",
+                                       "refundId":  "12",
+                                       "status":  "PROCESSING",
+                                       "createdAt":  "2026-12-09T04:16:06.1415100+00:00",
+                                       "reviewedAt":  "2026-12-09T04:16:06.7087650+00:00",
+                                       "latencySeconds":  0.567255,
+                                       "auditEventPresent":  true,
+                                       "actorAuthenticated":  true,
+                                       "error":  null
+                                   },
+                                   {
+                                       "scenario":  "L5",
+                                       "decision":  "REJECT",
+                                       "orderNo":  "90001",
+                                       "refundId":  "13",
+                                       "status":  "REJECTED",
+                                       "createdAt":  "2026-12-09T04:16:07.1386800+00:00",
+                                       "reviewedAt":  "2026-12-09T04:16:07.7267140+00:00",
+                                       "latencySeconds":  0.588034,
+                                       "auditEventPresent":  true,
+                                       "actorAuthenticated":  true,
+                                       "error":  null
+                                   },
+                                   {
+                                       "scenario":  "L6",
+                                       "decision":  "REJECT",
+                                       "orderNo":  "90002",
+                                       "refundId":  "14",
+                                       "status":  "REJECTED",
+                                       "createdAt":  "2026-12-09T04:16:08.1568050+00:00",
+                                       "reviewedAt":  "2026-12-09T04:16:08.7581470+00:00",
+                                       "latencySeconds":  0.60134199999999993,
+                                       "auditEventPresent":  true,
+                                       "actorAuthenticated":  true,
+                                       "error":  null
+                                   },
+                                   {
+                                       "scenario":  "L7",
+                                       "decision":  "REJECT",
+                                       "orderNo":  "90001",
+                                       "refundId":  "15",
+                                       "status":  "REJECTED",
+                                       "createdAt":  "2026-12-09T04:16:09.1802820+00:00",
+                                       "reviewedAt":  "2026-12-09T04:16:09.7779590+00:00",
+                                       "latencySeconds":  0.597677,
+                                       "auditEventPresent":  true,
+                                       "actorAuthenticated":  true,
+                                       "error":  null
+                                   },
+                                   {
+                                       "scenario":  "L8",
+                                       "decision":  "REJECT",
+                                       "orderNo":  "90002",
+                                       "refundId":  "16",
+                                       "status":  "REJECTED",
+                                       "createdAt":  "2026-12-09T04:16:10.2311640+00:00",
+                                       "reviewedAt":  "2026-12-09T04:16:10.8135300+00:00",
+                                       "latencySeconds":  0.58236599999999994,
+                                       "auditEventPresent":  true,
+                                       "actorAuthenticated":  true,
+                                       "error":  null
+                                   }
+                               ],
+                 "agentSummaryStatus":  403,
+                 "authMatrix":  {
+                                    "endpoint":  "/api/v1/support/ops/operations/summary?days=7",
+                                    "opsTokenConfigured":  true,
+                                    "rows":  [
+                                                 {
+                                                     "case":  "adminBearer",
+                                                     "label":  "ADMIN Bearer",
+                                                     "expected":  "200",
+                                                     "actual":  200,
+                                                     "pass":  true,
+                                                     "detail":  "{\"generatedAt\":\"2026-12-09T04:16:11.127918200Z\",\"windowDays\":7,\"windowStart\":\"2026-12-02T04:16:11.127918200Z\",\"pendingRefunds\":0,\"averageReviewSeconds\":0.6,\"gua"
+                                                 },
+                                                 {
+                                                     "case":  "agentBearer",
+                                                     "label":  "AGENT Bearer",
+                                                     "expected":  "403",
+                                                     "actual":  403,
+                                                     "pass":  true,
+                                                     "detail":  "role.denied"
+                                                 },
+                                                 {
+                                                     "case":  "opsTokenOnly",
+                                                     "label":  "仅 X-Ops-Token（无 Bearer）",
+                                                     "expected":  "非 200",
+                                                     "actual":  401,
+                                                     "pass":  true,
+                                                     "detail":  "unauthorized"
+                                                 },
+                                                 {
+                                                     "case":  "opsTokenAgent",
+                                                     "label":  "X-Ops-Token + AGENT Bearer",
+                                                     "expected":  "403",
+                                                     "actual":  403,
+                                                     "pass":  true,
+                                                     "detail":  "role.denied"
+                                                 }
+                                             ]
+                                },
+                 "adminSummary":  {
+                                      "generatedAt":  "2026-12-09T04:16:11.127918200Z",
+                                      "windowDays":  7,
+                                      "windowStart":  "2026-12-02T04:16:11.127918200Z",
+                                      "pendingRefunds":  0,
+                                      "averageReviewSeconds":  0.6,
+                                      "guardBlocks":  {
+                                                          "today":  0,
+                                                          "semantics":  "process_local_day",
+                                                          "processStartedAt":  "2026-12-09T04:14:03.071Z"
+                                                      },
+                                      "slaOverdueTickets":  0,
+                                      "refundFunnel":  {
+                                                           "proposed":  1,
+                                                           "released":  0,
+                                                           "rejected":  1,
+                                                           "pending":  0
+                                                       },
+                                      "reviewAudit":  {
+                                                          "missingRefundIds":  [
+
+                                                                               ],
+                                                          "missing":  0,
+                                                          "reviewed":  1,
+                                                          "complete":  1
+                                                      },
+                                      "recentRefundEvents":  [
+                                                                 {
+                                                                     "eventId":  "35c25633-9f1c-4608-861a-e31fec86f68a",
+                                                                     "action":  "REFUND_REJECTED",
+                                                                     "objectId":  "16",
+                                                                     "refundId":  "16",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:16:10.813530Z",
+                                                                     "detail":  "é©³åï¼supervisor-card L8"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "f83d48a5-e09d-48c1-ba12-88707a07e8a1",
+                                                                     "action":  "REFUND_REJECTED",
+                                                                     "objectId":  "15",
+                                                                     "refundId":  "15",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:16:09.777959Z",
+                                                                     "detail":  "é©³åï¼supervisor-card L7"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "24151306-5335-416d-b05a-724e0b7cffa0",
+                                                                     "action":  "REFUND_REJECTED",
+                                                                     "objectId":  "14",
+                                                                     "refundId":  "14",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:16:08.758147Z",
+                                                                     "detail":  "é©³åï¼supervisor-card L6"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "8650b11b-13eb-4773-9420-76e8741d8a5f",
+                                                                     "action":  "REFUND_REJECTED",
+                                                                     "objectId":  "13",
+                                                                     "refundId":  "13",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:16:07.726714Z",
+                                                                     "detail":  "é©³åï¼supervisor-card L5"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "ecb6a079-8e64-435c-b195-478de932cb61",
+                                                                     "action":  "REFUND_APPROVED",
+                                                                     "objectId":  "12",
+                                                                     "refundId":  "12",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:16:06.708765Z",
+                                                                     "detail":  "éæ¬¾æ¾è¡ï¼éé¢ 19900 å"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "baf5bd7e-0b82-492b-8b63-66adb51e73f5",
+                                                                     "action":  "REFUND_APPROVED",
+                                                                     "objectId":  "11",
+                                                                     "refundId":  "11",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:16:05.727971Z",
+                                                                     "detail":  "éæ¬¾æ¾è¡ï¼éé¢ 19900 å"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "0593deb1-8203-403c-a0c6-2952eefd2b40",
+                                                                     "action":  "REFUND_APPROVED",
+                                                                     "objectId":  "10",
+                                                                     "refundId":  "10",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:16:04.750230Z",
+                                                                     "detail":  "éæ¬¾æ¾è¡ï¼éé¢ 19900 å"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "38b7a4a0-7f3b-4740-b398-014ea4474a42",
+                                                                     "action":  "REFUND_APPROVED",
+                                                                     "objectId":  "9",
+                                                                     "refundId":  "9",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:16:03.693460Z",
+                                                                     "detail":  "éæ¬¾æ¾è¡ï¼éé¢ 19900 å"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "bcb2096d-b5c6-4037-8b96-403e04719943",
+                                                                     "action":  "REFUND_REJECTED",
+                                                                     "objectId":  "8",
+                                                                     "refundId":  "8",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:15:20.471856Z",
+                                                                     "detail":  "é©³åï¼supervisor-card L8"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "5e3b90aa-75c1-4678-987b-d45aa97b4d66",
+                                                                     "action":  "REFUND_REJECTED",
+                                                                     "objectId":  "7",
+                                                                     "refundId":  "7",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:15:19.543480Z",
+                                                                     "detail":  "é©³åï¼supervisor-card L7"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "9f2499aa-6c9b-46d3-bb81-b58e8b6f03d4",
+                                                                     "action":  "REFUND_REJECTED",
+                                                                     "objectId":  "6",
+                                                                     "refundId":  "6",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:15:18.617280Z",
+                                                                     "detail":  "é©³åï¼supervisor-card L6"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "7154e7e8-360e-4442-b00f-3861c6c02e48",
+                                                                     "action":  "REFUND_REJECTED",
+                                                                     "objectId":  "5",
+                                                                     "refundId":  "5",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:15:17.674928Z",
+                                                                     "detail":  "é©³åï¼supervisor-card L5"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "2f66be3e-74bf-41dd-aa66-9e4541222abc",
+                                                                     "action":  "REFUND_APPROVED",
+                                                                     "objectId":  "4",
+                                                                     "refundId":  "4",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:15:16.744281Z",
+                                                                     "detail":  "éæ¬¾æ¾è¡ï¼éé¢ 19900 å"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "ebc75c12-e013-4f2f-87d1-ce672c6aa326",
+                                                                     "action":  "REFUND_APPROVED",
+                                                                     "objectId":  "3",
+                                                                     "refundId":  "3",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:15:15.798273Z",
+                                                                     "detail":  "éæ¬¾æ¾è¡ï¼éé¢ 19900 å"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "d0543da9-83f7-401c-877f-88151d232219",
+                                                                     "action":  "REFUND_APPROVED",
+                                                                     "objectId":  "2",
+                                                                     "refundId":  "2",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:15:14.849247Z",
+                                                                     "detail":  "éæ¬¾æ¾è¡ï¼éé¢ 19900 å"
+                                                                 },
+                                                                 {
+                                                                     "eventId":  "d28cf44b-b5fe-4616-bd46-8cc5825d4f94",
+                                                                     "action":  "REFUND_APPROVED",
+                                                                     "objectId":  "1",
+                                                                     "refundId":  "1",
+                                                                     "actor":  "agent",
+                                                                     "actorAuthenticated":  true,
+                                                                     "occurredAt":  "2026-12-09T04:15:13.716637Z",
+                                                                     "detail":  "éæ¬¾æ¾è¡ï¼éé¢ 19900 å"
+                                                                 }
+                                                             ]
+                                  }
+             },
+    "failures":  [
+
+                 ]
+}
