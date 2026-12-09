@@ -38,7 +38,7 @@ onUnmounted(() => {
       <p class="dialog-sub">工单 <span class="mono">{{ target.id }}</span> · {{ target.userQuery }}</p>
       <label class="field">
         处理结论（必填，会显示在买家工单详情并随结果回流）
-        <textarea v-model="note" rows="4" placeholder="例如：已核实商品破损，按实付金额退款，3 个工作日内到账" />
+        <textarea v-model="note" rows="4" placeholder="例如：已核实商品破损，按实付金额退款，到账时间以支付渠道为准" />
       </label>
       <p v-if="error" class="err">{{ error }}</p>
       <p class="fine">结单后不能再流转；操作会记进审计，责任人是当前登录账号。</p>

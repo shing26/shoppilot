@@ -15,7 +15,7 @@
  *
  * <p>状态仍在 `App.vue`：表单草稿与队列都是根上的 ref，这一层只画与发事件。
  */
-import { computed } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { countLabel, FEEDBACK_VERDICT_LABEL, labelOf } from 'frontend-shared'
 import type { FeedbackItem, KnowledgeRevision, RevisionDraft } from '../api'
 import { formatTime } from '../lib/format'
@@ -51,6 +51,10 @@ const props = defineProps<{
   publishedIds: readonly string[]
   /** 与根上的动作锁同一个 ref：`kb:<动作>:<id>`。 */
   inFlight: string
+  /** 从工单「去复核这条反馈」跳转时要定位的反馈 id（B13）；空串表示不定位。 */
+  locateFeedbackId?: string
+  /** 同一反馈被再次点击时递增，用来重新触发定位（B13）。 */
+  locateSeq?: number
 }>()
 
 const emit = defineEmits<{
@@ -113,6 +117,28 @@ function intentOf(value: string): string {
 function scopeOf(value: string): string {
   return value === 'PLATFORM' ? '平台通用' : '本店专用'
 }
+
+/**
+ * 从工单跳转过来时把待复核列表滚到该条（B13）。
+ *
+ * <p>`locateSeq` 每次点击都递增：同一个 feedbackId 再点一次时其余源值没变，
+ * 没有这个计数器 watch 不会重触发。SSR 下没有 `document`，直接返回。
+ */
+async function locateFeedbackRow() {
+  const id = props.locateFeedbackId
+  if (!id || typeof document === 'undefined') return
+  await nextTick()
+  if (typeof document === 'undefined') return
+  const row = document.getElementById(`feedback-row-${id}`)
+  row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
+
+watch(
+  [() => props.locateFeedbackId, () => props.locateSeq, () => props.feedback.length],
+  () => {
+    void locateFeedbackRow()
+  },
+)
 </script>
 
 <template>
@@ -151,7 +177,14 @@ function scopeOf(value: string): string {
         队列是空的：买家点踩且当次答案判为不达标，才会进来。
       </p>
       <ul v-else class="rows">
-        <li v-for="item in feedback" :key="item.id" class="row review-row">
+        <li
+          v-for="item in feedback"
+          :key="item.id"
+          :id="'feedback-row-' + item.id"
+          :data-feedback-id="item.id"
+          class="row review-row"
+          :class="{ 'locate-target': item.id === locateFeedbackId }"
+        >
           <div class="row-top">
             <strong class="mono">{{ item.id }}</strong>
             <span class="pill warn">{{ labelOf(FEEDBACK_VERDICT_LABEL, item.verdict) }}</span>
@@ -357,6 +390,7 @@ function scopeOf(value: string): string {
   display: grid; gap: 8px; justify-items: start;
 }
 .row-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; width: 100%; }
+.review-row.locate-target { border-color: var(--teal-line-2); background: var(--teal-wash); }
 .row-top strong { font-size: 13px; }
 .row-top time { margin-left: auto; color: var(--ink-3); font-size: 12px; }
 .row-reason { margin: 0; color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
