@@ -134,6 +134,8 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8082/api/v1/support/ops/operations/summ
 | 审计完整性 | 已审核退款里有多少条有且仅有一条已验签的放行/驳回事件？ | 分母是已审核条数；缺事件会点名到 `refundId` |
 | 最近 20 条退款审计 | 谁、在什么时候、对哪张退款单放行/驳回，操作者是否验签？ | 全局最近 20 条 `REFUND_APPROVED` / `REFUND_REJECTED`，按 `occurredAt` 降序 |
 
+![ADMIN 运营视图：四个指标、近 7 天退款漏斗、审计完整性与最近退款审计](ops-view-admin.png)
+
 **该看什么**：四张指标卡的数字、漏斗四项、审计完整性那行「`N/N` 条有且仅有一条已验签审计」、审计表的「放行/驳回」标签。新栈还没审核过退款时，平均时延显示「暂无样本」、审计表显示「最近没有放行或驳回留痕」——这是空态，不是故障；跑完第 4 步再点「刷新数据」就有读数。
 
 **一句话解说**：这是只读聚合面，页面没有放行、驳回、改状态的动作；所有数字来自 biz-mock 的退款/审计、工单服务与网关本进程计数。
@@ -142,12 +144,9 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8082/api/v1/support/ops/operations/summ
 
 1. 退出 `admin`，用同一个租户 `T001`、用户名 `agent`、同一口令登录。
 2. 看左侧导航：没有「运营」这一组，也没有「运营」按钮。
-3. 强行走法：前端没有 URL 路由，也不读 `?view=` 参数，所以**不是改地址栏**。用 Vue DevTools 把根组件的 `view` 置为 `operations`；没有 DevTools 时，可以在浏览器控制台试下面这段（`_instance` 是 Vue 内部字段，仅演示用，不保证跨版本）：
+3. 强行走法：前端没有 URL 路由，也不读 `?view=` 参数，所以**不是改地址栏**。开发服务器下可以直接用 Vue DevTools 改根组件的 `view`；本手册的截图跑的是已提交的生产构建，`<script setup>` 的状态不挂在 `setupState` 上，所以截图脚本在 Playwright 里对 `workspace/assets/index-*.js` 做了一次**内存内**响应替换，把应用自己的 `selectView` 暴露为 `window.__selectView`，登录后执行 `window.__selectView("operations")`。这只是截图的演示手段，不改仓库文件，也不是产品入口。
 
-```js
-const app = document.querySelector('#app').__vue_app__
-app._instance.setupState.view = 'operations'
-```
+![AGENT 强闯运营视图：403 面板「运营视图只对管理员开放」](ops-view-agent-403.png)
 
 4. 主区应出现 403 面板，文案固定为：
 
