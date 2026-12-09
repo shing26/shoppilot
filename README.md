@@ -278,6 +278,8 @@ pwsh -NoProfile -File scripts/demo.ps1 -Which cache    # 只看一条：cache | 
 
 界面版演示：浏览器开 `http://127.0.0.1:8082/`（产品导航）进入买家端或坐席台；调试台在 `http://127.0.0.1:8082/console.html`（也可走 `/admin/debug`），右侧时间线逐帧显示状态机转移，底部滑块就是同一个故障注入接口，右上抽屉是工单队列（认领/结单可点）。
 
+> 主管运营视图与退款审批问题卡的分步演示、真实读数与边界见 [`docs/DEMO-supervisor-ops.md`](docs/DEMO-supervisor-ops.md)。
+
 </details>
 
 ---
