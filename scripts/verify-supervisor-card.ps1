@@ -27,6 +27,9 @@ if (-not $Password) {
     $Password = Get-ShoppilotCredential -Root $root -Name 'SHOPPILOT_IDENTITY_DEMO_PASSWORD'
 }
 $internalToken = Get-ShoppilotCredential -Root $root -Name 'SHOPPILOT_INTERNAL_TOKEN'
+# ops token 是可选项：只服务于鉴权矩阵里「仅 X-Ops-Token」「X-Ops-Token + AGENT Bearer」两项。
+# 未配置时这两项记为 skipped 并在报告里写明，不判失败（契约 v1.2 §3.6 / AC10）。
+$opsToken = Get-ShoppilotCredential -Root $root -Name 'SHOPPILOT_OPS_TOKEN'
 if (-not $Password) {
     Write-Host '缺少 SHOPPILOT_IDENTITY_DEMO_PASSWORD：问题卡的活体正常场景要登录买家和坐席账号，演示口令不进仓库（ADR 0056）。请在 .env 里给一个再跑。' -ForegroundColor Red
     exit 2
@@ -67,6 +70,46 @@ function Invoke-Json([string]$Method, [string]$Uri, [hashtable]$Headers, $Body, 
 function Login([string]$Username) {
     $body = @{ tenantId = $Tenant; username = $Username; password = $Password }
     return (Invoke-Json 'Post' "$BaseUrl/auth/login" @{} $body 30).token
+}
+
+# 只探测状态码，不把非 2xx 当异常：鉴权矩阵要如实记录 401/403 的实际码。
+# PowerShell 5.1 与 7 的错误体位置不同（ErrorDetails.Message vs 响应流），两处都试。
+function Invoke-StatusProbe([string]$Uri, [hashtable]$Headers) {
+    try {
+        $response = Invoke-WebRequest -Uri $Uri -Headers $Headers -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+        return @{ status = [int]$response.StatusCode; body = [string]$response.Content; error = $null }
+    } catch {
+        $status = $null
+        $response = $_.Exception.Response
+        if ($null -ne $response) {
+            try { $status = [int]$response.StatusCode } catch { $status = $null }
+        }
+        $body = ''
+        if ($null -ne $_.ErrorDetails -and $_.ErrorDetails.Message) {
+            $body = [string]$_.ErrorDetails.Message
+        } elseif ($null -ne $response) {
+            try {
+                $stream = $response.GetResponseStream()
+                if ($null -ne $stream) { $body = (New-Object System.IO.StreamReader($stream)).ReadToEnd() }
+            } catch { }
+        }
+        return @{ status = $status; body = $body; error = $_.Exception.Message }
+    }
+}
+
+# 错误体里最有用的一小段：优先 JSON 的 code/message/error，否则截断文本。
+function Get-BodyHint([string]$Body) {
+    if ([string]::IsNullOrWhiteSpace($Body)) { return '' }
+    try {
+        $parsed = $Body | ConvertFrom-Json
+        foreach ($name in @('code', 'message', 'error', 'detail')) {
+            $value = $parsed.$name
+            if (-not [string]::IsNullOrWhiteSpace([string]$value)) { return [string]$value }
+        }
+    } catch { }
+    $trimmed = $Body.Trim() -replace '\s+', ' '
+    if ($trimmed.Length -gt 160) { return $trimmed.Substring(0, 160) }
+    return $trimmed
 }
 
 function Reset-Fixtures {
@@ -116,8 +159,10 @@ $script:failures = @()
 Write-Host "`n=== 1/2 JVM 判据卡（脚本化 LLM，0 token） ===" -ForegroundColor Cyan
 Push-Location $root
 try {
+    # 每个 -D 参数单独加引号：PowerShell 5.1/7 把带 `=` 且含点号的裸参数传给 mvnw.cmd 时会拆词，
+    # 例如 -Dsurefire.failIfNoSpecifiedTests=false 变成两个 token，Maven 报 Unknown lifecycle phase。
     $jvmLog = & "$root\mvnw.cmd" -B -ntp -pl shoppilot-gateway -am `
-        -Dtest=SupervisorCardTest -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false test
+        '-Dtest=SupervisorCardTest' '-DfailIfNoTests=false' '-Dsurefire.failIfNoSpecifiedTests=false' test
     $jvmExit = $LASTEXITCODE
 } finally {
     Pop-Location
@@ -248,26 +293,75 @@ Write-Host ("审批时延：均值 {0}，中位数 {1}，最大 {2}" -f `
 Write-Host ("审计完整性：{0}/{1}；缺失退款单：{2}" -f `
     $complete, $reviewed, $(if ($missingIds.Count -eq 0) { '无' } else { $missingIds -join '、' }))
 
-$agentSummaryStatus = $null
-try {
-    Invoke-Json 'Get' "$BaseUrl/api/v1/support/ops/operations/summary?days=7" `
-        @{ Authorization = "Bearer $agentToken" } $null 30 | Out-Null
-    $agentSummaryStatus = 200
-    $script:failures += 'AGENT 读运营 summary 未被拒绝'
-} catch {
-    $agentSummaryStatus = [int]$_.Exception.Response.StatusCode.value__
-    if ($agentSummaryStatus -ne 403) {
-        $script:failures += "AGENT 读运营 summary 期望 403，实际 $agentSummaryStatus"
+Write-Host "`n=== 鉴权矩阵（GET /api/v1/support/ops/operations/summary?days=7） ===" -ForegroundColor Cyan
+$opsSummaryUrl = "$BaseUrl/api/v1/support/ops/operations/summary?days=7"
+$authRows = @()
+$adminSummary = $null
+
+$authSpecs = @(
+    @{ case = 'adminBearer'; label = 'ADMIN Bearer'; expected = 200; headers = @{ Authorization = "Bearer $adminToken" } },
+    @{ case = 'agentBearer'; label = 'AGENT Bearer'; expected = 403; headers = @{ Authorization = "Bearer $agentToken" } }
+)
+if ($opsToken) {
+    # 「仅 X-Ops-Token」按契约 v1.2 只要求非 200：AuthFilter 的既有前置 401 与拦截器 403 都算通过，记录实际码。
+    $authSpecs += @{ case = 'opsTokenOnly'; label = '仅 X-Ops-Token（无 Bearer）'; expected = $null; headers = @{ 'X-Ops-Token' = $opsToken } }
+    $authSpecs += @{ case = 'opsTokenAgent'; label = 'X-Ops-Token + AGENT Bearer'; expected = 403; headers = @{ 'X-Ops-Token' = $opsToken; Authorization = "Bearer $agentToken" } }
+}
+
+foreach ($spec in $authSpecs) {
+    $probe = Invoke-StatusProbe $opsSummaryUrl $spec.headers
+    $expectedLabel = if ($null -eq $spec.expected) { '非 200' } else { [string]$spec.expected }
+    if ($null -eq $probe.status) {
+        $row = [pscustomobject][ordered]@{
+            case = $spec.case
+            label = $spec.label
+            expected = $expectedLabel
+            actual = $null
+            pass = $false
+            detail = "探测失败：$($probe.error)"
+        }
+        $script:failures += "鉴权矩阵 $($spec.label)：$($row.detail)"
+    } else {
+        $pass = if ($null -eq $spec.expected) { $probe.status -ne 200 } else { $probe.status -eq [int]$spec.expected }
+        $row = [pscustomobject][ordered]@{
+            case = $spec.case
+            label = $spec.label
+            expected = $expectedLabel
+            actual = [int]$probe.status
+            pass = $pass
+            detail = Get-BodyHint $probe.body
+        }
+        if (-not $pass) {
+            $script:failures += "鉴权矩阵 $($spec.label)：期望 $expectedLabel，实际 $($probe.status)"
+        }
+        if ($spec.case -eq 'adminBearer' -and $probe.status -eq 200) {
+            try { $adminSummary = $probe.body | ConvertFrom-Json } catch { $adminSummary = $null }
+        }
+    }
+    $authRows += $row
+    $actualText = if ($null -eq $row.actual) { '—' } else { [string]$row.actual }
+    $verdict = if ($row.pass) { 'PASS' } else { 'FAIL' }
+    Write-Host ("  {0,-30} 期望 {1,-6} 实际 {2,-6} {3}" -f $row.label, $row.expected, $actualText, $verdict)
+}
+
+if (-not $opsToken) {
+    foreach ($skipped in @(
+        @{ case = 'opsTokenOnly'; label = '仅 X-Ops-Token（无 Bearer）'; expected = '非 200' },
+        @{ case = 'opsTokenAgent'; label = 'X-Ops-Token + AGENT Bearer'; expected = '403' }
+    )) {
+        $authRows += [pscustomobject][ordered]@{
+            case = $skipped.case
+            label = $skipped.label
+            expected = $skipped.expected
+            actual = 'skipped'
+            pass = $null
+            detail = '未配置 SHOPPILOT_OPS_TOKEN，跳过'
+        }
+        Write-Host ("  {0,-30} 期望 {1,-6} 实际 skipped（未配置，跳过）" -f $skipped.label, $skipped.expected)
     }
 }
 
-$adminSummary = $null
-try {
-    $adminSummary = Invoke-Json 'Get' "$BaseUrl/api/v1/support/ops/operations/summary?days=7" `
-        @{ Authorization = "Bearer $adminToken" } $null 30
-} catch {
-    $script:failures += "ADMIN 读运营 summary 失败：$($_.Exception.Message)"
-}
+$agentSummaryStatus = ($authRows | Where-Object { $_.case -eq 'agentBearer' } | Select-Object -First 1).actual
 
 if ($complete -lt $reviewed) {
     $script:failures += "审计完整性未达标：$complete/$reviewed"
@@ -298,6 +392,11 @@ $summary = [ordered]@{
         }
         scenarios = $rows
         agentSummaryStatus = $agentSummaryStatus
+        authMatrix = [ordered]@{
+            endpoint = '/api/v1/support/ops/operations/summary?days=7'
+            opsTokenConfigured = [bool]$opsToken
+            rows = @($authRows)
+        }
         adminSummary = $adminSummary
     }
     failures = $script:failures
@@ -334,7 +433,22 @@ $report += @(
     '',
     "审批时延：均值 $latencyMean s，中位数 $latencyMedian s，最大 $latencyMax s。",
     "审计完整性：$complete/$reviewed；缺失退款单：$($missingIds -join '、')。",
-    "AGENT 读运营 summary：HTTP $agentSummaryStatus（期望 403）。",
+    '',
+    '## 鉴权矩阵',
+    '',
+    '`GET /api/v1/support/ops/operations/summary?days=7`（契约 v1.2 AC1：核心不变量是不得 200）',
+    '',
+    '| 凭据 | 期望 | 实际 | 判定 | 说明 |',
+    '| --- | --- | --- | --- | --- |'
+)
+foreach ($row in $authRows) {
+    $actualText = if ($null -eq $row.actual) { '—' } else { [string]$row.actual }
+    $verdict = if ($null -eq $row.pass) { 'skipped' } elseif ($row.pass) { 'PASS' } else { 'FAIL' }
+    $report += "| $($row.label) | $($row.expected) | $actualText | $verdict | $($row.detail) |"
+}
+$report += @(
+    '',
+    $(if ($opsToken) { '- `SHOPPILOT_OPS_TOKEN` 已配置：四项全部实测。' } else { '- `SHOPPILOT_OPS_TOKEN` 未配置，跳过「仅 X-Ops-Token」与「X-Ops-Token + AGENT Bearer」两项，不判失败（契约 v1.2 AC10）。' }),
     '',
     '## 口径与边界',
     '',

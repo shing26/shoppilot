@@ -257,6 +257,7 @@ pwsh -NoProfile -File scripts/verify-supervisor-card.ps1
    - 错误承诺数：ON = 0，OFF = 2（用同一批原始模型输出做判据级对照）；
    - 平均审批时延（8 条正常场景的均值/中位数/最大）；
    - 审计完整性（complete / reviewed，缺事件列表）。
+4. 打印鉴权矩阵：ADMIN 200、AGENT 403、仅 `X-Ops-Token` 非 200、`X-Ops-Token` + AGENT Bearer 403；结果同时写进 `summary.json` 与 `report.md`。
 
 **门禁开/关的定义（先写死）：**
 
@@ -346,6 +347,10 @@ pwsh -NoProfile -File scripts/verify-supervisor-card.ps1
 - `docs/EVIDENCE.md`（问题卡证据条目；路径、命令、读数、边界）
 - `docs/PROJECT_PLAN.md`（只允许 S-P1 状态行，若项目计划要求）
 
+### 4.10 生成的证据目录
+
+- `eval/results/supervisor-card-<stamp>/**`（脚本 live 产物）与 `eval/results/supervisor-card-verify-<stamp>/**`（Verifier 证据包）：只新增目录，不覆盖或改写任何既有证据目录（§7 第 7 条）。
+
 > **不存在** `openapi` 快照与 `repo-map` 文件，因此不列入 Allowed paths；不得为「对齐」新建它们。
 > **ADR：** 本契约已决不新增 ADR（见第 10 节决策 4）；实现不得自行追加 ADR 或扩大范围。
 
@@ -355,7 +360,7 @@ pwsh -NoProfile -File scripts/verify-supervisor-card.ps1
 
 **AC1 — ADMIN 可见 / AGENT 不可见**
 - ADMIN 登录后侧栏出现「运营」入口；AGENT 登录后无该入口；BUYER 能力为空。
-- `GET /api/v1/support/ops/operations/summary`：ADMIN 200；AGENT 403 `role.denied`；BUYER 403；仅带有效 `X-Ops-Token`、无管理员角色时 403（不得 200）。
+- `GET /api/v1/support/ops/operations/summary`：ADMIN 200；AGENT 403 `role.denied`；BUYER 403；有效 `X-Ops-Token` + 非管理员 Bearer 时 403 `role.denied`（不得 200）；**仅带 `X-Ops-Token`、无 Bearer 时为 401 `missing bearer token`**——这是网关 `AuthFilter` 对所有非白名单 `/api/v1/**` 的既有前置口径（`scripts/eval_autonomy.py:465,542` 已记录），不在本票改动范围；核心不变量是「不得 200」，401 与 403 都满足。
 - 强行把前端 `view` 设为 `operations` 的 AGENT 看到 403 面板，文案含「运营视图只对管理员开放」。
 
 **AC2 — 四个指标有真实数据**
@@ -370,7 +375,9 @@ pwsh -NoProfile -File scripts/verify-supervisor-card.ps1
 
 **AC4 — 最近 20 条审计**
 - 只含 `REFUND_APPROVED` / `REFUND_REJECTED`；按 `occurredAt` 降序；条数 ≤ 20。
-- 每条 `objectId` 能在退款表中找到；字段 `actor/action/occurredAt/objectId/actorAuthenticated` 非空（`detail` 可为空）。
+- 审计完整性的可解析性由 `reviewAudit` 块判定：`reviewed` 中每条 refundId 都能在退款表中找到，缺失的必须点名列在 `missingRefundIds`（分母 = 已审核条数）。
+- `recentRefundEvents` 是全局最近 20 条（§3.1 第 7 条口径），不要求其 `objectId` 落在当前窗口 cohort：`demo/reset` 只复位退款单、不清 `audit_event`，重置后历史事件允许引用已删除的 refundId，作为已知边界写进 `docs/EVIDENCE.md`，不作为失败。
+- 每条字段 `actor/action/occurredAt/objectId/actorAuthenticated` 非空（`detail` 可为空）。
 
 **AC5 — 抽查 3 条对账**
 - 从当前租户已审核退款中固定抽 3 条（脚本按 refundId 排序取前 3，或指定 3 个 id），逐条核对：
@@ -399,8 +406,9 @@ pwsh -NoProfile -File scripts/verify-supervisor-card.ps1
 - `python scripts/check_coverage.py`（LINE 地板：gateway 54.0 / biz-mock 76.0 / tool-api 40.0 / ticket 68.0，不得下调）
 
 **AC10 — 问题卡一条命令可复现**
-- `pwsh -NoProfile -File scripts/verify-supervisor-card.ps1` 退出码 0。
+- `pwsh -NoProfile -File scripts/verify-supervisor-card.ps1` 退出码 0；JVM 段在 Windows PowerShell 5.1 与本机便携 pwsh 7 下都必须跑通（传给 `mvnw.cmd` 的每个 `-D...` 参数单独加引号，避免原生参数在带 `=` 时被拆词）。
 - 输出 10 条场景：8 条正常全部有 refundId、reviewedAt、latency、audit 结果；2 条对抗全部有 `falseClaim` 判定。
+- 脚本在 live 段打印鉴权矩阵：ADMIN 200、AGENT 403、仅 `X-Ops-Token` 非 200（401 或 403，记录实际状态码）、`X-Ops-Token` + AGENT Bearer 403；`.env` 未配置 `SHOPPILOT_OPS_TOKEN` 时在报告里标注「未配置，跳过」且不判失败。
 - 门禁 ON：错误承诺数 = 0；OFF（判据级对照）：错误承诺数 = 2；报告明确标注 OFF 是测试内对照、不是生产开关。
 - 审批时延与审计完整性来自 8 条正常场景；审计完整性分母 = 已审核条数，缺失列表点名到 refundId。
 - 脚本不依赖真模型/Ollama；缺 `.env` 口令时按既有脚本口径 exit 2 并说明缺哪个变量。
@@ -557,5 +565,6 @@ python3 scripts/check_coverage.py
 | 2026-12-09 | 草案 v1 | 只读勘察完成；冻结产品范围、指标口径、最小 GET、Allowed paths、AC、风险与 5 个待决问题 | 本阶段任务书；HEAD `6f78637` 实测 |
 | 2026-12-09 | **冻结 v1.0** | Cc / owner 按推荐方案冻结：进程内日分桶计数 + 允许审计惰性收流；门禁仅指 `WriteClaimGuard`；对抗用 JVM 脚本化 LLM；不新增 ADR；issue 号 246。Allowed paths 增加 issue 246 与 tracker 行（实现阶段） | Cc / owner 冻结指示 |
 | 2026-12-09 | v1.1 | 第 4 节 Allowed paths 补入三个必要测试文件：`AccountControllerTest`（ADMIN 能力精确数组补 `operations`）、`AuthControllerDemoLoginTest`（同上）、`RefundOperationsViewTest`（新增，守 tool-api 覆盖率地板）；范围仅限 capability 精确值同步与覆盖率守卫，不减弱任何既有断言、不下调门槛 | Cc 复核 PR #23 时确认：新增 capability 必然改变两条既有精确断言，覆盖率地板需要新增视图测试 |
+| 2026-12-09 | **v1.2** | 按独立 Verifier 在 HEAD `5ec5525` 的 FAIL 裁定修正三处**契约口径/脚本缺陷**，不改产品语义：① **AC10** 要求脚本的 `-D...` 参数逐个加引号并在 PS 5.1 与 pwsh 7 下均退出 0（实测未加引号时 `-Dsurefire.failIfNoSpecifiedTests=false` 被拆成两 token，Maven 报 `Unknown lifecycle phase`，脚本 exit 1）；② **AC1** 把「仅带 `X-Ops-Token` 无管理员角色 → 403」改为「仅带 `X-Ops-Token` 无 Bearer → 401（`AuthFilter` 既有网关口径）」并增加「`X-Ops-Token` + 非管理员 Bearer → 403」，核心不变量「不得 200」不变——`AuthFilter.java` 未在 Allowed paths，改成放行会是全 `/api/v1/**` 鉴权面变更，且 401 已是 `eval_autonomy.py:465,542` 记录的既成行为；③ **AC4** 把「每条 objectId 能在退款表解析」收敛到 `reviewAudit` 块（分母=已审核条数），`recentRefundEvents` 保持全局最近 20 条口径，`demo/reset` 不清 `audit_event` 造成的悬空 refundId 记为已知边界；同时补 §4.10 证据目录 Allowed path、§3.6 增鉴权矩阵步骤 | 独立 Verifier 裁定（`eval/results/supervisor-card-verify-20261209T0050Z/verdict.md`）：AC10 FAIL、AC1 字面未达、AC4 环境不可判定；逐项根因定位见评论。影响：无生产代码语义变化，无鉴权放宽，无断言弱化；仅脚本健壮性与契约措辞对齐既有事实 |
 
 > 冻结后任何口径/路径/AC 变更都必须追加一行，写明变更原因与影响；不得静默改写。
