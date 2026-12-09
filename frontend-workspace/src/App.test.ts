@@ -24,16 +24,25 @@ vi.mock('./api', async (importOriginal) => {
     listTickets: vi.fn(),
     takeoverConversation: vi.fn(),
     releaseConversation: vi.fn(),
+    listChannelConversations: vi.fn(),
+    streamChannelConversations: vi.fn(),
+    publishRevision: vi.fn(),
+    rejectRevision: vi.fn(),
   }
 })
 
 import App from './App.vue'
 import SideNav from './components/SideNav.vue'
 import {
+  listChannelConversations,
   listTickets,
+  publishRevision,
+  rejectRevision,
   releaseConversation,
+  streamChannelConversations,
   takeoverConversation,
   type ChannelConversation,
+  type KnowledgeRevision,
 } from './api'
 import type { Ticket } from './types'
 
@@ -160,6 +169,10 @@ function restoreGlobal(key: keyof typeof ORIGINAL): void {
 const listTicketsMock = vi.mocked(listTickets)
 const takeoverMock = vi.mocked(takeoverConversation)
 const releaseMock = vi.mocked(releaseConversation)
+const listConversationsMock = vi.mocked(listChannelConversations)
+const streamMock = vi.mocked(streamChannelConversations)
+const publishMock = vi.mocked(publishRevision)
+const rejectMock = vi.mocked(rejectRevision)
 
 function ticket(overrides: Partial<Ticket> = {}): Ticket {
   return {
@@ -219,6 +232,18 @@ interface AppState {
   conversationNote: string
   conversationError: string
   runConversation: (action: 'takeover' | 'release') => Promise<void>
+  // B13：反馈定位、SSE 补拉、修订二次确认。
+  view: string
+  locateFeedbackId: string
+  locateSeq: number
+  openFeedbackReview: (feedbackId: string) => void
+  startConversationStream: () => void
+  stopConversationStream: () => void
+  revisionAction: { kind: 'publish' | 'reject'; revisionId: string } | null
+  revisionActionError: string
+  requestRevisionAction: (kind: 'publish' | 'reject', revisionId: string) => void
+  closeRevisionAction: () => void
+  confirmRevisionAction: () => Promise<void>
 }
 
 let app: ReturnType<typeof renderer.createApp> | null = null
@@ -278,6 +303,11 @@ beforeEach(() => {
   listTicketsMock.mockReset()
   takeoverMock.mockReset()
   releaseMock.mockReset()
+  listConversationsMock.mockReset()
+  streamMock.mockReset()
+  publishMock.mockReset()
+  rejectMock.mockReset()
+  listConversationsMock.mockResolvedValue({ status: 200, body: { conversations: [] } })
 })
 
 afterEach(() => {
@@ -482,5 +512,171 @@ describe('接管/释放回执如实反映通知是否送达（B10-A）', () => {
 
     expect(state().conversationError).not.toBe('')
     expect(state().conversationNote).toBe('')
+  })
+})
+
+function revision(overrides: Partial<KnowledgeRevision> = {}): KnowledgeRevision {
+  return {
+    id: 'rev-1',
+    tenantId: 'T001',
+    feedbackId: 'fb-1',
+    title: '七天无理由退货的适用范围',
+    body: '正文',
+    intent: 'POLICY_RETURN',
+    domain: 'ECOMMERCE',
+    scope: 'SHOP',
+    status: 'PUBLISHED',
+    createdAt: '2026-09-01T10:00:00Z',
+    publishedAt: '2026-09-02T10:00:00Z',
+    rejectedAt: null,
+    ...overrides,
+  }
+}
+
+describe('工单跳知识视图定位反馈（B13）', () => {
+  it('openFeedbackReview 写入定位 id 并递增 seq，可对同一 id 重复触发', async () => {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [] })
+    mountApp()
+    await settle()
+
+    state().openFeedbackReview('fb-9')
+    await settle()
+
+    expect(state().locateFeedbackId).toBe('fb-9')
+    expect(state().locateSeq).toBe(1)
+    expect(state().view).toBe('knowledge')
+
+    state().openFeedbackReview('fb-9')
+    await settle()
+
+    // 同一个反馈再点一次也要重新定位：源值靠 locateSeq 变化。
+    expect(state().locateFeedbackId).toBe('fb-9')
+    expect(state().locateSeq).toBe(2)
+  })
+})
+
+describe('渠道 SSE 断线补拉会话列表（B13）', () => {
+  it('流自然结束后补拉一次；显式 stop 不补拉', async () => {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [] })
+    mountApp()
+    await settle()
+
+    state().session = { capabilities: ['conversations'] }
+
+    let endStream: (() => void) | null = null
+    streamMock.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      endStream = resolve
+    }))
+
+    state().startConversationStream()
+    await settle()
+    expect(streamMock).toHaveBeenCalledTimes(1)
+    // 流还开着，断线补拉尚未发生（挂载时也没有发起过列表请求）。
+    expect(listConversationsMock).not.toHaveBeenCalled()
+
+    endStream!()
+    await settle()
+    await settle()
+
+    expect(listConversationsMock).toHaveBeenCalledTimes(1)
+
+    // 第二次启动后显式 stop：流被 abort，finally 走提前返回，不补拉。
+    streamMock.mockImplementationOnce((_session, _onConversation, signal) => new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => resolve())
+    }))
+    state().startConversationStream()
+    await settle()
+    state().stopConversationStream()
+    await settle()
+    await settle()
+
+    expect(listConversationsMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('修订发布/驳回先二次确认（B13）', () => {
+  it('a) 发布：开框不调 API，确认后调用一次并关框', async () => {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [] })
+    publishMock.mockResolvedValue({ status: 200, body: revision({ id: 'rev-1' }) })
+    mountApp()
+    await settle()
+
+    state().requestRevisionAction('publish', 'rev-1')
+    await settle()
+
+    expect(publishMock).not.toHaveBeenCalled()
+    expect(state().revisionAction).toEqual({ kind: 'publish', revisionId: 'rev-1' })
+
+    await state().confirmRevisionAction()
+    await settle()
+
+    expect(publishMock).toHaveBeenCalledTimes(1)
+    expect(publishMock.mock.calls[0][0]).toBe('rev-1')
+    expect(state().revisionAction).toBeNull()
+    expect(state().revisionActionError).toBe('')
+  })
+
+  it('b) 发布失败：框保持打开且框内错误非空', async () => {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [] })
+    publishMock.mockResolvedValue({ status: 409, body: { message: '已发布' } })
+    mountApp()
+    await settle()
+
+    state().requestRevisionAction('publish', 'rev-1')
+    await state().confirmRevisionAction()
+    await settle()
+
+    expect(publishMock).toHaveBeenCalledTimes(1)
+    expect(state().revisionAction).toEqual({ kind: 'publish', revisionId: 'rev-1' })
+    expect(state().revisionActionError).not.toBe('')
+  })
+
+  it('c) 驳回：同样先开框，确认后调用一次并关框', async () => {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [] })
+    rejectMock.mockResolvedValue({ status: 200, body: revision({ id: 'rev-2', status: 'REJECTED', publishedAt: null, rejectedAt: '2026-09-03T10:00:00Z' }) })
+    mountApp()
+    await settle()
+
+    state().requestRevisionAction('reject', 'rev-2')
+    await settle()
+    expect(rejectMock).not.toHaveBeenCalled()
+    expect(state().revisionAction).toEqual({ kind: 'reject', revisionId: 'rev-2' })
+
+    await state().confirmRevisionAction()
+    await settle()
+
+    expect(rejectMock).toHaveBeenCalledTimes(1)
+    expect(rejectMock.mock.calls[0][0]).toBe('rev-2')
+    expect(state().revisionAction).toBeNull()
+  })
+
+  it('d) 驳回失败：框保持打开且框内错误非空', async () => {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [] })
+    rejectMock.mockResolvedValue({ status: 409, body: { message: '已驳回' } })
+    mountApp()
+    await settle()
+
+    state().requestRevisionAction('reject', 'rev-2')
+    await state().confirmRevisionAction()
+    await settle()
+
+    expect(rejectMock).toHaveBeenCalledTimes(1)
+    expect(state().revisionAction).toEqual({ kind: 'reject', revisionId: 'rev-2' })
+    expect(state().revisionActionError).not.toBe('')
+  })
+
+  it('e) 模板把发布/驳回事件接到确认请求，不直连 API', () => {
+    // 根组件以 SSR 形态编译：模板里的 `@publish` / `@reject` 接线在 ssrRender 源码里可见。
+    // 这条断言防的是「绕过确认框、把按钮直接接回 API」的回退。
+    const handler = (App as unknown as { ssrRender?: unknown }).ssrRender
+    expect(typeof handler).toBe('function')
+    const source = String(handler)
+    // 事件处理器必须指向确认请求；直连 publishKnowledgeRevision 就是绕过了确认框。
+    expect(source).toContain('onPublish: ($event) => $setup.requestRevisionAction("publish", $event)')
+    expect(source).toContain('onReject: ($event) => $setup.requestRevisionAction("reject", $event)')
+    expect(source).not.toContain('onPublish: $setup.publishKnowledgeRevision')
+    expect(source).not.toContain('onReject: $setup.rejectKnowledgeRevision')
+    // 确认框本身也必须挂在模板里。
+    expect(source).toContain('RevisionConfirmDialog')
   })
 })
