@@ -1,0 +1,205 @@
+{
+  "environment": {
+    "gateway": "http://127.0.0.1:8082",
+    "bizmock": "http://127.0.0.1:8091"
+  },
+  "checks": {
+    "capabilities": {
+      "admin": [
+        "tickets",
+        "conversations",
+        "refunds",
+        "knowledge",
+        "quality",
+        "operations",
+        "channels",
+        "tenants"
+      ],
+      "agent": [
+        "tickets",
+        "conversations",
+        "refunds",
+        "knowledge",
+        "quality"
+      ],
+      "buyer": []
+    },
+    "ac1_auth_matrix": {
+      "admin_bearer": {
+        "status": 200
+      },
+      "agent_bearer": {
+        "status": 403,
+        "code": "role.denied"
+      },
+      "buyer_bearer": {
+        "status": 403,
+        "code": "role.denied"
+      },
+      "ops_token_only": {
+        "status": 401
+      },
+      "ops_token_agent": {
+        "status": 403,
+        "code": "role.denied"
+      }
+    },
+    "ac2_pending": {
+      "summary_pendingRefunds": 2,
+      "bizmock_pending_len": 2,
+      "gateway_pending_len": 2,
+      "funnel": {
+        "proposed": 2,
+        "released": 0,
+        "rejected": 0,
+        "pending": 2
+      },
+      "averageReviewSeconds": null,
+      "guardBlocks": {
+        "today": 0,
+        "semantics": "process_local_day",
+        "processStartedAt": "2026-12-09T04:33:07.441Z"
+      },
+      "applied": {
+        "90001": {
+          "apply_status": 200,
+          "refundId": "17",
+          "createdAt": "2026-12-09T04:36:49.297212Z"
+        },
+        "90002": {
+          "apply_status": 200,
+          "refundId": "18",
+          "createdAt": "2026-12-09T04:36:49.337921100Z"
+        }
+      }
+    },
+    "ac3_funnel": {
+      "funnel": {
+        "proposed": 3,
+        "released": 2,
+        "rejected": 1,
+        "pending": 0
+      },
+      "identity_holds": true,
+      "generatedAt": "2026-12-09T04:36:50.568437700Z",
+      "windowStart": "2026-12-02T04:36:50.568437700Z",
+      "windowDays": 7,
+      "windowStart_minus_generatedAt_days": 7.0,
+      "clamp_days0": 1,
+      "clamp_days99": 30
+    },
+    "ac4_recent": {
+      "count": 19,
+      "only_refund_actions": true,
+      "descending": true,
+      "fields_nonempty": true,
+      "reviewAudit": {
+        "missing": 0,
+        "reviewed": 3,
+        "complete": 3,
+        "missingRefundIds": []
+      },
+      "sample_objectIds": [
+        "21",
+        "20",
+        "19",
+        "16",
+        "15",
+        "14"
+      ]
+    },
+    "ac5_samples": {
+      "samples": [
+        {
+          "refundId": "19",
+          "expected_status": "REJECTED",
+          "review_response_status": "REJECTED",
+          "audit_present": true,
+          "actorAuthenticated": true,
+          "occurredAt": "2026-12-09T04:36:49.585930Z",
+          "createdAt": "2026-12-09T04:36:49.522679500Z",
+          "latencySeconds": 0.063
+        },
+        {
+          "refundId": "20",
+          "expected_status": "PROCESSING",
+          "review_response_status": "PROCESSING",
+          "audit_present": true,
+          "actorAuthenticated": true,
+          "occurredAt": "2026-12-09T04:36:50.021099Z",
+          "createdAt": "2026-12-09T04:36:49.926058300Z",
+          "latencySeconds": 0.095
+        },
+        {
+          "refundId": "21",
+          "expected_status": "PROCESSING",
+          "review_response_status": "PROCESSING",
+          "audit_present": true,
+          "actorAuthenticated": true,
+          "occurredAt": "2026-12-09T04:36:50.052715Z",
+          "createdAt": "2026-12-09T04:36:49.973019600Z",
+          "latencySeconds": 0.08
+        }
+      ],
+      "recomputed_average": 0.1,
+      "summary_average": 0.1,
+      "all_three_pass": true
+    },
+    "ac2_recompute": {
+      "average": 0.1,
+      "recomputed": 0.1,
+      "delta": 0.0,
+      "slaOverdue_summary": 0,
+      "slaOverdue_recomputed": 0,
+      "guardBlocks": {
+        "today": 0,
+        "semantics": "process_local_day",
+        "processStartedAt": "2026-12-09T04:33:07.441Z"
+      }
+    },
+    "ac6_readonly": {
+      "two_calls_equal_excluding_generatedAt": false,
+      "pending_equal": true,
+      "funnel_equal": true,
+      "review_equal": true,
+      "recent_equal": true,
+      "sla_equal": true
+    },
+    "ac12_isolation": {
+      "t2_apply_status": 200,
+      "t2_review_status": 404,
+      "t1_pending_before": 0,
+      "t1_pending_after": 0,
+      "t1_funnel_before": {
+        "proposed": 3,
+        "released": 2,
+        "rejected": 1,
+        "pending": 0
+      },
+      "t1_funnel_after": {
+        "proposed": 3,
+        "released": 2,
+        "rejected": 1,
+        "pending": 0
+      },
+      "t1_recent_contains_t2_refund": false,
+      "bm_t2_funnel": {
+        "proposed": 1,
+        "released": 0,
+        "rejected": 0,
+        "pending": 1
+      },
+      "bm_t1_funnel": {
+        "proposed": 3,
+        "released": 2,
+        "rejected": 1,
+        "pending": 0
+      }
+    }
+  },
+  "secrets_present": {
+    "demo_password": true,
+    "internal_token": true,
+    "ops_token": true
+  }
+}

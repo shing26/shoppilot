@@ -30,7 +30,8 @@ public class OpsAuthorizationInterceptor implements HandlerInterceptor {
     /** 买家只读自己的工单（列表与详情），仍按买家身份放行（票 92/93、UX-03 的契约）。 */
     static final String BUYER_SAFE_PREFIX = "/api/v1/support/ops/tickets/mine";
 
-    /** 管理员专属面：渠道凭据与店铺枚举。坐席账号不再能读写（票 221）。 */
+    /** 管理员专属面：运营视图、渠道凭据与店铺枚举。坐席账号不再能读写（票 221 / 246）。 */
+    static final String OPERATIONS_PREFIX = "/api/v1/support/ops/operations";
     static final String CHANNELS_PREFIX = "/api/v1/support/ops/channels";
     static final String TENANTS_PREFIX = "/api/v1/support/ops/tenants";
 
@@ -72,6 +73,12 @@ public class OpsAuthorizationInterceptor implements HandlerInterceptor {
         OpsAccess access = opsAccess(request);
         if (access.allowed()) {
             // 平台凭证是运维者的兜底路径；它不是 ADMIN 用户能力，也不进 capabilities。
+            // 运营视图例外：契约 §3.3 明确仅 ADMIN 账号，ops token 单独不放行。
+            if (isOperationsPath(path) && !adminOnlyAllowed(currentRole())) {
+                errors.write(response, HttpServletResponse.SC_FORBIDDEN, "role.denied",
+                        "运营视图需要管理员账号");
+                return false;
+            }
             return true;
         }
         UserRole role = currentRole();
@@ -133,7 +140,13 @@ public class OpsAuthorizationInterceptor implements HandlerInterceptor {
     }
 
     private static boolean isAdminOnly(String path) {
-        return underPrefix(path, CHANNELS_PREFIX) || underPrefix(path, TENANTS_PREFIX);
+        return isOperationsPath(path)
+                || underPrefix(path, CHANNELS_PREFIX)
+                || underPrefix(path, TENANTS_PREFIX);
+    }
+
+    private static boolean isOperationsPath(String path) {
+        return underPrefix(path, OPERATIONS_PREFIX);
     }
 
     private static boolean isPlatformOnly(String path) {
@@ -152,6 +165,7 @@ public class OpsAuthorizationInterceptor implements HandlerInterceptor {
      */
     private static boolean adminOnlyAllowed(UserRole role) {
         return role != null
+                && Capabilities.allows(role, Capabilities.OPERATIONS)
                 && Capabilities.allows(role, Capabilities.CHANNELS)
                 && Capabilities.allows(role, Capabilities.TENANTS);
     }

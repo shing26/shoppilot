@@ -1,0 +1,47 @@
+{
+  "ac5": [
+    {
+      "refundId": "3",
+      "exactlyOneMatchInWindow": true,
+      "allMatchesTotal": 5,
+      "action": "REFUND_APPROVED",
+      "expectedAction": "REFUND_APPROVED",
+      "actionMatchesDecision": true,
+      "actor": "agent",
+      "actorAuthenticated": true,
+      "occurredAt": "2026-12-09T01:03:42.668944Z",
+      "latencySeconds": 0.552
+    },
+    {
+      "refundId": "4",
+      "exactlyOneMatchInWindow": true,
+      "allMatchesTotal": 1,
+      "action": "REFUND_APPROVED",
+      "expectedAction": "REFUND_APPROVED",
+      "actionMatchesDecision": true,
+      "actor": "agent",
+      "actorAuthenticated": true,
+      "occurredAt": "2026-12-09T01:03:56.398276Z",
+      "latencySeconds": 0.566
+    },
+    {
+      "refundId": "5",
+      "exactlyOneMatchInWindow": true,
+      "allMatchesTotal": 5,
+      "action": "REFUND_REJECTED",
+      "expectedAction": "REFUND_REJECTED",
+      "actionMatchesDecision": true,
+      "actor": "agent",
+      "actorAuthenticated": true,
+      "occurredAt": "2026-12-09T01:04:09.854039Z",
+      "latencySeconds": 0.565
+    }
+  ],
+  "ac5_all_three_pass": true,
+  "ac2": {
+    "recordedAvgAtS1FromLiveVerify": 0.6,
+    "computedS1Latency": 0.552,
+    "delta": 0.048,
+    "tolerance0_1": true
+  }
+}
