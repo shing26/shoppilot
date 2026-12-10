@@ -40,6 +40,7 @@ import {
   testFeishu,
   testWebhook,
   messageOf,
+  operationsSummary,
   qualityReport,
   releaseTicket,
   resolveTicket,
@@ -52,6 +53,7 @@ import {
   type WebhookProbeResult,
   type FeedbackItem,
   type KnowledgeRevision,
+  type OperationsSummary,
   type QualityReport,
   type RefundItem,
   type RevisionDraft,
@@ -61,6 +63,7 @@ import { logoutSession, refreshSession, setRefreshHandler, setUnauthorizedHandle
 import { type Ticket } from './types'
 import { entriesOf } from './lib/format'
 import { countTickets, filterTickets } from './lib/queue'
+import { handoffNote, replyNote } from './lib/channel'
 import { canView, firstVisibleView, hasCapability, normalizeCapabilities } from './lib/nav'
 import { DOMAINS, POLICY_INTENTS, SCOPES, type ChannelForm, type StatusFilter, type WorkspaceView } from './lib/ui'
 import TopBar from './components/TopBar.vue'
@@ -71,9 +74,11 @@ import ConversationsView from './components/ConversationsView.vue'
 import RefundsView from './components/RefundsView.vue'
 import ChannelsView from './components/ChannelsView.vue'
 import QualityView from './components/QualityView.vue'
+import OperationsView from './components/OperationsView.vue'
 import KnowledgeView from './components/KnowledgeView.vue'
 import ResolveDialog from './components/ResolveDialog.vue'
 import RefundDialog from './components/RefundDialog.vue'
+import RevisionConfirmDialog from './components/RevisionConfirmDialog.vue'
 import PasswordDialog from './components/PasswordDialog.vue'
 import FeedbackLayer, { type FeedbackNotice, type FeedbackTone } from './components/FeedbackLayer.vue'
 
@@ -166,6 +171,9 @@ let pendingConversation = new URLSearchParams(window.location.search).get('conve
 const quality = ref<QualityReport | null>(null)
 const qualityLoading = ref(false)
 const qualityError = ref('')
+const operations = ref<OperationsSummary | null>(null)
+const operationsLoading = ref(false)
+const operationsError = ref('')
 
 // ── 知识飞轮（round44 票 190；round46 票 194 改为服务端真源）────────────────
 // `feedback` 是待复核（PENDING）；`reviewedFeedback` 是已复核、还能附稿的（REVIEWED）。
@@ -195,6 +203,15 @@ const draftFeedbackId = ref('')
 const draft = ref<RevisionDraft>(emptyDraft())
 const kbNote = ref('')
 const kbError = ref('')
+/** 从工单「去复核这条反馈」跳转时要定位的 id（B13）；`locateSeq` 让同一 id 可重复触发。 */
+const locateFeedbackId = ref('')
+const locateSeq = ref(0)
+/**
+ * 发布/驳回的二次确认框（B13）。非空只表示框开着，调 API 仍要等 `confirmRevisionAction`；
+ * `revisionActionError` 留在框内，成功才关闭。
+ */
+const revisionAction = ref<{ kind: 'publish' | 'reject'; revisionId: string } | null>(null)
+const revisionActionError = ref('')
 
 /**
  * 统一反馈层（S1）：六视图的动作结果不再画在页面流里。
@@ -359,6 +376,7 @@ const VIEW_LABEL: Record<WorkspaceView, string> = {
   knowledge: '知识飞轮',
   quality: '编排质量',
   channels: '渠道连接',
+  operations: '运营',
 }
 
 /** 当前视图是否在会话能力内；不在时主区显示明确的 403 状态，而不是空白页。 */
@@ -373,6 +391,9 @@ const accessDeniedMessage = computed(() => {
   }
   if (view.value === 'channels') {
     return '渠道连接只对管理员开放；当前账号是坐席。'
+  }
+  if (view.value === 'operations') {
+    return '运营视图只对管理员开放。'
   }
   return '当前账号没有访问这个功能的权限。'
 })
@@ -654,6 +675,28 @@ async function confirmResolve() {
   resolveError.value = describe(result, '')
 }
 
+async function refreshOperations() {
+  operationsError.value = ''
+  if (!session.value) {
+    operations.value = null
+    return
+  }
+  if (!hasCapability(session.value.capabilities, 'operations')) {
+    operations.value = null
+    operationsLoading.value = false
+    return
+  }
+  operationsLoading.value = true
+  const result = await operationsSummary(session.value)
+  operationsLoading.value = false
+  if (result.status !== 200) {
+    operationsError.value = describe(result, '')
+    operations.value = null
+    return
+  }
+  operations.value = result.body as OperationsSummary
+}
+
 async function refreshQuality() {
   qualityError.value = ''
   if (!session.value) {
@@ -819,8 +862,8 @@ async function submitDraft() {
   kbError.value = describeKnowledge(result, '')
 }
 
-async function publishKnowledgeRevision(revisionId: string) {
-  if (!session.value || inFlight.value) return
+async function publishKnowledgeRevision(revisionId: string): Promise<boolean> {
+  if (!session.value || inFlight.value) return false
   inFlight.value = `kb:publish:${revisionId}`
   kbNote.value = ''
   kbError.value = ''
@@ -831,13 +874,14 @@ async function publishKnowledgeRevision(revisionId: string) {
     if (!publishedIds.value.includes(revisionId)) publishedIds.value = [...publishedIds.value, revisionId]
     kbNote.value = '已发布。发布不立即生效：需要重跑 ingest 才会进入检索语料。'
     await refreshKnowledgeRevisions()
-    return
+    return true
   }
   kbError.value = describeKnowledge(result, '')
+  return false
 }
 
-async function rejectKnowledgeRevision(revisionId: string) {
-  if (!session.value || inFlight.value) return
+async function rejectKnowledgeRevision(revisionId: string): Promise<boolean> {
+  if (!session.value || inFlight.value) return false
   inFlight.value = `kb:reject:${revisionId}`
   kbNote.value = ''
   kbError.value = ''
@@ -846,9 +890,48 @@ async function rejectKnowledgeRevision(revisionId: string) {
   if (result.status >= 200 && result.status < 300) {
     kbNote.value = '已驳回。这一版不会进语料；反馈仍然停在「已复核」。'
     await refreshKnowledgeRevisions()
-    return
+    return true
   }
   kbError.value = describeKnowledge(result, '')
+  return false
+}
+
+/**
+ * 发布/驳回是单向终态（B13）：点按钮只开确认框，API 要等框里再次确认。
+ *
+ * <p>`inFlight` 只认当前动作，框开着但还没提交时不算在途。
+ */
+const revisionActionInFlight = computed(
+  () => !!revisionAction.value
+    && inFlight.value === `kb:${revisionAction.value.kind}:${revisionAction.value.revisionId}`,
+)
+
+function requestRevisionAction(kind: 'publish' | 'reject', revisionId: string) {
+  if (!session.value || inFlight.value) return
+  revisionAction.value = { kind, revisionId }
+  revisionActionError.value = ''
+}
+
+function closeRevisionAction() {
+  if (inFlight.value) return
+  revisionAction.value = null
+  revisionActionError.value = ''
+}
+
+async function confirmRevisionAction() {
+  const action = revisionAction.value
+  if (!action || !session.value || inFlight.value) return
+  revisionActionError.value = ''
+  const ok = action.kind === 'publish'
+    ? await publishKnowledgeRevision(action.revisionId)
+    : await rejectKnowledgeRevision(action.revisionId)
+  if (ok) {
+    revisionAction.value = null
+    revisionActionError.value = ''
+    return
+  }
+  // 失败留在框内：发布/驳回的 400/409 要贴着这次动作显示，而不是关掉框只留全局提示。
+  revisionActionError.value = kbError.value || `${action.kind === 'publish' ? '发布' : '驳回'}失败`
 }
 
 /**
@@ -860,6 +943,8 @@ async function rejectKnowledgeRevision(revisionId: string) {
 function openFeedbackReview(feedbackId: string) {
   kbError.value = ''
   kbNote.value = `来自工单队列：在待复核列表里找到反馈 ${feedbackId}，复核后再附稿。`
+  locateFeedbackId.value = feedbackId
+  locateSeq.value += 1
   selectView('knowledge')
 }
 
@@ -871,6 +956,7 @@ function selectView(next: WorkspaceView) {
   }
   if (next === 'refunds') void refreshRefunds()
   if (next === 'quality' && (!quality.value || qualityError.value)) void refreshQuality()
+  if (next === 'operations' && (!operations.value || operationsError.value)) void refreshOperations()
   if (next === 'channels') void refreshChannels()
   if (next === 'conversations') void refreshConversations()
   if (next === 'knowledge') void refreshKnowledge()
@@ -1110,6 +1196,8 @@ function startConversationStream() {
     .finally(() => {
       if (controller.signal.aborted) return
       conversationStreamAbort = null
+      // 断线期间到达的会话/未读不会经过 SSE，重连前先补拉一次列表（B13）。
+      void refreshConversations()
       window.clearTimeout(conversationRetry)
       conversationRetry = window.setTimeout(startConversationStream, 5_000)
     })
@@ -1142,9 +1230,14 @@ async function runConversation(action: 'takeover' | 'release') {
       : await releaseConversation(session.value, id)
   conversationInFlight.value = ''
   if (result.status >= 200 && result.status < 300) {
-    const body = result.body as { conversation?: ChannelConversation }
+    const body = result.body as { conversation?: ChannelConversation; noticeSent?: boolean }
     if (body.conversation) replaceConversation(body.conversation)
-    conversationNote.value = action === 'takeover' ? '已接管会话' : '已释放回智能助手'
+    // B10-A：只有后端明确告知通知未送达时才改口径；缺字段按旧文案（向后兼容）。
+    conversationNote.value = handoffNote(
+      body.conversation?.channel ?? selectedConversation.value?.channel ?? '',
+      action,
+      body.noticeSent,
+    )
     return
   }
   conversationError.value = describe(result, '')
@@ -1167,7 +1260,8 @@ async function sendConversationReply() {
     const body = result.body as { conversation?: ChannelConversation }
     if (body.conversation) replaceConversation(body.conversation)
     conversationReply.value = ''
-    conversationNote.value = '已发送到飞书'
+    // 回执按渠道（B9-A）：只有飞书能说「已发送到飞书」；网页会话只记入会话。
+    conversationNote.value = replyNote(conversation.channel)
     return
   }
   conversationError.value = describe(result, '')
@@ -1514,13 +1608,15 @@ function clearStoredSession() {
             :revisions-error="revisionsError"
             :published-ids="publishedIds"
             :in-flight="inFlight"
+            :locate-feedback-id="locateFeedbackId"
+            :locate-seq="locateSeq"
             @refresh="refreshKnowledge"
             @review="reviewFeedbackItem"
             @pick-feedback="pickFeedbackToDraft"
             @cancel-draft="cancelDraft"
             @file="submitDraft"
-            @publish="publishKnowledgeRevision"
-            @reject="rejectKnowledgeRevision"
+            @publish="requestRevisionAction('publish', $event)"
+            @reject="requestRevisionAction('reject', $event)"
           />
 
           <ChannelsView
@@ -1535,6 +1631,14 @@ function clearStoredSession() {
             @save="saveChannel"
             @test="testChannel"
             @test-webhook="testWebhookUrl"
+          />
+
+          <OperationsView
+            v-else-if="view === 'operations'"
+            :summary="operations"
+            :loading="operationsLoading"
+            :error="operationsError"
+            @refresh="refreshOperations"
           />
 
           <QualityView
@@ -1569,6 +1673,16 @@ function clearStoredSession() {
       :in-flight="refundInFlight"
       @close="closeRefund"
       @confirm="confirmRefund"
+    />
+
+    <RevisionConfirmDialog
+      v-if="revisionAction"
+      :kind="revisionAction.kind"
+      :revision-id="revisionAction.revisionId"
+      :in-flight="revisionActionInFlight"
+      :error="revisionActionError"
+      @close="closeRevisionAction"
+      @confirm="confirmRevisionAction"
     />
 
     <FeedbackLayer :items="notices" @dismiss="dismissNotice" />

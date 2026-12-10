@@ -122,10 +122,48 @@ class OpsAuthorizationInterceptorTest {
     }
 
     @Test
-    @DisplayName("管理员可进渠道连接与店铺清单")
+    @DisplayName("坐席读运营视图 → 403，文案明确要求管理员")
+    void agentCannotReadOperations() throws Exception {
+        agent();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThat(interceptor.preHandle(request("/api/v1/support/ops/operations/summary", null),
+                response, new Object())).isFalse();
+        assertThat(response.getStatus()).isEqualTo(403);
+        String body = new String(response.getContentAsByteArray(), StandardCharsets.UTF_8);
+        assertThat(body).contains("role.denied").contains("管理员");
+    }
+
+    @Test
+    @DisplayName("买家读运营视图 → 403")
+    void buyerCannotReadOperations() throws Exception {
+        buyer();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThat(interceptor.preHandle(request("/api/v1/support/ops/operations/summary", null),
+                response, new Object())).isFalse();
+        assertThat(response.getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("有效 ops token 单独不能读运营视图：平台凭证不是 ADMIN 能力")
+    void opsTokenAloneCannotReadOperations() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThat(interceptor.preHandle(request("/api/v1/support/ops/operations/summary", "ops-token"),
+                response, new Object())).isFalse();
+        assertThat(response.getStatus()).isEqualTo(403);
+        String body = new String(response.getContentAsByteArray(), StandardCharsets.UTF_8);
+        assertThat(body).contains("role.denied").contains("管理员");
+    }
+
+    @Test
+    @DisplayName("管理员可进运营视图、渠道连接与店铺清单")
     void adminAllowsAdminSurfaces() throws Exception {
         admin();
 
+        assertThat(interceptor.preHandle(request("/api/v1/support/ops/operations/summary", null),
+                new MockHttpServletResponse(), new Object())).isTrue();
         assertThat(interceptor.preHandle(request("/api/v1/support/ops/channels", null),
                 new MockHttpServletResponse(), new Object())).isTrue();
         assertThat(interceptor.preHandle(request("/api/v1/support/ops/tenants", null),
@@ -204,6 +242,7 @@ class OpsAuthorizationInterceptorTest {
     void matrixParametersDoNotBypassAdminSurfaces() throws Exception {
         agent();
         for (String path : List.of(
+                "/api/v1/support/ops/operations/summary;x",
                 "/api/v1/support/ops/channels;x",
                 "/api/v1/support/ops/channels;x/accounts",
                 "/api/v1/support/ops/tenants;x")) {

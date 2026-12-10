@@ -11,7 +11,7 @@ export interface NavItem {
   view: WorkspaceView
   label: string
   capability: Capability
-  group: 'work' | 'insight'
+  group: 'work' | 'insight' | 'ops'
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
@@ -21,6 +21,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { view: 'knowledge', label: '知识飞轮', capability: 'knowledge', group: 'insight' },
   { view: 'quality', label: '编排质量', capability: 'quality', group: 'insight' },
   { view: 'channels', label: '渠道连接', capability: 'channels', group: 'insight' },
+  { view: 'operations', label: '运营', capability: 'operations', group: 'ops' },
 ]
 
 const AGENT_CAPABILITIES: readonly Capability[] = [
@@ -31,7 +32,12 @@ const AGENT_CAPABILITIES: readonly Capability[] = [
   'quality',
 ]
 
-const ADMIN_CAPABILITIES: readonly Capability[] = [...AGENT_CAPABILITIES, 'channels', 'tenants']
+const ADMIN_CAPABILITIES: readonly Capability[] = [
+  ...AGENT_CAPABILITIES,
+  'operations',
+  'channels',
+  'tenants',
+]
 
 const KNOWN_CAPABILITIES: readonly Capability[] = ADMIN_CAPABILITIES
 

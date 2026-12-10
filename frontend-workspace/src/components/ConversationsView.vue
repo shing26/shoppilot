@@ -8,6 +8,13 @@
 import { CONVERSATION_STATUS_LABEL, labelOf } from 'frontend-shared'
 import type { ChannelConversation } from '../api'
 import { formatTime } from '../lib/format'
+import {
+  CHANNEL_EMPTY,
+  CHANNEL_INBOX_HINT,
+  channelLabel,
+  replyActionLabel,
+  replyPlaceholder,
+} from '../lib/channel'
 
 const reply = defineModel<string>('reply', { required: true })
 
@@ -48,12 +55,12 @@ const emit = defineEmits<{
         </button>
       </div>
     </div>
-    <p class="hint">飞书会话收件箱。接管后 Agent 不再自动回复，坐席回复会直接发回飞书；新消息走 SSE 实时推送。</p>
+    <p class="hint">{{ CHANNEL_INBOX_HINT }}</p>
     <p v-if="conversationLoading" class="empty">正在读取渠道会话…</p>
 
     <div v-else class="conversation-layout">
       <section class="conversation-list">
-        <p v-if="!conversations.length" class="empty">还没有渠道会话；飞书来消息后会出现在这里。</p>
+        <p v-if="!conversations.length" class="empty">{{ CHANNEL_EMPTY }}</p>
         <button
           v-for="c in conversations"
           :key="c.conversationId"
@@ -63,7 +70,7 @@ const emit = defineEmits<{
           @click="emit('select', c.conversationId)"
         >
           <div class="conversation-top">
-            <span class="conversation-channel">{{ c.channel }}</span>
+            <span class="conversation-channel">{{ channelLabel(c.channel) }}</span>
             <span class="conversation-tags">
               <span v-if="c.unread" class="unread-pill">{{ c.unread }}</span>
               <span class="status-pill" :class="{ agent: c.status === 'AGENT' }">{{ labelOf(CONVERSATION_STATUS_LABEL, c.status) }}</span>
@@ -82,7 +89,7 @@ const emit = defineEmits<{
         <template v-if="selectedConversation">
           <header class="conversation-detail-head">
             <div>
-              <p class="eyebrow">{{ selectedConversation.channel }} · {{ selectedConversation.customerId }}</p>
+              <p class="eyebrow">{{ channelLabel(selectedConversation.channel) }} · {{ selectedConversation.customerId }}</p>
               <h2 class="mono">{{ selectedConversation.conversationId }}</h2>
             </div>
             <span class="status-pill" :class="{ agent: selectedConversation.status === 'AGENT' }">
@@ -123,9 +130,13 @@ const emit = defineEmits<{
           </ol>
 
           <div v-if="selectedConversation.status === 'AGENT'" class="conversation-reply">
-            <textarea v-model="reply" rows="3" placeholder="回复会直接发到飞书…"></textarea>
+            <textarea
+              v-model="reply"
+              rows="3"
+              :placeholder="replyPlaceholder(selectedConversation.channel)"
+            ></textarea>
             <button class="primary" type="button" :disabled="!!conversationInFlight" @click="emit('reply')">
-              {{ conversationInFlight.endsWith(':reply') ? '发送中…' : '发送到飞书' }}
+              {{ conversationInFlight.endsWith(':reply') ? '发送中…' : replyActionLabel(selectedConversation.channel) }}
             </button>
           </div>
           <p v-else class="fine">接管后可在这里回复；当前由智能助手自动应答。</p>

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import KnowledgeView from './KnowledgeView.vue'
-import type { KnowledgeRevision, RevisionDraft } from '../api'
+import type { FeedbackItem, KnowledgeRevision, RevisionDraft } from '../api'
 
 const draft: RevisionDraft = {
   title: '',
@@ -37,10 +37,10 @@ function revision(overrides: Partial<KnowledgeRevision> = {}): KnowledgeRevision
 }
 
 const baseProps = {
-  feedback: [],
+  feedback: [] as FeedbackItem[],
   feedbackLoading: false,
   feedbackError: '',
-  reviewed: [],
+  reviewed: [] as FeedbackItem[],
   reviewedTotal: 0,
   draftFeedbackId: '',
   draft,
@@ -49,6 +49,33 @@ const baseProps = {
   revisionsError: '',
   publishedIds: [] as readonly string[],
   inFlight: '',
+  locateFeedbackId: '',
+  locateSeq: 0,
+}
+
+function feedback(id: string, overrides: Partial<FeedbackItem> = {}): FeedbackItem {
+  return {
+    id,
+    verdict: 'DOWN',
+    reason: '答案没答到点上',
+    signals: '',
+    ruleIds: '',
+    ticketId: null,
+    reviewTicketId: null,
+    reviewStatus: 'PENDING',
+    createdAt: '2026-09-01T10:00:00Z',
+    ...overrides,
+  }
+}
+
+/** 取某条待复核反馈的整段 `<li>`；按 data 属性定位，避免依赖 class 拼接顺序。 */
+function reviewRowOf(html: string, id: string): string {
+  const marker = `data-feedback-id="${id}"`
+  const at = html.indexOf(marker)
+  if (at < 0) return ''
+  const start = html.lastIndexOf('<li', at)
+  const end = html.indexOf('</li>', at)
+  return html.slice(start, end)
 }
 
 function render(overrides: Partial<typeof baseProps> = {}) {
@@ -149,5 +176,32 @@ describe('KnowledgeView 发布人署名', () => {
     expect(rejectedCard.match(/<button/g) ?? []).toEqual([])
     expect(rejectedCard).not.toContain('当前账号')
     expect(rejectedCard).not.toContain('已发布，但')
+  })
+})
+
+describe('KnowledgeView 定位待复核反馈（B13）', () => {
+  it('locateFeedbackId 命中的行带 locate-target 与行标识', async () => {
+    const html = await render({
+      feedback: [feedback('fb-1'), feedback('fb-2')],
+      locateFeedbackId: 'fb-2',
+    })
+    const target = reviewRowOf(html, 'fb-2')
+
+    expect(target).toContain('locate-target')
+    expect(target).toContain('data-feedback-id="fb-2"')
+    expect(target).toContain('id="feedback-row-fb-2"')
+    expect(reviewRowOf(html, 'fb-1')).not.toContain('locate-target')
+  })
+
+  it('locateFeedbackId 为空时两行都不高亮，但行标识仍在', async () => {
+    const html = await render({
+      feedback: [feedback('fb-1'), feedback('fb-2')],
+      locateFeedbackId: '',
+    })
+
+    expect(reviewRowOf(html, 'fb-1')).not.toContain('locate-target')
+    expect(reviewRowOf(html, 'fb-2')).not.toContain('locate-target')
+    expect(html).toContain('data-feedback-id="fb-1"')
+    expect(html).toContain('data-feedback-id="fb-2"')
   })
 })

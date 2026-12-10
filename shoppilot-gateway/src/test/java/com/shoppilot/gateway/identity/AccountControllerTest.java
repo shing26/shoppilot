@@ -159,7 +159,7 @@ class AccountControllerTest {
 
         JsonNode admin = login("{\"tenantId\":\"T001\",\"username\":\"admin1\",\"password\":\"x\"}");
         assertThat(admin.path("capabilities").toString()).isEqualTo(
-                "[\"tickets\",\"conversations\",\"refunds\",\"knowledge\",\"quality\",\"channels\",\"tenants\"]");
+                "[\"tickets\",\"conversations\",\"refunds\",\"knowledge\",\"quality\",\"operations\",\"channels\",\"tenants\"]");
 
         JsonNode buyer = login("{\"tenantId\":\"T001\",\"username\":\"buyer1\",\"password\":\"x\"}");
         assertThat(buyer.path("capabilities").isArray()).isTrue();

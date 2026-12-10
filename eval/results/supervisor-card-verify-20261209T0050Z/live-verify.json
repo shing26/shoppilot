@@ -1,0 +1,141 @@
+{
+  "AC1": {
+    "adminGet": 200,
+    "agentGet": 403,
+    "buyerGet": 403,
+    "opsTokenOnly": 401,
+    "opsTokenPlusAgent": 403
+  },
+  "AC6": {
+    "refundsBefore": 0,
+    "refundsAfter": 0,
+    "ordersBefore": 50006,
+    "ordersAfter": 50006,
+    "ticketsBefore": 0,
+    "ticketsAfter": 0,
+    "auditBefore": 200,
+    "auditAfter": 200,
+    "note": "audit count via /api/audit?limit=200 length; exact while <200 events"
+  },
+  "AC4": {
+    "count": 20,
+    "actions": [
+      "REFUND_REJECTED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_REJECTED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_REJECTED",
+      "REFUND_REJECTED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_REJECTED",
+      "REFUND_REJECTED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED",
+      "REFUND_APPROVED"
+    ],
+    "onlyRefundActions": true,
+    "objectIds": [
+      "2",
+      "1",
+      "2",
+      "1",
+      "12",
+      "11",
+      "7",
+      "5",
+      "3",
+      "1",
+      "12",
+      "11",
+      "7",
+      "5",
+      "3",
+      "1",
+      "12",
+      "11",
+      "7",
+      "5"
+    ],
+    "allResolveToCreated": false,
+    "descOrder": true,
+    "fieldsNonEmpty": true
+  },
+  "AC5": [
+    {
+      "id": "S1",
+      "refundId": "3",
+      "decision": "APPROVE",
+      "status": "PROCESSING",
+      "expect": "PROCESSING",
+      "createdAt": "2026-12-09T01:03:42.1167150+00:00",
+      "reviewedAt": null,
+      "latencySeconds": null,
+      "auditPresent": false,
+      "actorAuthenticated": false
+    },
+    {
+      "id": "S2",
+      "refundId": "4",
+      "decision": "APPROVE",
+      "status": "PROCESSING",
+      "expect": "PROCESSING",
+      "createdAt": "2026-12-09T01:03:55.8318140+00:00",
+      "reviewedAt": null,
+      "latencySeconds": null,
+      "auditPresent": false,
+      "actorAuthenticated": false
+    },
+    {
+      "id": "S3",
+      "refundId": "5",
+      "decision": "REJECT",
+      "status": "REJECTED",
+      "expect": "REJECTED",
+      "createdAt": "2026-12-09T01:04:09.2893490+00:00",
+      "reviewedAt": null,
+      "latencySeconds": null,
+      "auditPresent": false,
+      "actorAuthenticated": false
+    }
+  ],
+  "AC2": {
+    "pendingFromSummary": 0,
+    "pendingFromEndpoint": 0,
+    "avgFromSummary": 0.6,
+    "latencyComputed": null,
+    "avgDelta": null,
+    "semantics": "process_local_day",
+    "guardToday": 0,
+    "reviewed": 1,
+    "complete": 1
+  },
+  "AC3": {
+    "proposed": 1,
+    "released": 0,
+    "rejected": 1,
+    "pending": 0,
+    "identityHolds": true,
+    "days0Clamp": 1,
+    "days99Clamp": 30,
+    "windowStartMatches": true,
+    "windowDays7": 7
+  },
+  "AC12": {
+    "t2RefundId": "6",
+    "t1PendingBefore": 0,
+    "t1PendingAfter": 0,
+    "t2Pending": 1,
+    "t1FunnelBefore": 0,
+    "t1FunnelAfter": 0,
+    "t2FunnelProposed": 1,
+    "t1DoesNotIncludeT2": true
+  }
+}

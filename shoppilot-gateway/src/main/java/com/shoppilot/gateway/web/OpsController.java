@@ -1,6 +1,7 @@
 package com.shoppilot.gateway.web;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shoppilot.gateway.agent.BizMockClient;
 import com.shoppilot.gateway.cache.CacheService;
@@ -19,6 +20,8 @@ import com.shoppilot.tool.Intent;
 import com.shoppilot.tool.audit.Actor;
 import com.shoppilot.tool.audit.ActorHeaders;
 import com.shoppilot.tool.identity.UserRole;
+import com.shoppilot.tool.view.RefundOperationsView;
+import io.micrometer.core.instrument.Counter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -33,10 +36,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.lang.management.ManagementFactory;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -252,6 +258,65 @@ public class OpsController {
                     : errors.entity(HttpStatus.FORBIDDEN.value(), "role.denied", "店铺清单需要管理员账号");
         }
         return forward("GET", "/api/admin/tenants", null, false);
+    }
+
+    /**
+     * 主管运营视图（S-P1 / 票 246，契约 §3.3）。
+     *
+     * <p><b>仅 ADMIN 账号</b>：拦截器把 {@code /operations} 列为管理员专属面，但有效 ops token
+     * 会在拦截器先放行，所以这里必须再做一次角色能力判定——ops token 单独不放行。
+     *
+     * <p>只读聚合：退款侧走 biz-mock 的 {@code /api/refunds/operations}，工单侧复用
+     * {@code /api/tickets} 并在网关按未解决 + 超时计；guard 计数来自进程内日分桶指标。
+     * 不写退款/订单/工单；审计收流是 biz-mock 既有读路径。
+     */
+    @GetMapping("/operations/summary")
+    public ResponseEntity<String> operationsSummary(
+            @RequestParam(defaultValue = "7") int days) {
+        if (!adminOnlyOperations()) {
+            return errors.entity(HttpStatus.FORBIDDEN.value(), "role.denied", "运营视图需要管理员账号");
+        }
+        int windowDays = Math.max(1, Math.min(days, 30));
+        ResponseEntity<String> refunds = forward("GET",
+                "/api/refunds/operations?days=" + windowDays + "&auditLimit=20", null, true);
+        if (!refunds.getStatusCode().is2xxSuccessful()) {
+            return errors.entity(HttpStatus.BAD_GATEWAY.value(), ApiError.DOWNSTREAM_UNREACHABLE,
+                    "退款运营聚合不可用");
+        }
+        ResponseEntity<String> tickets = forwardToTicket("GET", "/api/tickets", null, null);
+        if (!tickets.getStatusCode().is2xxSuccessful()) {
+            return errors.entity(HttpStatus.BAD_GATEWAY.value(), ApiError.DOWNSTREAM_UNREACHABLE,
+                    "工单队列不可用");
+        }
+        try {
+            RefundOperationsView refundView = mapper.readValue(refunds.getBody(), RefundOperationsView.class);
+            long slaOverdueTickets = countOverdueTickets(mapper.readTree(tickets.getBody()), Instant.now());
+            RefundOperationsView.Review review = refundView.review();
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("generatedAt", refundView.generatedAt());
+            body.put("windowDays", refundView.windowDays());
+            body.put("windowStart", refundView.windowStart());
+            body.put("pendingRefunds", refundView.pendingTotal());
+            body.put("averageReviewSeconds", review.averageSeconds());
+            body.put("guardBlocks", Map.of(
+                    "today", guardBlocksToday(),
+                    "semantics", "process_local_day",
+                    "processStartedAt", Instant.ofEpochMilli(
+                            ManagementFactory.getRuntimeMXBean().getStartTime())));
+            body.put("slaOverdueTickets", slaOverdueTickets);
+            body.put("refundFunnel", refundView.funnel());
+            body.put("reviewAudit", Map.of(
+                    "reviewed", review.reviewed(),
+                    "complete", review.complete(),
+                    "missing", review.missing(),
+                    "missingRefundIds", review.missingRefundIds()));
+            body.put("recentRefundEvents", refundView.recentEvents());
+            return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                    .body(mapper.writeValueAsString(body));
+        } catch (Exception failure) {
+            return errors.entity(HttpStatus.INTERNAL_SERVER_ERROR.value(), ApiError.INTERNAL_ERROR,
+                    "运营聚合读取失败：" + failure.getMessage());
+        }
     }
 
     /**
@@ -573,6 +638,49 @@ public class OpsController {
     private boolean adminOnly() {
         return TenantContext.present()
                 && Capabilities.allows(TenantContext.current().role(), Capabilities.TENANTS);
+    }
+
+    /** 运营视图只认管理员角色；有效 ops token 在拦截器会被放行，所以这里必须再判一次。 */
+    private boolean adminOnlyOperations() {
+        return TenantContext.present()
+                && Capabilities.allows(TenantContext.current().role(), Capabilities.OPERATIONS);
+    }
+
+    /** 进程内日分桶计数；跨日换 tag，重启清零（契约 §3.1）。 */
+    private long guardBlocksToday() {
+        Counter counter = registry.find("shoppilot_write_claim_blocked_total")
+                .tag("day", LocalDate.now().toString())
+                .counter();
+        return counter == null ? 0L : (long) counter.count();
+    }
+
+    /** 未解决（status != RESOLVED）且已打超时戳或 SLA 截止已过的工单数。包级可见供单测。 */
+    static long countOverdueTickets(JsonNode tickets, Instant now) {
+        if (tickets == null || !tickets.isArray()) {
+            return 0L;
+        }
+        long count = 0;
+        for (JsonNode ticket : tickets) {
+            if ("RESOLVED".equals(ticket.path("status").asText())) {
+                continue;
+            }
+            JsonNode escalatedAt = ticket.get("escalatedAt");
+            if (escalatedAt != null && !escalatedAt.isNull()) {
+                count++;
+                continue;
+            }
+            JsonNode slaDeadline = ticket.get("slaDeadline");
+            if (slaDeadline != null && !slaDeadline.isNull()) {
+                try {
+                    if (Instant.parse(slaDeadline.asText()).isBefore(now)) {
+                        count++;
+                    }
+                } catch (RuntimeException unparseable) {
+                    // 读不懂的时间戳不并入超时数；宁可少报，不凭空多报。
+                }
+            }
+        }
+        return count;
     }
 
     /** 从令牌解出操作人；没有账号（mock 令牌与老令牌）才回落到自称，并标成未认证。 */

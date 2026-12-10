@@ -6,8 +6,15 @@
  * 反向 import 组件，所以独立成一个没有运行时内容的模块。
  */
 
-/** 工作台的六个视图（ADR 0073；round44 票 190 增「知识」）。 */
-export type WorkspaceView = 'queue' | 'refunds' | 'quality' | 'channels' | 'conversations' | 'knowledge'
+/** 工作台的七个视图（ADR 0073；round44 票 190 增「知识」；S-P1 票 246 增「运营」）。 */
+export type WorkspaceView =
+  | 'queue'
+  | 'refunds'
+  | 'quality'
+  | 'channels'
+  | 'conversations'
+  | 'knowledge'
+  | 'operations'
 
 /** 队列头部的状态筛选；与后端的状态无关，是纯前端过滤。 */
 export type StatusFilter = 'ALL' | 'OPEN' | 'ASSIGNED' | 'OVERDUE'

@@ -30,12 +30,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -295,6 +297,10 @@ class PlanExecutionTest {
         assertTrue(result.trace().stream().anyMatch(step ->
                         "write-claim-blocked write-pending=applyRefund".equals(step.detail())),
                 "必须留下 write-claim-blocked 取证行");
+        var guardCounter = registry.find("shoppilot_write_claim_blocked_total")
+                .tag("day", LocalDate.now().toString()).counter();
+        assertNotNull(guardCounter, "票 246：拦截必须进日分桶计数，运营视图才有数据源");
+        assertEquals(1.0d, guardCounter.count());
         verify(bizMock, never()).call(any(), anyMap(), any());
     }
 

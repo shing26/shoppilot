@@ -78,6 +78,7 @@
 | 状态机与工具循环 | `agent/TurnOrchestrator`（入口编排、Handoff、缓存与 singleflight）、`agent/PlanExecuteHandler`（工具循环与计划）、`agent/AgentStateMachine`（Spring 装配根）、`agent/AgentState`、`agent/ToolDispatcher` |
 | 业务调用 | `agent/BizMockClient` -> `bizmock/web/ToolController` -> `bizmock/service/BizMockService` |
 | 退款审核（人工闸门） | `bizmock/web/RefundReviewController` -> `bizmock/service/BizMockService.reviewRefund`；网关代理 `web/OpsController`（`/ops/refunds/*`，B3 起 `reviewRefund` 与 `refundReviewQueue()` 均为 `staff()`-only）；调试台面板 `static/console.html`（B3 起只读；round37 前是 `static/index.html`）；坐席工作台 `static/workspace/`（B3 起可审核） |
+| 运营视图（S-P1 / 票 246） | `bizmock/service/RefundOperationsService`（近 N 天退款 cohort、漏斗、审计完整性、最近 20 条放行/驳回留痕；`GET /api/refunds/operations?days=&auditLimit=`）→ 网关 `web/OpsController.operationsSummary`（`GET /ops/operations/summary?days=`，仅 ADMIN；合并 biz-mock 聚合、`/api/tickets` 的未解决超时数与 `shoppilot_write_claim_blocked_total{day}`）→ 工作台 `frontend-workspace/src/components/OperationsView.vue` + `src/lib/operations.ts`。拦截数是进程内日分桶，重启清零；审批时延是 `audit.occurredAt - refund.createdAt` 的推导值 |
 | 知识反向沉淀（人工闸门，round43 / ADR 0078） | `bizmock/service/KnowledgeRevisionService`（附稿前置 = 反馈 `REVIEWED`；DRAFT → PUBLISHED 显式发布，驳回终态；修订表 Flyway `V10__knowledge_revisions.sql`，两侧迁移同步）；网关代理 `web/OpsController`（`/ops/feedback/{id}/review`、`/ops/feedback/{id}/revision`、`/ops/knowledge/revisions/*`，走 `guardedBizMock`：坐席角色或运维凭证取或，非资金动作）；入库侧 `ingest/KnowledgeRevisionSource`（fetch 失败即中止）+ `ingest/IngestRunner`（修订与文件语料并列切块，`sourceDoc = rev-<id>`，纪元蓝绿照旧）；活体验收 `scripts/verify-knowledge-backflow.mjs` |
 | 买家订单读面（round44 / 票 189） | 网关 `web/BuyerOrdersController`（`/api/v1/support/orders/mine`、`/{orderNo}`、`/{orderNo}/logistics`；订单号先过 `[A-Za-z0-9_-]{1,32}` 白名单再拼下游 URL，下游 404 原样传 404）→ biz-mock `web/OrderQueryController` → `BizMockService.buyerOrderDetail` / `buyerOrderLogistics`（`buyerOwned` 两个条件都必填，不复用坐席路径的整店回退；`maskPhone` 出站前脱敏）；买家页面 `frontend-buyer/src/components/OrderCard.vue` |
 | 知识飞轮产品面（round44 / 票 190） | 工作台 `frontend-workspace/src/App.vue`（反馈队列/修订列表/动作状态）+ `src/components/KnowledgeView.vue`（五步条 → 复核 → 附稿 → 发布/驳回 → ingest 提示）→ `src/api.ts`（`feedbackReviewQueue` / `reviewFeedback` / `fileRevision` / `listKnowledgeRevisions` / `publishRevision` / `rejectRevision`，基址 `/api/v1/support/ops`）→ 网关 `web/OpsController`（`/ops/feedback/review-queue`、`/ops/feedback/{id}/review`、`/ops/feedback/{id}/revision`、`/ops/knowledge/revisions[/{id}/publish|reject]`，走 `guardedBizMock`）→ `bizmock/service/KnowledgeRevisionService`。**发布不立即生效**：修订要等 `scripts/ingest.ps1` 重跑才进检索语料，页面把这句写在已发布卡上。**round46 票 194**：反馈行带 `review_ticket_id`，`markReviewed` 成功后经 `WorkItemClient.resolve` 结掉复核单（跨进程失败只 warn，真源仍是 `feedback.review_status`）；工作台刷新时并行取 `status=PENDING` 与 `status=REVIEWED`，按已附稿（非 REJECTED 修订）过滤后填「可附稿」。**round45 票 191 起**买家回答下的「有用 / 没用」是这条链的真实入口：`ChatThread` → `App.rateMessage/submitFeedback` → `api.answerFeedback()` → `POST /api/v1/support/chat/feedback`（会话 ID 随消息，不随页面） |
@@ -119,21 +120,23 @@ Playwright 三条冒烟仍只在活体环境手动跑（`scripts/run-frontend-sm
 
 | 文件 | 职责 | 状态归属 |
 | --- | --- | --- |
-| `src/App.vue`（1257 行） | 根壳：登录、六个视图的加载与动作、SSE 渠道流、通知/提示音、未读计数 | 全部 ref、请求与副作用 |
+| `src/App.vue` | 根壳：登录、七个视图的加载与动作、SSE 渠道流、通知/提示音、未读计数 | 全部 ref、请求与副作用 |
 | `components/TopBar.vue` | 品牌、当前坐席、刷新、退出 | props `who/hasSession`；emit `refresh/signOut` |
 | `components/LoginCard.vue` | 未登录整页门：一键体验（坐席/管理员）、账号口令表单 | `defineModel` 表单字段；emit `demoLogin/submit` |
-| `components/SideNav.vue` | 六个视图导航 + 三个角标（队列 / 退款 / 知识待办） | props `view/ticketCount/unread/refundCount/knowledgeCount/tenantId`；emit `select` |
+| `components/SideNav.vue` | 七个视图导航 + 三个角标（队列 / 退款 / 知识待办）；「运营」是仅 ADMIN 的第三分组 | props `view/ticketCount/unread/refundCount/knowledgeCount/tenantId`；emit `select` |
 | `components/QueueView.vue` | 队列列表（卡片）、筛选、详情栏、生命周期时间轴、领取/释放/结单；**round46 票 194**：`source=FEEDBACK_REVIEW` 且 `payload.feedbackId` 可解析时多一个「去复核这条反馈」 | props；emit `changeQueue/setFilter/select/refresh/claim/release/resolve/openRefunds/reviewFeedback` |
 | `components/RefundsView.vue` | 退款队列：金额/原因/决策路径 + 对应工单 | props `refunds/refundError/refundNote/refundInFlight/refundTickets`；emit `open` |
 | `components/ChannelsView.vue` | 渠道连接状态、凭据测试、保存 | props `channel/channelForm/...`；emit `refresh/save/test` |
 | `components/ConversationsView.vue` | 渠道会话收件箱：列表/详情/接管/回复/释放、通知与提示音开关 | `defineModel reply`；emit 接管/回复等 |
 | `components/QualityView.vue` | 编排质量报告（拦截原因、审计动作、交接上下文丢失） | props；emit `refresh` |
+| `components/OperationsView.vue` | **S-P1 票 246 运营视图**：四张指标卡、近 7 天退款漏斗、审计完整性、最近 20 条退款审计；拦截数固定标注「今日（进程内，重启清零）」 | props `summary/loading/error`；emit `refresh` |
 | `components/KnowledgeView.vue` | **票 190 知识飞轮**：五步条、待复核队列、附稿表单、修订卡（发布/驳回）、ingest 提示；**round46 票 194**：`reviewed` 改由服务端 `status=REVIEWED` 恢复（刷新不丢） | `defineModel draft`；props 反馈/修订/动作态；emit `refresh/review/pickFeedback/cancelDraft/file/publish/reject` |
 | `components/ResolveDialog.vue` | 结单确认对话框（意见必填）；**round46 票 193**：`trapDialogFocus`，初始焦点在意见框 | `defineModel note`；emit `close/confirm` |
 | `components/RefundDialog.vue` | 退款放行/驳回对话框（备注必填）；**round46 票 193**：`trapDialogFocus`，初始焦点在备注框（不落在「确认放行」） | `defineModel note`；emit `close/confirm` |
 | `src/lib/format.ts` | 纯函数：SLA、超时、比例/秒数、payload 取值 | 无状态 |
 | `src/lib/queue.ts`（round48 票 205） | 队列筛选（ALL/OPEN/ASSIGNED/OVERDUE）、优先级升序 + 时间倒序、三个 KPI 计数；`lib/queue.test.ts` 覆盖 | 纯函数 |
-| `src/lib/ui.ts` | 视图枚举、筛选枚举、渠道表单形状、**知识视图下拉选项**（政策意图/范围/行业域）与状态标签 | 无状态；选项只是下拉候选，校验仍在 biz-mock |
+| `src/lib/ui.ts` | 视图枚举（含 `operations`）、筛选枚举、渠道表单形状、**知识视图下拉选项**（政策意图/范围/行业域）与状态标签 | 无状态；选项只是下拉候选，校验仍在 biz-mock |
+| `src/lib/operations.ts` | 运营视图纯函数：拦截数语义文案、审批时延、漏斗占比、审计动作/操作者/完整性标签；`operations.test.ts` 覆盖 | 纯函数 |
 | `public/sw.js` | Web Push 接收与点击跳转；原样拷进 `static/workspace/sw.js`，改动要重建并入库 | 无状态 |
 
 ### 共享层 `frontend-shared`（`file:../frontend-shared` 接入，不是 npm workspaces）

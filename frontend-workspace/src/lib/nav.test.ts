@@ -8,7 +8,7 @@ import {
 } from './nav'
 
 describe('workspace capability navigation', () => {
-  it('管理员看到全部六个入口', () => {
+  it('管理员看到全部七个入口', () => {
     expect(visibleViews(legacyCapabilitiesForRole('ADMIN'))).toEqual([
       'queue',
       'conversations',
@@ -16,10 +16,11 @@ describe('workspace capability navigation', () => {
       'knowledge',
       'quality',
       'channels',
+      'operations',
     ])
   })
 
-  it('坐席看不到渠道连接', () => {
+  it('坐席看不到运营视图与渠道连接', () => {
     expect(visibleViews(legacyCapabilitiesForRole('AGENT'))).toEqual([
       'queue',
       'conversations',
@@ -28,7 +29,9 @@ describe('workspace capability navigation', () => {
       'quality',
     ])
     expect(canView(legacyCapabilitiesForRole('AGENT'), 'channels')).toBe(false)
+    expect(canView(legacyCapabilitiesForRole('AGENT'), 'operations')).toBe(false)
     expect(canView(legacyCapabilitiesForRole('ADMIN'), 'channels')).toBe(true)
+    expect(canView(legacyCapabilitiesForRole('ADMIN'), 'operations')).toBe(true)
   })
 
   it('买家没有任何工作台入口', () => {
@@ -49,6 +52,7 @@ describe('workspace capability navigation', () => {
       'knowledge',
       'quality',
     ])
+    expect(normalizeCapabilities(undefined, 'ADMIN')).toContain('operations')
     expect(normalizeCapabilities(undefined, 'ADMIN')).toContain('channels')
     expect(normalizeCapabilities(undefined, 'BUYER')).toEqual([])
   })
@@ -61,6 +65,10 @@ describe('workspace capability navigation', () => {
     expect(normalizeCapabilities(['quality', 'unknown', 'tickets'], 'AGENT')).toEqual([
       'quality',
       'tickets',
+    ])
+    expect(normalizeCapabilities(['operations', 'quality', 'unknown'], 'ADMIN')).toEqual([
+      'operations',
+      'quality',
     ])
   })
 })

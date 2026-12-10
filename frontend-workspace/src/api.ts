@@ -33,6 +33,7 @@ export type Capability =
   | 'refunds'
   | 'knowledge'
   | 'quality'
+  | 'operations'
   | 'channels'
   | 'tenants'
 
@@ -360,11 +361,16 @@ export async function streamChannelConversations(
   }
 }
 
+/**
+ * 接管 / 释放回执（B10-A）：后端 `ChannelInboxController` 除 `conversation` 外还返回
+ * `noticeSent`——只有飞书渠道真的推送成功才是 `true`；非飞书渠道与发送异常都是 `false`。
+ * 旧部署没有这个字段，所以声明为可选，由调用方按「未提供 = 旧文案」处理。
+ */
 export function takeoverConversation(
   session: Session,
   id: string,
-): Promise<ApiResult<{ conversation: ChannelConversation }>> {
-  return api<{ conversation: ChannelConversation }>(
+): Promise<ApiResult<{ conversation: ChannelConversation; noticeSent?: boolean }>> {
+  return api<{ conversation: ChannelConversation; noticeSent?: boolean }>(
     'POST',
     `/channel-conversations/${encodeURIComponent(id)}/takeover`,
     { token: session.token },
@@ -374,8 +380,8 @@ export function takeoverConversation(
 export function releaseConversation(
   session: Session,
   id: string,
-): Promise<ApiResult<{ conversation: ChannelConversation }>> {
-  return api<{ conversation: ChannelConversation }>(
+): Promise<ApiResult<{ conversation: ChannelConversation; noticeSent?: boolean }>> {
+  return api<{ conversation: ChannelConversation; noticeSent?: boolean }>(
     'POST',
     `/channel-conversations/${encodeURIComponent(id)}/release`,
     { token: session.token },
@@ -558,6 +564,60 @@ export interface QualityReport {
 /** 只读编排质量报表；坐席/管理员登录令牌即可读，不需要页面另填 ops token。 */
 export function qualityReport(session: Session): Promise<ApiResult<QualityReport>> {
   return api<QualityReport>('GET', '/quality/report', { token: session.token })
+}
+
+// ── 运营视图（S-P1 / 票 246）──────────────────────────────────────────────
+
+/** 退款运营审计事件：只含 REFUND_APPROVED / REFUND_REJECTED。 */
+export interface RefundOperationsEvent {
+  eventId: string
+  action: string
+  objectType?: string | null
+  objectId: string
+  refundId: string
+  actor: string
+  actorAuthenticated: boolean
+  occurredAt: string
+  detail?: string | null
+}
+
+/**
+ * 主管运营只读聚合（票 246 契约 §3.3）。
+ *
+ * <p>`guardBlocks.today` 是**进程内**按本地日期分桶的拦截数，重启清零；
+ * 页面必须按 `semantics` 渲染「今日（进程内，重启清零）」，不能写成今日全量。
+ * `averageReviewSeconds` 是「提案 → 审核完成」的推导值，不是审核员操作耗时。
+ */
+export interface OperationsSummary {
+  generatedAt: string
+  windowDays: number
+  windowStart: string
+  pendingRefunds: number
+  averageReviewSeconds: number | null
+  guardBlocks: {
+    today: number
+    semantics: string
+    processStartedAt: string
+  }
+  slaOverdueTickets: number
+  refundFunnel: {
+    proposed: number
+    released: number
+    rejected: number
+    pending: number
+  }
+  reviewAudit: {
+    reviewed: number
+    complete: number
+    missing: number
+    missingRefundIds: string[]
+  }
+  recentRefundEvents: RefundOperationsEvent[]
+}
+
+/** 只读运营聚合；仅管理员令牌可读（后端拦截器与 controller 双重判定）。 */
+export function operationsSummary(session: Session): Promise<ApiResult<OperationsSummary>> {
+  return api<OperationsSummary>('GET', '/operations/summary?days=7', { token: session.token })
 }
 
 /** 审核退款。B3 起只允许坐席/管理员账号，且责任人必须是已验签账号。 */
