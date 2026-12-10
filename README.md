@@ -56,16 +56,16 @@
 
 ## 🖥️ 产品界面
 
-从产品导航进入三个入口，共用同一套网关与身份面：买家提问、坐席处理、工程师看链路。
+首页把产品入口收敛为两个：**买家服务**（按店铺进入）与**坐席工作台**，共用同一套网关、身份与数据面。工程调试入口不再与产品入口并列，降级为页尾折叠的「维护者工具 → 运行时观测台」，只在排障时展开。
 
 <table>
 <tr>
-<td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="Aftercare 产品导航：买家端、坐席控制台、运维调试台与服务状态"></a><br/><sub><b>产品导航</b>：买家端、坐席控制台、工程调试入口与服务状态同页。</sub></td>
-<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、我的订单、我的工单与 Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、订单、工单进度与可展开的 Agent Run 在同一工作区。</sub></td>
+<td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="Aftercare 首页：买家服务与坐席工作台两个产品入口"></a><br/><sub><b>产品导航</b>：买家服务与坐席工作台两个产品入口；维护者工具折叠在页尾。</sub></td>
+<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、订单与工单侧栏、Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、可展开的 Agent Run 与「订单 / 工单」侧栏在同一工作区。</sub></td>
 </tr>
 <tr>
 <td width="50%"><a href="docs/r44-workspace-queue-desktop.png"><img src="docs/r44-workspace-queue-desktop.png" width="100%" alt="Aftercare 坐席工作台：工单队列、优先级、退款审核与编排质量"></a><br/><sub><b>坐席工作台</b>：队列、优先级、退款审核、编排质量与买家原话。</sub></td>
-<td width="50%"><a href="docs/console.png"><img src="docs/console.png" width="100%" alt="Aftercare 运维调试台：状态机时间线、故障注入、工具调用与工单队列"></a><br/><sub><b>运维调试台</b>：状态机时间线、故障注入、工具调用与工单队列。</sub></td>
+<td width="50%"><a href="docs/console.png"><img src="docs/console.png" width="100%" alt="Aftercare 维护者工具：运行时观测台的状态机时间线、故障注入、工具调用与工单队列"></a><br/><sub><b>运行时观测台</b>（维护者工具，折叠）：状态机时间线、故障注入、工具调用与工单队列。</sub></td>
 </tr>
 </table>
 

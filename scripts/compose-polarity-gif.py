@@ -22,7 +22,7 @@ HEADER_H = 54
 CAPTION_H = 36
 FOOT_H = 30
 COLUMNS = [CONSOLE_W, LOG_W]
-LABELS = ["调试台 / · 事件时间线", "网关日志 logs/gateway.log · 原始行"]
+LABELS = ["运行时观测台 / · 事件时间线", "网关日志 logs/gateway.log · 原始行"]
 
 TIMELINE = [
     (["console-ready", "log-idle"],

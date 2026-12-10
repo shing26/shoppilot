@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-BUYER_W, LOG_W, SEAT_W, PANEL_H = 500, 400, 520, 720
+BUYER_W, LOG_W, SEAT_W, PANEL_H = 500, 400, 980, 720
 PAD = 10
 HEADER_H = 54
 CAPTION_H = 36
