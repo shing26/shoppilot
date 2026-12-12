@@ -1,6 +1,6 @@
 # B14-SP 契约草案：知识修订发布即生效
 
-> **状态：草案 v2（D1–D5 已裁决；仍为契约草案，未进入实现）。** 本文件只做只读勘察与契约起草；未改产品代码、未加依赖、未起长驻服务、未跑写数据脚本、未开 PR。
+> **状态：已冻结 v1.0（2026-12-13，Cc 复核 item 200 冻结声明；契约冻结，未进入实现）。** 本文件只做只读勘察与契约起草；未改产品代码、未加依赖、未起长驻服务、未跑写数据脚本、未开 PR。
 > **基线：** 起草 worktree 初始 `HEAD = d83a629e38cbf39061c5dd73fe4a041d82b90a7d`，按 D3 已 **rebase 到 `origin/main = 5139d3fc797aa84002d01b134aebd43578aa7b0f`**（审计基准 2026-12-10；rebase 无冲突，仅本契约一个新文件，不与上游改动重叠）。**契约内所有行号均已在新 HEAD 重新实测复核**。`git fetch origin main` 成功；分支 `shing26/b14-sp`。
 > **冻结硬闸门状态：已解除（依据 owner 2026-12-13 书面裁决）。** D1 原冲突——本契约要改变的行为被 **ADR 0078 Decision 2 / Non-goals** 与 **ADR 0079 Non-goals** 明确锁定为「不做旁路单条 upsert / 不做进程内发布即生效」，并在 `.scratch/shoppilot-mvp/registered-debt.md:67`、`round44-spec-product-surface.md §3` 登记为「不执行」——已由 owner 书面裁决按 **ADR 0033 先例**：新增 ADR 0092 覆盖后再实现；0078/0079 原文不动，只加换代指针；同步 registered-debt 与 round44 spec 的「不执行」行。本轮为契约起草，ADR 0092 与这些同步改动均列入 §4 Allowed paths，**由实现轮落盘**；本草案不自行改写既有 ADR、不实现产品代码。
 
@@ -231,7 +231,7 @@
 
 **AC5 — 用户可见状态与鉴权**
 - 前端三态文案分别出现：`发布中…` / `已生效（纪元 N）` / `失败，可重试`；旧文案「需重跑 ingest」「发布不立即生效」在 allowed paths 内零残留（`grep` 断言）。
-- `POST /ops/knowledge/revisions/{id}/publish|retry`：ADMIN/坐席账号 2xx；AGENT 越权按既有 `OpsAuthorizationInterceptor` / `staff()` 口径拒绝； buyers 无入口；仅 `X-Ops-Token` 沿用既有双准入线，不放宽。
+- `POST /ops/knowledge/revisions/{id}/publish|retry`：**ADMIN 与坐席（AGENT）账号 2xx**（`UserRole.java:18` 定义 AGENT 即坐席；`OpsController.staff()` `:632-635` 放行 `AGENT || ADMIN`，知识路径不在 `PLATFORM_ONLY_PATHS` / `OPERATIONS` / `CHANNELS` / `TENANTS` 名单内，拦截器默认分支也按 `staff(role)` 放行）；**买家（BUYER）按既有 `OpsAuthorizationInterceptor` / `staff()` 口径 403**；**`X-Ops-Token` 沿用既有双准入线**（`OpsController.java:164-168` 注释「非资金动作，ops token 合法（ADR 0063），守卫与工单口同款两条准入线取或」及既有测试 `guardedBizMock` 的 `access.allowed() || staff()`），不放宽。
 - 每次 publish / retry 落审计：`PUBLISHED` 记 reviewer；生效写 `KNOWLEDGE_REVISION_EFFECTIVE`、失败写 `KNOWLEDGE_REVISION_PUBLISH_FAILED`，`objectId = revision id`，`detail` 含 `targetEpoch / kbEpoch / result`。两个新常量见 `AuditActions.java`，只增不改既有值。
 
 **AC6 — 不变量回归**
@@ -401,5 +401,6 @@ python3 scripts/check_coverage.py
 | --- | --- | --- | --- |
 | 2026-12-13 | 草案 v1 | 只读勘察完成；逐条复核 4 条审计线索（含 2 处行号修正、1 处端点落点修正、1 条标为静态推断）；冻结纵切范围、双写/纪元并发/幂等/状态/审计口径、Allowed paths、AC1-AC10、验证命令、风险与 5 个待决问题 | 本阶段任务书；HEAD `d83a629` 实测；`origin/main 5139d3f` 对照 |
 | 2026-12-13 | 草案 v2 | D1–D5 并入：D1 冻结硬闸门解除（owner 书面裁决，按 ADR 0033 先例新增 ADR 0092 覆盖 0078/0079，旧 ADR 只加指针，registered-debt / round44 spec 同步）；D2 两个审计动作由待选转正式范围（§3.1/3.3/4.4a/AC5）；D3 rebase 到 `5139d3f`，全文行号重新实测，审计线索 `:152/:335` 精确命中；D4 撤稿/删除边界写入 EVIDENCE 与 §9；D5 仓内 tracker `247-*`、GitHub issue #26。产品代码零改动 | Cc 转达 owner 2026-12-13 书面裁决；`git rebase origin/main` 无冲突 |
+| 2026-12-13 | v1.0 冻结 | AC5 鉴权口径修正：AGENT=坐席故 2xx，买家 403，X-Ops-Token 沿用双准入线；其余条款与草案 v2 一致 | Cc 复核（依据 `UserRole.java:18`、`OpsController.java:632-635`、`OpsAuthorizationInterceptor` 默认分支）；item 200 冻结声明 |
 
 > 冻结后任何口径 / 路径 / AC 变更都必须追加一行，写明原因与影响；不得静默改写。
