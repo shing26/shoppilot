@@ -1,5 +1,9 @@
 # round43 开轮依据：知识反向沉淀咬合（登记第 8 项转执行）
 
+> **Superseded by [ADR 0092](0092-knowledge-publish-immediate.md)**（owner 2026-12-13 书面裁决）：Decision 2
+> （「发布稿走语料源扩展、不做旁路单条 upsert」）与「不做进程内 ingest 触发」Non-goal 被 0092 覆盖——
+> 改为持 `shoppilot:kb:publish:lock` 的单条双写 + 纪元绑定即生效。本 ADR 结论原文保留不动。
+
 Date: 2026-11-01　Status: **Accepted**（2026-11-01 所有者点名执行）
 Owner basis: **所有者政策覆盖**（ADR 0033/0044/0046 先例）。round19 登记第 8 项自己的触发线
 （ADR 0039 第 19 行「显式评分覆盖率达到可观测水平」）**未到**——演示口径下显式评分覆盖率仍然很低，
