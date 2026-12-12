@@ -860,7 +860,7 @@ ADR [`0092`](adr/0092-knowledge-publish-immediate.md) 覆盖 ADR 0078 Decision 2
 - 新增/定向：`KnowledgePublishServiceTest` 9、`KbEpochTest` 5、`IngestRunnerPublishRaceTest` 1、
   `OpsControllerKnowledgePublishTest` 7、`KnowledgeRevisionPublishStateTest` 6，全绿。
 - 文档门禁：`gen_status.py --check`、`verify_doc_truth.py`（963/162 与 README/TUNING/STATUS 一致）、
-  `check_doc_links.py`（130 files / 290 links）、`check_coverage.py` 全 exit 0。
+  `check_doc_links.py`（130 files / 292 links）、`check_coverage.py` 全 exit 0。
 - 前端：`npm ci` / `npm run typecheck` / `npm test` / `npm run build` 全绿；静态产物已重打并提交。
 - `scripts/check-ps-syntax.ps1`：43 files / 0 errors（本机 PATH 无 pwsh，用仓库内便携 7.4.6，
   与契约字面命令的偏差见下）。
