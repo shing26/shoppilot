@@ -1,8 +1,10 @@
 # B14-SP 契约草案：知识修订发布即生效
 
-> **状态：草案 v1（未冻结）。** 本文件只做只读勘察与契约起草；未改产品代码、未加依赖、未起长驻服务、未跑写数据脚本、未开 PR。
-> **基线：** 起草 worktree `HEAD = d83a629e38cbf39061c5dd73fe4a041d82b90a7d`（分支 `shing26/b14-sp`，`git status --short` 为空）。`git fetch origin main` 成功；`origin/main = 5139d3fc797aa84002d01b134aebd43578aa7b0f`（任务书指定的审计基准 2026-12-10）。实测 `git merge-base HEAD origin/main = d83a629`，`git rev-list --left-right --count origin/main...HEAD = 9 0`——**本 worktree 落后 origin/main 9 个提交，HEAD 是 origin/main 的祖先**。审计线索的 `KnowledgeView.vue:152 / :334-336` 实际对应 origin/main 行号；本 HEAD 同类文案在 `:126 / :302-303`。冻结前必须决定实现基线（建议 rebase 到 `5139d3f`，由 Cc 决定；本契约的行号按**当前 HEAD**记录，并在 §2.1 同时给出 origin/main 对照）。
-> **冻结前置（硬闸门）：** 本契约要改变的行为被 **ADR 0078 Decision 2 / Non-goals** 与 **ADR 0079 Non-goals** 明确锁定为「不做旁路单条 upsert / 不做进程内发布即生效」，并在 `.scratch/shoppilot-mvp/registered-debt.md:67`、`round44-spec-product-surface.md §3` 登记为「不执行」。仓库 `AGENTS.md` 要求「不得自行修改 ADR 结论；发现冲突先停下来说明矛盾」，`CLAUDE.md`（全局）要求新功能引用 ADR 0030/0031 触发条件。**本草案不自行改写既有 ADR**，把该冲突列为 §11 决策 D1，冻结必须由 Cc / owner 书面裁决。
+> **状态：草案 v2（D1–D5 已裁决；仍为契约草案，未进入实现）。** 本文件只做只读勘察与契约起草；未改产品代码、未加依赖、未起长驻服务、未跑写数据脚本、未开 PR。
+> **基线：** 起草 worktree 初始 `HEAD = d83a629e38cbf39061c5dd73fe4a041d82b90a7d`，按 D3 已 **rebase 到 `origin/main = 5139d3fc797aa84002d01b134aebd43578aa7b0f`**（审计基准 2026-12-10；rebase 无冲突，仅本契约一个新文件，不与上游改动重叠）。**契约内所有行号均已在新 HEAD 重新实测复核**。`git fetch origin main` 成功；分支 `shing26/b14-sp`。
+> **冻结硬闸门状态：已解除（依据 owner 2026-12-13 书面裁决）。** D1 原冲突——本契约要改变的行为被 **ADR 0078 Decision 2 / Non-goals** 与 **ADR 0079 Non-goals** 明确锁定为「不做旁路单条 upsert / 不做进程内发布即生效」，并在 `.scratch/shoppilot-mvp/registered-debt.md:67`、`round44-spec-product-surface.md §3` 登记为「不执行」——已由 owner 书面裁决按 **ADR 0033 先例**：新增 ADR 0092 覆盖后再实现；0078/0079 原文不动，只加换代指针；同步 registered-debt 与 round44 spec 的「不执行」行。本轮为契约起草，ADR 0092 与这些同步改动均列入 §4 Allowed paths，**由实现轮落盘**；本草案不自行改写既有 ADR、不实现产品代码。
+
+> **D2–D5 裁决已并入本版：** D2 新增 `KNOWLEDGE_REVISION_EFFECTIVE` / `KNOWLEDGE_REVISION_PUBLISH_FAILED` 两个审计动作；D3 基线 rebase 到 `5139d3f`（已完成）；D4 本轮不做撤稿/删除，写进 EVIDENCE 与风险边界；D5 仓内 tracker 用 `issues/247-*`，GitHub issue 实际为 **#26**（`https://github.com/shing26/shoppilot/issues/26`）——GitHub issue 序号与仓内 `.scratch/shoppilot-mvp/issues/` tracker 序号是两套编号，仓库 GitHub 端最高仅 26，`gh issue view 247` 返回「Could not resolve」，故 `gh issue create` 得到 #26，未占用 247。
 
 ---
 
@@ -14,28 +16,28 @@
 
 ## 1. 背景与问题
 
-### 1.1 为什么做（证据均为当前 HEAD 静态复核）
+### 1.1 为什么做（证据均为新 HEAD `5139d3f` 静态复核）
 
-1. **发布只改 biz-mock 状态。** `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/KnowledgeRevisionService.java:79-90`：`publish()` 仅把 `status` 从 `DRAFT` 置 `PUBLISHED`、写 `publishedAt`、发 `KNOWLEDGE_REVISION_PUBLISHED` 审计；注释明写「发布后修订在下次 ingest 全量重建时进入检索语料」。
-2. **网关发布端点只做转发。** `shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/OpsController.java:190-199`：`POST /api/v1/support/ops/knowledge/revisions/{id}/publish` 通过 `guardedBizMock` 转发到 biz-mock `POST /api/knowledge/revisions/{id}/publish`，随后只增 `shoppilot_knowledge_revisions_total{result=published}` 计数；**不触碰 Qdrant / ES / kb_epoch**。
-3. **唯一的入库路径是离线 profile 的全量重建。** `shoppilot-gateway/src/main/java/com/shoppilot/gateway/ingest/IngestRunner.java:38-41`（`@Component @Profile("ingest") @Order(100) implements ApplicationRunner`）、`:89-152`：`ingest()` 扫目录全量切分 → 逐块 `es.index`（`:131`）与 `qdrant.upsert`（`:135`、`:141`）→ `kbEpoch.bump()`（`:144`）。运行期 gateway 没有写这两个索引的代码路径。
-4. **纪元是精确过滤器，不是版本区间。** `shoppilot-gateway/src/main/java/com/shoppilot/gateway/knowledge/HybridRetriever.java:172`（Qdrant `must` 含 `kb_epoch = epoch` 的 `match`）、`:201`（ES `filters.put("kbEpoch", epoch)` → `term`）、`:252-282`（RRF 融合）。`KbEpoch.bump()`（`knowledge/KbEpoch.java:33-39`）是 Redis `INCR`，无 CAS、无锁；任何只推纪元不写索引的操作会让**全部**政策条款不可见——`OpsController.java:535-546` 的 `/ops/epoch/bump` 注释正是这么警告的。
+1. **发布只改 biz-mock 状态。** `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/KnowledgeRevisionService.java:79-90`：`publish()`（`:81`）仅把 `status` 从 `DRAFT` 置 `PUBLISHED`、写 `publishedAt`、发 `KNOWLEDGE_REVISION_PUBLISHED` 审计；注释明写「发布后修订在下次 ingest 全量重建时进入检索语料」。
+2. **网关发布端点只做转发。** `shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/OpsController.java:190-199`：`POST /api/v1/support/ops/knowledge/revisions/{id}/publish`（`:190`）通过 `guardedBizMock` 转发到 biz-mock `POST /api/knowledge/revisions/{id}/publish`，随后只增 `shoppilot_knowledge_revisions_total{result=published}` 计数；**不触碰 Qdrant / ES / kb_epoch**。
+3. **唯一的入库路径是离线 profile 的全量重建。** `shoppilot-gateway/src/main/java/com/shoppilot/gateway/ingest/IngestRunner.java:38-41`（`@Profile("ingest")` 在 `:39`）、`:89-152`：`ingest()` 扫目录全量切分（`target = current + 1` 在 `:102`）→ 逐块 `es.index`（`:131`）与 `qdrant.upsert`（`:135`、`:141`）→ `kbEpoch.bump()`（`:144`）。运行期 gateway 没有写这两个索引的代码路径。
+4. **纪元是精确过滤器，不是版本区间。** `shoppilot-gateway/src/main/java/com/shoppilot/gateway/knowledge/HybridRetriever.java:172`（Qdrant `must` 含 `kb_epoch = epoch` 的 `match`）、`:201`（ES `filters.put("kbEpoch", epoch)` → `term`）、`:252`（RRF 融合）。`KbEpoch.bump()`（`knowledge/KbEpoch.java:33-39`）是 Redis `INCR`，无 CAS、无锁；任何只推纪元不写索引的操作会让**全部**政策条款不可见——`OpsController.java:535-546` 的 `/ops/epoch/bump`（`:539`）注释正是这么警告的。
 5. **缓存以纪元为键。** `cache/L1Cache.java:37-39`（key 含 `kbEpoch`）、`cache/L2SemanticCache.java:80`（Qdrant filter 含 `kb_epoch`）、`cache/CacheEntry.java:59`（`kbEpoch == expectedEpoch` 才命中）。因此正确发布必须让新纪元成为唯一可见值，旧答案自然失效。
-6. **用户可见文案明写「不生效」。** `frontend-workspace/src/components/KnowledgeView.vue:9-10`、`:126`、`:302-303`（当前 HEAD）；origin/main 对应 `:9-10`、`:152`、`:335`。`frontend-workspace/src/App.vue:845`、`:865` 的 `kbNote` 同样写「发布后也要重跑 ingest 才生效」「发布不立即生效」。`CONTEXT.md:286`、`:294`、`docs/CODE_MAP.md:84`、`RUNBOOK.md:47`、ADR 0078/0079、tracker 债务项均记录同一口径。
+6. **用户可见文案明写「不生效」。** 新 HEAD 上 `frontend-workspace/src/components/KnowledgeView.vue:9-10`、`:152`、`:335`（文件 459 行，含 origin/main 新增的 `RevisionConfirmDialog` 确认弹窗）；`frontend-workspace/src/App.vue:855`、`:875` 的 `kbNote` 同样写「发布后也要重跑 ingest 才生效」「发布不立即生效」。`CONTEXT.md:294`、`docs/CODE_MAP.md:84`、`RUNBOOK.md:47`、ADR 0078/0079、tracker 债务项均记录同一口径。
 7. **审计线索第 4 条（发布后提问仍引用旧条款）为静态推断，未实测。** 代码链支持该推断（发布不写索引、检索按旧纪元过滤、缓存按旧纪元命中），但起草阶段**未起栈、未跑买家演示**，不把它写成实测读数。3 分钟演示若按「发布后立刻提问」，会暴露这一缺口——这是本契约要闭掉的产品风险。
 
-### 1.2 任务书审计线索逐条复核结论
+### 1.2 任务书审计线索逐条复核结论（新 HEAD `5139d3f` 实测）
 
-| # | 审计线索（任务书原文） | 结论 | 当前 HEAD 实测落点 / 修正 |
+| # | 审计线索（任务书原文） | 结论 | 新 HEAD 实测落点 / 修正 |
 | --- | --- | --- | --- |
-| 1 | `KnowledgeView.vue:9-10、:152、:334-336` 明写「发布不立即生效，需重跑 ingest」 | **已复核（行号已修正）** | `:9-10` 原样命中；`:152` 对应本 HEAD `:126`；`:334-336` 对应本 HEAD `:302-303`。origin/main（459 行）才是 `:152`、`:335`。文案语义两版一致。另 `App.vue:845/865` 同口径。 |
-| 2 | `IngestRunner.java:39` 只在 ingest profile 启动时全量重建；运行期没有写 Qdrant/ES 的路径；gateway 有 `/ops/epoch/bump` | **已复核** | `@Profile("ingest")` 在 `:39`；`ingest()` 在 `:89-152` 全量重建。`OpsController.java:539-546` 有 `/ops/epoch/bump`，但只 `kbEpoch.bump()`，不写索引，注释警告单独推纪元会摘出全部条款。 |
+| 1 | `KnowledgeView.vue:9-10、:152、:334-336` 明写「发布不立即生效，需重跑 ingest」 | **已复核（行号已按新 HEAD 对齐）** | 新 HEAD（rebase 到 origin/main，459 行）`:9-10`、`:152`、`:335` **与审计线索逐字命中**；最初起草基线 `d83a629`（425 行）对应 `:126`、`:302-303`，其差异由 D3 rebase 消除。另 `App.vue:855/875` 同口径。 |
+| 2 | `IngestRunner.java:39` 只在 ingest profile 启动时全量重建；运行期没有写 Qdrant/ES 的路径；gateway 有 `/ops/epoch/bump` | **已复核** | `@Profile("ingest")` 在 `:39`；`ingest()` 在 `:89-152` 全量重建。`OpsController.java:539` 有 `/ops/epoch/bump`，但只 `kbEpoch.bump()`，不写索引，注释警告单独推纪元会摘出全部条款。 |
 | 3 | `IngestRunner.java:32/135/141`：全量 ingest 同时写 Qdrant 与 ES；`HybridRetriever` 用两路 RRF 并按 kb_epoch 精确过滤 | **已复核（行号部分修正）** | 写 ES 在 `:131`，写 Qdrant 在 `:135`、`:141`；类注释在 `:32`。`HybridRetriever.java:172`、`:201` 精确过滤，`:252` RRF。 |
 | 4 | 发布完成后买家提问仍引用旧条款；3 分钟演示「发布后立刻提问」会露馅 | **已复核（静态推断，非实测）** | 代码链闭环支持推断（发布不写索引 / 精确纪元过滤 / 缓存按纪元命中）。起草阶段未起栈，未做 live 复现；演示步骤见 §8，实测值待实现轮与 Verifier 填写。 |
 
-**任务书中的一处落点修正：** 任务书写「ChatController 的 feedback / revision / publish 端点」。实测 `ChatController.java:188-201` 只有 `POST /chat/feedback`；revision / publish / reject 端点在 `OpsController.java:169-210`，biz-mock 端在 `KnowledgeRevisionController.java:34-87`。本契约按实测落点起草。
+**任务书中的一处落点修正：** 任务书写「ChatController 的 feedback / revision / publish 端点」。实测 `ChatController.java` 只有 `POST /chat/feedback`（`:188-201`）；revision / publish / reject 端点在 `OpsController.java:169-210`，biz-mock 端在 `KnowledgeRevisionController.java:34-87`。本契约按实测落点起草。
 
-**其他基线事实：** 仓库根**没有** `CLAUDE.md`（只存在全局 `~/.claude/CLAUDE.md`），**没有** `docs/INDEX.md`（`find . -iname INDEX.md` 零命中）；`plans/` 当前 38 个文件（本契约将是第 39 个）；`docs/adr/*.md` 当前 **90** 个（最高编号 `0091`，编号不连续，新 ADR 拟 `0092`）；`docs/STATUS.md:8` 与 `README.md:12,45,403,686` 当前口径 **935 tests / 157 suites**，模块分布 `13 + 121 + 750 + 51`；`README.md:502` 唯一指标名 **83（三模块）/ 85（四模块）**。
+**其他基线事实：** 仓库根**没有** `CLAUDE.md`（只存在全局 `~/.claude/CLAUDE.md`），**没有** `docs/INDEX.md`（`find . -iname INDEX.md` 零命中）；`plans/` 当前 39 个文件（本契约占第 39 个）；`docs/adr/*.md` 当前 **90** 个（最高编号 `0091`，编号不连续；D1 裁决后实现轮新增 `0092`）；`docs/STATUS.md:8` 与 `README.md:12,45,405,688` 当前口径 **935 tests / 157 suites**，模块分布 `13 + 121 + 750 + 51`；`README.md:504` 唯一指标名 **83（三模块）/ 85（四模块）**。
 
 ---
 
@@ -61,7 +63,7 @@
 - 不做撤稿 / 版本链 / 物理删除；已发布修订的 `body` 不就地改写（改稿 = 新修订行）。
 - 不新增写端点给买家端；买家侧只读。
 - 不改 `knowledge/` 文件语料（B7 内容级禁面）。
-- 不静默改写 ADR 0078 / 0079 的结论（见 §11 D1）；不移动/删除历史证据目录；不提交 `.env` 或本机日志。
+- 不静默改写 ADR 0078 / 0079 的结论原文（D1 已裁决：只在顶部加「superseded by 0092」换代指针，覆盖依据写进新增 ADR 0092；见 §11）；不移动/删除历史证据目录；不提交 `.env` 或本机日志。
 
 ---
 
@@ -76,7 +78,7 @@
 | 入库 | `IngestRunner` 离线全量写两路 + bump | 复用同一 `MarkdownChunker` / `EmbeddingClient.embedWarmup` / `RuleChunk` payload 形状；全量 ingest 外层加同一把锁 |
 | 检索 | `HybridRetriever` 两路召回 + RRF + 精确 `kb_epoch` | 不改判据；只保证新块的 `kb_epoch = bump()` 返回值 |
 | 缓存 | L1 key / L2 payload / `CacheEntry.matches` 全部含 `kb_epoch` | 不改；推纪元即失效（单实例 `bump()` 本地 `cached` 立即更新；其他实例最多 5s `KbEpoch.refresh()` 陈旧窗口——见 §9） |
-| 审计 | 已有 `KNOWLEDGE_REVISION_FILED / PUBLISHED / REJECTED`（`AuditActions.java:19-21`） | 新增 `KNOWLEDGE_REVISION_EFFECTIVE`、`KNOWLEDGE_REVISION_PUBLISH_FAILED`（或沿用 PUBLISHED 审计的 `detail` 写结果）——由 D2 定 |
+| 审计 | 已有 `KNOWLEDGE_REVISION_FILED / PUBLISHED / REJECTED`（`AuditActions.java:19-21`） | **D2 已裁决**：新增 `KNOWLEDGE_REVISION_EFFECTIVE`、`KNOWLEDGE_REVISION_PUBLISH_FAILED` 两个常量并各写一条审计事件；不复用 PUBLISHED 的 `detail` 代替 |
 
 ### 3.2 纪元并发的可行方案（必须冻结其一）
 
@@ -110,7 +112,7 @@
 - **重复发布**：`EFFECTIVE` 再点发布 → 409 `revision.effective`；`PENDING` → 409 `revision.publish.in_progress`；只有 `FAILED` 允许重试。
 - **失败重试**：复用原修订 id 与已记录的 `publishTargetEpoch`；若 `publishTargetEpoch < kbEpoch.current() + 1`（已被别的发布推进），在锁内重算 target 并对两路做幂等 upsert，只 bump 一次。
 - **撤稿/删除**：本轮不提供接口；`PUBLISHED` 行不物理删除，`body` 不就地改写。若 owner 要撤稿，另开票引入 `RETRACTED` + tombstone 双写删除，必须重审 ADR 0078 与 Allowed paths（§11 D4）。
-- **审计**：发布动作（已有 `KNOWLEDGE_REVISION_PUBLISHED`）必须记 reviewer；生效/失败各写一条审计事件（动作名由 D2 定），`objectId = revision id`，`detail` 含 `targetEpoch / kbEpoch / result`。审计写失败不吞掉——按现有 `AuditService` 语义记入并告警，不让「生效但无审计」静默发生。
+- **审计（D2 已裁决）**：发布动作（已有 `KNOWLEDGE_REVISION_PUBLISHED`）必须记 reviewer；生效写 `KNOWLEDGE_REVISION_EFFECTIVE`、失败写 `KNOWLEDGE_REVISION_PUBLISH_FAILED` 各一条审计事件，`objectId = revision id`，`detail` 含 `targetEpoch / kbEpoch / result`。审计写失败不吞掉——按现有 `AuditService` 语义记入并告警，不让「生效但无审计」静默发生。
 
 ### 3.4 真值门禁基线（实现后必须由脚本重算，禁止手改分母）
 
@@ -119,7 +121,7 @@
 | JVM tests / suites | **935 / 157** | `docs/STATUS.md:8`；`README.md:12,45,403,686`；`scripts/verify_doc_truth.py:69-117` |
 | 模块分布 | tool-api 13 + biz-mock 121 + gateway 750 + ticket 51 = 935 | `README.md:403,686` |
 | ADR 文件数 | **90** | `docs/adr/*.md`；`README.md:45` badge；新增 ADR 则 91 |
-| 唯一 `shoppilot_*` 指标名 | **83（三模块）/ 85（四模块）** | `README.md:502`；`scripts/verify_doc_truth.py:119-129`。新增指标名必须重算 |
+| 唯一 `shoppilot_*` 指标名 | **83（三模块）/ 85（四模块）** | `README.md:504`；`scripts/verify_doc_truth.py:119-129`。审计动作是常量不是指标名，D2 下计数不变；若实现另加指标名必须重算 |
 | 覆盖率 LINE 地板 | gateway 54.0 / biz-mock 76.0 / tool-api 40.0 / ticket 68.0 | `scripts/check_coverage.py:28-35`，不得下调 |
 | 前端产物 | 逐字节校验 + 未跟踪产物为红 | `.github/workflows/ci-subset.yml:208-231` |
 | `plans/` 文件数 | 38 → 39（本契约） | 非门禁，仅记账 |
@@ -165,7 +167,9 @@
 - `shoppilot-biz-mock/src/main/resources/db/migration/V14__knowledge_publish_state.sql`（新增；只 `ALTER TABLE knowledge_revisions ADD ...`，不新建表）
 - `shoppilot-biz-mock/src/main/resources/db/migration-postgresql/V14__knowledge_publish_state.sql`（新增；与 H2 侧等价）
 
-> `shoppilot-tool-api/src/main/java/com/shoppilot/tool/audit/AuditActions.java` 只允许在 D2 决定新增独立审计动作时加常量；若复用 PUBLISHED 的 detail 则**不改**，指标名计数维持 83/85。
+### 4.4a 共享契约（tool-api）
+
+- `shoppilot-tool-api/src/main/java/com/shoppilot/tool/audit/AuditActions.java`（D2 已裁决）：新增 `KNOWLEDGE_REVISION_EFFECTIVE` 与 `KNOWLEDGE_REVISION_PUBLISH_FAILED` 两个常量（只加常量、不改既有值）；指标名计数维持 83/85。
 
 ### 4.5 biz-mock 测试
 
@@ -176,21 +180,24 @@
 
 - `frontend-workspace/src/components/KnowledgeView.vue`（五步文案与已发布卡：`发布中 / 已生效（纪元 N）/ 失败可重试`；删除「需重跑 ingest」提示）
 - `frontend-workspace/src/components/KnowledgeView.test.ts`（同步断言，不减弱）
-- `frontend-workspace/src/App.vue`（`kbNote` 两处文案：`845`、`865`）
+- `frontend-workspace/src/App.vue`（`kbNote` 两处文案：新 HEAD `:855`、`:875`）
 - `frontend-workspace/src/api.ts` 与 `frontend-workspace/src/types.ts`（`KnowledgeRevision` 增加 `publishState / publishTargetEpoch / publishError`；不新增请求库）
-- `frontend-workspace/src/components/RevisionConfirmDialog.vue`（**仅当实现基线 rebase 到 origin/main**：该新增确认弹窗在 origin/main 含发布文案，须同步；本 HEAD 无此文件，不创建）
+- `frontend-workspace/src/components/RevisionConfirmDialog.vue`（新 HEAD 已含该文件，确认弹窗的发布文案须同步；D3 rebase 已完成）
 - `shoppilot-gateway/src/main/resources/static/workspace/**`（由 `npm run build` 重新生成并提交；CI 逐字节校验）
 
 ### 4.7 真值门禁与文档（只允许数字 / 状态 / 落点同步）
 
 - `docs/STATUS.md`（`python scripts/gen_status.py` 生成，不手改）
-- `README.md`（只允许：JVM Tests badge、`README.md:45` 首屏计数表、`README.md:403` CI 段条数与模块分布、`README.md:686` 复现段等式、`README.md:502` 唯一指标名计数与一句新增说明）
+- `README.md`（只允许：JVM Tests badge、`README.md:45` 首屏计数表、`README.md:405` CI 段条数与模块分布、`README.md:688` 复现段等式、`README.md:504` 唯一指标名计数与一句新增说明）
 - `docs/TUNING_PLAN.md`（只允许 `935/157` 等计数行）
 - `docs/CODE_MAP.md`（`知识飞轮产品面` 行 `:84` 换代：发布即生效的落点、锁与纪元不变量）
-- `docs/EVIDENCE.md`（新增一条：命令、HEAD、读数、证据路径、边界；保留历史条目）
+- `docs/EVIDENCE.md`（新增一条：命令、HEAD、读数、证据路径、边界；**按 D4 写明本轮不做撤稿/删除、已发布修订终态不可变、改稿=新行**；保留历史条目）
 - `RUNBOOK.md`（`:47` 起栈/排障文案：发布不再需要重跑 ingest；`/ops/epoch/bump` 警告保留）
-- `CONTEXT.md`（**只改 `知识飞轮` 词条 `:286/294` 的两句换代说明，增词不改旧词**；若 Cc 判定属于「改术语」则改走 §11 D1，由 owner 裁决后才允许）
-- `docs/adr/0092-knowledge-publish-immediate.md`（**新增**；按 B7 换代惯例在本 ADR 记录覆盖 0078/0079 的依据；既有 ADR 原文不动，**最多**在 0078/0079 顶部加一行「superseded by 0092」指针，且仅在 D1 获批后）
+- `CONTEXT.md`（**只改 `知识飞轮` 词条 `:293-295` 的两句换代说明，增词不改旧词**；D1 已裁决允许换代，不改术语定义本身）
+- `docs/adr/0092-knowledge-publish-immediate.md`（**D1 已裁决：正式范围，由实现轮新增**；按 B7 换代惯例记录覆盖 0078 Decision 2 / Non-goals 与 0079 Non-goals 的依据、确定性双写/纪元不变量与 D4 边界）
+- `docs/adr/0078-round43-knowledge-backflow-reopen-basis.md` / `docs/adr/0079-round44-product-surface-reopen-basis.md`（**D1 已裁决：只加一行「superseded by 0092（owner 2026-12-13 书面裁决）」换代指针，结论原文一字不动**）
+- `.scratch/shoppilot-mvp/registered-debt.md`（`:67` 行：只加 B14-SP 覆盖说明，旧记录原文不动）
+- `.scratch/shoppilot-mvp/round44-spec-product-surface.md`（§3「进程内 ingest 触发」行：只加 B14-SP 覆盖说明，旧记录原文不动）
 
 ### 4.8 生成的证据目录
 
@@ -225,7 +232,7 @@
 **AC5 — 用户可见状态与鉴权**
 - 前端三态文案分别出现：`发布中…` / `已生效（纪元 N）` / `失败，可重试`；旧文案「需重跑 ingest」「发布不立即生效」在 allowed paths 内零残留（`grep` 断言）。
 - `POST /ops/knowledge/revisions/{id}/publish|retry`：ADMIN/坐席账号 2xx；AGENT 越权按既有 `OpsAuthorizationInterceptor` / `staff()` 口径拒绝； buyers 无入口；仅 `X-Ops-Token` 沿用既有双准入线，不放宽。
-- 每次 publish / retry 落审计：`objectId = revision id`，`detail` 含 target epoch 与 result。
+- 每次 publish / retry 落审计：`PUBLISHED` 记 reviewer；生效写 `KNOWLEDGE_REVISION_EFFECTIVE`、失败写 `KNOWLEDGE_REVISION_PUBLISH_FAILED`，`objectId = revision id`，`detail` 含 `targetEpoch / kbEpoch / result`。两个新常量见 `AuditActions.java`，只增不改既有值。
 
 **AC6 — 不变量回归**
 - `git diff` 不含退款状态迁移、`WriteClaimGuard.classify`、gold、阈值、`judge()`、覆盖率地板的改动。
@@ -342,20 +349,21 @@ python3 scripts/check_coverage.py
 2. **（0:30–1:10）发布成功路径**：工作台点「发布」；断言 UI 出现「发布中…」→「已生效（纪元 N）」；读两路确认新块 `kb_epoch = N`；纪元恰好 +1。
 3. **（1:10–1:50）买家立刻提问**：用新条款原文提问；断言引用 `text` 含新句；**再问一次**（走缓存路径）仍含新句。打印两次回答的引用原文。
 4. **（1:50–2:30）失败 / 降级路径**：以测试 seam 让 ES 写失败，发布另一条修订；断言 UI「失败，可重试」、`kbEpoch` 不变、Qdrant 新块已回滚；恢复 seam 后原 id 重试成功，纪元 +1。未起 seam 时脚本须**显式跳过并标注**，不得假装跑过。
-5. **（2:30–3:00）幂等与审计**：重复发布已生效修订 → 409；打印审计事件 `KNOWLEDGE_REVISION_PUBLISHED / *_EFFECTIVE / *_FAILED` 各一条与 `shoppilot_knowledge_revisions_total` 增量；输出 `eval/results/knowledge-publish-<stamp>/summary.json`。
+5. **（2:30–3:00）幂等与审计**：重复发布已生效修订 → 409；打印审计事件 `KNOWLEDGE_REVISION_PUBLISHED` / `KNOWLEDGE_REVISION_EFFECTIVE`（成功路径）/ `KNOWLEDGE_REVISION_PUBLISH_FAILED`（失败路径）各一条与 `shoppilot_knowledge_revisions_total` 增量；输出 `eval/results/knowledge-publish-<stamp>/summary.json`。
 
 ---
 
 ## 9. 风险与边界
 
-1. **ADR 冲突未裁决（最大风险）**：ADR 0078/0079 与 registered-debt 明确否决「旁路单条 upsert / 进程内发布即生效」。冻结前必须由 Cc / owner 裁决 D1；未裁决则本契约不得进入实现。
-2. **基线落后 9 个提交**：本 HEAD 是 origin/main 的祖先；origin/main 新增 `RevisionConfirmDialog.vue` 与 `KnowledgeView` 确认弹窗（行号因此从 `:126/:302` 变 `:152/:335`）。冻结前需决定 rebase 与否；实现 Allowed paths 已覆盖该文件（条件项）。
+1. **ADR 冲突（D1 已裁决，由实现轮消化）**：ADR 0078/0079 与 registered-debt 明确否决「旁路单条 upsert / 进程内发布即生效」；owner 2026-12-13 书面裁决按 ADR 0033 先例新增 ADR 0092 覆盖、旧 ADR 只加换代指针。冻结硬闸门已解除；**实现轮必须先落 ADR 0092 与三处文档换代指针，再动产品代码**，否则等于无授权改 ADR。
+2. **基线（D3 已执行）**：原起草基线 `d83a629` 落后 origin/main 9 个提交，已 rebase 到 `5139d3f`，无冲突；新 HEAD 上 `KnowledgeView` 文案行号即审计线索的 `:152/:335`，`RevisionConfirmDialog.vue` 已存在并在 Allowed paths 内。残留的 5 秒跨实例窗口见第 3 条。
 3. **多实例 `KbEpoch` 5 秒陈旧窗口**：`KbEpoch.refresh()` `@Scheduled(fixedDelay=5000)`；发布 JVM 本地 `cached` 立即更新，其他实例最多 5 秒后看到新纪元。单实例演示不受影响；多实例 live 未核实，写入 EVIDENCE 边界。
 4. **embedding 时延进入 HTTP 请求**：单条修订切块数通常 1–3，但 `EmbeddingClient.embedWarmup` 走本地模型；若模型不可用会失败并落 `FAILED`（不静默降级）。演示可用已有 Mock/测试 seam；真模型时延未测。
 5. **回滚的残留窗口**：ES 成功、Qdrant 删除失败时留 `rollback_pending`；块处于新纪元且不可见，但占用存储。需运维介入清理，本轮不做自动 GC。
 6. **全量 ingest 仍耗时 ~32 秒**（票 187 历史读数，非本轮实测）：锁 lease 必须覆盖该时长；lease 过期处理是并发测试的重点。
-7. **文档计数会变**：新增测试改变 935/157；新增审计动作常量改变 83/85；新增 ADR 改变 90→91。所有门禁数字由脚本重算，禁止手改。
-8. **未测量项**：真实并发发布 QPS、跨实例锁竞争、长 body（20k 字）切块上限、撤稿/版本链（本轮不做）。
+7. **文档计数会变**：新增测试改变 935/157；D2 的两个审计动作是常量、指标名计数 83/85 不变；D1 新增 ADR 0092 使 90→91（README badge 与 `docs/adr/*.md` 实际数一致）。所有门禁数字由脚本重算，禁止手改。
+8. **D4 撤稿/删除边界**：本轮不做撤稿、物理删除或版本链；已生效修订是终态，`body` 不就地改写，改稿 = 另附一稿（新修订行）。此边界须写进 `docs/EVIDENCE.md` 与本列表，若 owner 后续要求 `RETRACTED` + tombstone 双写删除，须另开票并重审 ADR 0078 与 Allowed paths。
+9. **未测量项**：真实并发发布 QPS、跨实例锁竞争、长 body（20k 字）切块上限。撤稿/版本链不在本轮（见第 8 条）。
 
 ---
 
@@ -363,26 +371,27 @@ python3 scripts/check_coverage.py
 
 | 文件 | 改动性质 | 触发条件 |
 | --- | --- | --- |
-| `CONTEXT.md`（知识飞轮词条 `:286/:294`） | 换代说明，增词不改旧词 | 始终；若被视为改术语则走 D1 |
+| `CONTEXT.md`（知识飞轮词条 `:293-295`） | 换代说明，增词不改旧词 | 始终（D1 已裁决） |
 | `docs/CODE_MAP.md`（`:84`） | 落点换代：发布即生效 + 锁/纪元不变量 | 始终 |
-| `docs/EVIDENCE.md` | 新增证据条目 | 实现 + 验证后 |
+| `docs/EVIDENCE.md` | 新增证据条目 + D4 撤稿边界 | 实现 + 验证后 |
 | `RUNBOOK.md`（`:47`） | 排障文案换代，`/ops/epoch/bump` 警告保留 | 始终 |
 | `docs/STATUS.md` | `gen_status.py` 重生成 | 测试数变化后 |
-| `README.md`（`:12/:45/:403/:502/:686`） | 计数 / 指标名说明同步 | 测试数或指标名变化后 |
+| `README.md`（`:12/:45/:405/:504/:688`） | 计数 / 指标名 / ADR badge（90→91）同步 | 测试数或 ADR 数变化后 |
 | `docs/TUNING_PLAN.md` | 计数行同步 | 测试数变化后 |
-| `docs/adr/0092-knowledge-publish-immediate.md` | **新增 ADR**：覆盖 0078/0079 的依据与边界 | D1 获批后 |
-| `docs/adr/0078-*.md` / `0079-*.md` | **仅**顶部加「superseded by 0092」指针（不改结论原文） | D1 获批后；否则一律不动 |
+| `docs/adr/0092-knowledge-publish-immediate.md` | **新增 ADR**：覆盖 0078 Decision 2 / Non-goals 与 0079 Non-goals 的依据与边界 | 正式范围（D1 已裁决，实现轮先落） |
+| `docs/adr/0078-*.md` / `0079-*.md` | **仅**顶部加「superseded by 0092（owner 2026-12-13 书面裁决）」指针（不改结论原文） | 正式范围（D1 已裁决） |
+| `.scratch/shoppilot-mvp/registered-debt.md`（`:67`）/ `round44-spec-product-surface.md`（§3） | 只加 B14-SP 覆盖说明，旧记录原文不动 | 正式范围（D1 已裁决） |
 | `.scratch/shoppilot-mvp/README.md` + `issues/247-*` | frontier 与收口记录 | 实现开始时 |
 
 ---
 
-## 11. 冻结决策（待 Cc / owner 书面裁决；本草案不自行选定）
+## 11. 冻结决策（D1–D5 已裁决；冻结硬闸门已解除）
 
-- **D1（必须先决）— ADR 冲突怎么裁决？** 推荐：按 ADR 0033 先例登记为**所有者政策覆盖**，新增 ADR 0092 明确覆盖 ADR 0078 Decision 2 / Non-goals 与 ADR 0079 Non-goals；0078/0079 原文不动，只加换代指针；同步 registered-debt 与 round44 spec 的「不执行」行。备选：若 owner 认为触发线未到，本票**只登记不执行**，契约封存。未裁决前不得冻结。
-- **D2 — 审计动作命名**：推荐新增 `KNOWLEDGE_REVISION_EFFECTIVE` 与 `KNOWLEDGE_REVISION_PUBLISH_FAILED`（指标名计数不变，审计更强）；备选：复用 `KNOWLEDGE_REVISION_PUBLISHED` 的 `detail` 写结果（计数零变）。两者都满足 AC5。
-- **D3 — 实现基线**：推荐 rebase 到 `origin/main 5139d3f`（审计线索行号与最新前端一致）；备选保持本 HEAD `d83a629`（需单独同步 `RevisionConfirmDialog.vue` 不存在带来的差异）。
-- **D4 — 撤稿/删除语义**：推荐本轮不做（终态 + 改稿新行），写进 EVIDENCE 边界；若 owner 要求 `RETRACTED` + tombstone，需重审 Allowed paths 与 ADR 0078，另开票。
-- **D5 — issue 号**：推荐 `247`（当前 tracker 最大 246）；若期间被占顺延，由 Cc 记录。
+- **D1 — ADR 冲突（已裁决：owner 2026-12-13 书面裁决）**：按 ADR 0033 先例登记为**所有者政策覆盖**。实现轮先新增 `docs/adr/0092-knowledge-publish-immediate.md`，明确覆盖 ADR 0078 Decision 2 / Non-goals 与 ADR 0079 Non-goals；0078/0079 结论原文一字不动，只在顶部加「superseded by 0092」换代指针；同步 `.scratch/shoppilot-mvp/registered-debt.md:67` 与 `round44-spec-product-surface.md §3` 的「不执行」行（只加覆盖说明，不动旧文）。**冻结硬闸门已解除**，但实现轮必须先落 ADR 与换代指针、再动产品代码；本草案不改 ADR、不实现。
+- **D2 — 审计动作（已裁决：采用推荐）**：新增 `KNOWLEDGE_REVISION_EFFECTIVE` 与 `KNOWLEDGE_REVISION_PUBLISH_FAILED` 两个常量与对应审计事件，见 §3.1 / §3.3 / §4.4a / AC5；不复用 PUBLISHED 的 `detail` 代替。
+- **D3 — 实现基线（已裁决并已执行：rebase 到 `origin/main 5139d3f`）**：rebase 无冲突；新 HEAD 上审计线索行号 `:152/:335` 精确命中，`RevisionConfirmDialog.vue` 已存在并列入 Allowed paths。
+- **D4 — 撤稿/删除语义（已裁决：本轮不做）**：终态 + 改稿新行，写进 `docs/EVIDENCE.md` 与 §9 风险边界；不提供 `RETRACTED` / tombstone / 物理删除。
+- **D5 — issue 号（已裁决：247）**：仓内 tracker 用 `issues/247-b14-sp-knowledge-publish.md`。GitHub 端 `gh issue create` 得到 **#26**（`https://github.com/shing26/shoppilot/issues/26`）：`gh issue view 247` 返回不存在，仓库 GitHub issue 序号与仓内 tracker 序号是两套编号，未占用 247。
 
 ---
 
@@ -391,5 +400,6 @@ python3 scripts/check_coverage.py
 | 日期 | 版本 | 变更 | 依据 |
 | --- | --- | --- | --- |
 | 2026-12-13 | 草案 v1 | 只读勘察完成；逐条复核 4 条审计线索（含 2 处行号修正、1 处端点落点修正、1 条标为静态推断）；冻结纵切范围、双写/纪元并发/幂等/状态/审计口径、Allowed paths、AC1-AC10、验证命令、风险与 5 个待决问题 | 本阶段任务书；HEAD `d83a629` 实测；`origin/main 5139d3f` 对照 |
+| 2026-12-13 | 草案 v2 | D1–D5 并入：D1 冻结硬闸门解除（owner 书面裁决，按 ADR 0033 先例新增 ADR 0092 覆盖 0078/0079，旧 ADR 只加指针，registered-debt / round44 spec 同步）；D2 两个审计动作由待选转正式范围（§3.1/3.3/4.4a/AC5）；D3 rebase 到 `5139d3f`，全文行号重新实测，审计线索 `:152/:335` 精确命中；D4 撤稿/删除边界写入 EVIDENCE 与 §9；D5 仓内 tracker `247-*`、GitHub issue #26。产品代码零改动 | Cc 转达 owner 2026-12-13 书面裁决；`git rebase origin/main` 无冲突 |
 
 > 冻结后任何口径 / 路径 / AC 变更都必须追加一行，写明原因与影响；不得静默改写。
