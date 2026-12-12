@@ -60,10 +60,16 @@ public class PublishStateClient {
                 .POST(HttpRequest.BodyPublishers.ofString(write(body))).build(), "标记生效");
     }
 
-    /** 回报失败：写 PUBLISH_FAILED 审计由 biz-mock 完成。 */
-    public void markFailed(String id, long targetEpoch, String error) {
+    /**
+     * 回报失败：写 PUBLISH_FAILED 审计由 biz-mock 完成。
+     *
+     * <p>{@code kbEpoch} 是失败时的**当前**纪元（失败不推进纪元），必须与 {@code targetEpoch}
+     * 分开记：审计 detail 若把目标纪元写成现状，读证据的人会以为纪元已经动过（契约 §3.3）。
+     */
+    public void markFailed(String id, long targetEpoch, long kbEpoch, String error) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("targetEpoch", targetEpoch);
+        body.put("kbEpoch", kbEpoch);
         body.put("error", error == null ? "" : error);
         send(builder("/api/knowledge/revisions/" + id + "/failed")
                 .POST(HttpRequest.BodyPublishers.ofString(write(body))).build(), "标记失败");

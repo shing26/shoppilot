@@ -127,8 +127,9 @@ public class KnowledgeRevisionController {
             @RequestHeader(value = "X-Actor-Authenticated", required = false) String actorAuthenticated) {
         try {
             Object raw = body.get("error");
-            return ResponseEntity.ok(service.markFailed(id,
-                    ((Number) body.get("targetEpoch")).longValue(),
+            long target = ((Number) body.get("targetEpoch")).longValue();
+            long kbEpoch = body.get("kbEpoch") instanceof Number n ? n.longValue() : target;
+            return ResponseEntity.ok(service.markFailed(id, target, kbEpoch,
                     raw == null ? null : String.valueOf(raw),
                     ActorHeaders.of(actor, actorAuthenticated)));
         } catch (IllegalArgumentException notFound) {

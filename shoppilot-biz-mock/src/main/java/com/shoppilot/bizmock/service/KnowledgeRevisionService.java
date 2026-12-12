@@ -88,10 +88,11 @@ public class KnowledgeRevisionService {
     }
 
     /**
-     * 发布受理：DRAFT（或已 FAILED 的原稿）→ PUBLISHED + PENDING。
+     * 发布受理：DRAFT → PUBLISHED + PENDING。
      *
      * <p>EFFECTIVE / PENDING 再发布属于重复提交，回 409 且不产生第二次 bump
-     * （错误码见 {@link #ERROR_EFFECTIVE}/{@link #ERROR_IN_PROGRESS}）。真正的双写 + bump 在网关侧完成。
+     * （错误码见 {@link #ERROR_EFFECTIVE}/{@link #ERROR_IN_PROGRESS}）；REJECTED 仍是终态；
+     * FAILED 原稿只走 {@link #retry}。真正的双写 + bump 在网关侧完成。
      */
     @Transactional
     public RevisionView publish(String id, Actor reviewer) {
@@ -102,6 +103,10 @@ public class KnowledgeRevisionService {
         }
         if (PUBLISH_PENDING.equals(state)) {
             throw new IllegalStateException(ERROR_IN_PROGRESS);
+        }
+        // DRAFT→PUBLISHED 单向不变：REJECTED 是终态；FAILED（status 已是 PUBLISHED）只走 retry。
+        if (!"DRAFT".equals(revision.getStatus())) {
+            throw new IllegalStateException("knowledge revision " + id + " 不在 DRAFT 状态，不能发布");
         }
         return acceptPublish(revision, reviewer);
     }
@@ -165,7 +170,7 @@ public class KnowledgeRevisionService {
 
     /** 网关编排回报「失败」：→ FAILED，写一条 PUBLISH_FAILED 审计，不推进纪元。 */
     @Transactional
-    public RevisionView markFailed(String id, long targetEpoch, String error, Actor reviewer) {
+    public RevisionView markFailed(String id, long targetEpoch, long kbEpoch, String error, Actor reviewer) {
         KnowledgeRevision revision = ownedRevision(id);
         if (!"PUBLISHED".equals(revision.getStatus())) {
             throw new IllegalStateException("修订不在 PUBLISHED 状态，不能标记失败：" + id);
@@ -174,9 +179,11 @@ public class KnowledgeRevisionService {
         revision.setPublishTargetEpoch(targetEpoch);
         revision.setPublishError(truncate(error));
         KnowledgeRevision saved = revisionRepository.save(revision);
+        // detail 列是 VARCHAR(255)：ES 的失败原文常有几百字符，整条 detail（含前缀）必须收进 255，
+        // 否则审计落表失败、FAILED 事件静默丢失（2026-12-13 现场实测 SQLState 22001）。
         auditService.publish(AuditActions.KNOWLEDGE_REVISION_PUBLISH_FAILED, "KNOWLEDGE_REVISION", id, reviewer,
-                "targetEpoch=" + targetEpoch + "; kbEpoch=" + revision.getPublishTargetEpoch()
-                        + "; result=FAILED; error=" + truncate(error));
+                truncateDetail("targetEpoch=" + targetEpoch + "; kbEpoch=" + kbEpoch
+                        + "; result=FAILED; error=" + error));
         return toView(saved);
     }
 
@@ -248,6 +255,11 @@ public class KnowledgeRevisionService {
             return null;
         }
         return error.length() <= 500 ? error : error.substring(0, 500);
+    }
+
+    /** 审计 detail 的上限是表结构给的（VARCHAR(255)），与 publish_error 的 500 不是同一个口径。 */
+    private static String truncateDetail(String detail) {
+        return detail.length() <= 255 ? detail : detail.substring(0, 252) + "...";
     }
 
     private static RevisionView toView(KnowledgeRevision revision) {

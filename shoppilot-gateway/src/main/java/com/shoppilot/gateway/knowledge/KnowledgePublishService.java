@@ -41,6 +41,8 @@ public class KnowledgePublishService {
     private final PublishStateClient publishState;
     private final Sink sink;
 
+    /** 生产装配入口。类里另有测试缝构造器，两个构造器必须显式点名，否则 Spring 会去找无参构造。 */
+    @org.springframework.beans.factory.annotation.Autowired
     public KnowledgePublishService(RedissonClient redisson, KbEpoch kbEpoch, PublishStateClient publishState,
                                    EmbeddingClient embedding, QdrantRestClient qdrant, EsRestClient es,
                                    GatewayProperties properties) {
@@ -57,26 +59,66 @@ public class KnowledgePublishService {
         this.sink = sink;
     }
 
-    /** 发布编排：成功返回 EFFECTIVE 结果，任何失败落 FAILED 后抛错（由调用方决定 HTTP 口径）。 */
+    /**
+     * 发布编排：成功返回 EFFECTIVE 结果，任何失败落 FAILED 后抛错（由调用方决定 HTTP 口径）。
+     *
+     * <p>取锁超时、读取修订失败这类「还没开始写索引」的失败也必须回报 FAILED：biz-mock 在
+     * 受理阶段已把行置为 PENDING，若网关这边只抛错不回报，行会永久停在 PENDING——重试入口
+     * 只收 FAILED，用户再也发不出去（契约 §3.3 的状态表不允许有不可退出的 PENDING）。
+     */
     public Outcome publish(String revisionId) {
         RLock lock = redisson.getLock(LOCK_KEY);
         boolean acquired = false;
+        long target = 0L;
         try {
             acquired = lock.tryLock(LOCK_WAIT_SECONDS, LOCK_LEASE_SECONDS, TimeUnit.SECONDS);
             if (!acquired) {
                 throw new IllegalStateException("发布锁 " + LOCK_KEY + " 获取超时，拒绝在不一致状态下写索引");
             }
             PublishStateClient.Revision revision = publishState.fetch(revisionId);
-            long target = kbEpoch.current() + 1;
+            target = kbEpoch.current() + 1;
             return runLocked(revision, target);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+            reportFailedQuietly(revisionId, target, "发布被中断");
             throw new IllegalStateException("发布被中断", interrupted);
+        } catch (PublishAlreadyReported reported) {
+            throw reported;
+        } catch (RuntimeException failure) {
+            reportFailedQuietly(revisionId, target, messageOf(failure));
+            throw failure instanceof IllegalStateException illegal
+                    ? illegal
+                    : new IllegalStateException("知识修订发布失败：" + messageOf(failure), failure);
         } finally {
             if (acquired && lock.isHeldByCurrentThread()) {
                 lock.unlock();
             }
         }
+    }
+
+    /** 已由 {@link #runLocked} 回报过 FAILED 的失败，外层不再重复回报。 */
+    private static final class PublishAlreadyReported extends IllegalStateException {
+        private PublishAlreadyReported(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /**
+     * 尚未进入双写的失败（取锁超时 / 读取修订失败 / 中断）也要把行从 PENDING 推到 FAILED。
+     * 回报本身失败只记错误日志，不覆盖原始失败——但绝不静默（Forbidden 7）。
+     */
+    private void reportFailedQuietly(String revisionId, long target, String error) {
+        long current = kbEpoch.current();
+        long reportedTarget = target > 0 ? target : current + 1;
+        try {
+            publishState.markFailed(revisionId, reportedTarget, current, error);
+        } catch (RuntimeException reportingFailure) {
+            log.error("修订 {} 的 FAILED 回报失败（行可能停在 PENDING，需人工核查）", revisionId, reportingFailure);
+        }
+    }
+
+    private static String messageOf(Throwable failure) {
+        return failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
     }
 
     /**
@@ -121,25 +163,27 @@ public class KnowledgePublishService {
             log.info("知识修订 {} 生效：target={} kbEpoch={} blocks={}", id, target, bumped, chunks.size());
             return new Outcome(true, id, target, bumped, ruleIds, null);
         } catch (RuntimeException failure) {
-            String error = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+            String error = messageOf(failure);
             String rollbackError = null;
             if (qdrantWritten) {
                 try {
                     sink.rollbackQdrant(id, target);
                 } catch (RuntimeException rollbackFailure) {
-                    rollbackError = "; rollback_pending=" + rollbackFailure.getMessage();
+                    rollbackError = "; rollback_pending=" + messageOf(rollbackFailure);
                     log.error("修订 {} 的 Qdrant 回滚失败，标记 rollback_pending", id, rollbackFailure);
                 }
             }
             try {
-                publishState.markFailed(id, target, rollbackError == null ? error : error + rollbackError);
+                publishState.markFailed(id, target, kbEpoch.current(),
+                        rollbackError == null ? error : error + rollbackError);
             } catch (RuntimeException auditFailure) {
                 // 回报失败本身不能再吞：审计写失败必须可见（Forbidden 7）。原失败照抛，带两条原因。
                 log.error("修订 {} 回报 FAILED 也失败（审计不可静默丢失）", id, auditFailure);
-                throw new IllegalStateException("发布失败且回报失败也失败：" + error + " / " + auditFailure.getMessage(), failure);
+                throw new PublishAlreadyReported("发布失败且回报失败也失败：" + error + " / "
+                        + messageOf(auditFailure), failure);
             }
             log.warn("知识修订 {} 发布失败（已回滚、纪元不变）：{}", id, error);
-            throw new IllegalStateException("知识修订发布失败：" + error, failure);
+            throw new PublishAlreadyReported("知识修订发布失败：" + error, failure);
         }
     }
 
@@ -240,8 +284,13 @@ public class KnowledgePublishService {
 
         @Override
         public void rollbackQdrant(String revisionId, long target) {
-            qdrant.deleteByFilter(ruleCollection, QdrantRestClient.mustFilter(
-                    Map.of("source_doc", "rev-" + revisionId, "kb_epoch", String.valueOf(target))));
+            // kb_epoch 在 Qdrant 是 integer：等值条件必须给数字，给字符串会一条也删不掉。
+            // 这里不能借用 mustFilter（它按 keyword/字符串口径收 Map<String,String>），
+            // 所以在本类内直接拼 filter，QdrantRestClient 保持契约 §4.2 的「不改」。
+            Map<String, Object> filter = Map.of("must", List.of(
+                    Map.of("key", "source_doc", "match", Map.of("value", "rev-" + revisionId)),
+                    Map.of("key", "kb_epoch", "match", Map.of("value", target))));
+            qdrant.deleteByFilter(ruleCollection, filter);
         }
     }
 }

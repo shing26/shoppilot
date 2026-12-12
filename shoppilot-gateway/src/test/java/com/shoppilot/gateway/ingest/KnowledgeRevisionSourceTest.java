@@ -26,6 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -150,7 +152,7 @@ class KnowledgeRevisionSourceTest {
      */
     @Test
     @DisplayName("修订拉取失败：ingest 在任何写入之前中止，纪元不动")
-    void ingestAbortsBeforeAnyWriteWhenRevisionFetchFails(@TempDir java.nio.file.Path dir) throws IOException {
+    void ingestAbortsBeforeAnyWriteWhenRevisionFetchFails(@TempDir java.nio.file.Path dir) throws Exception {
         KnowledgeRevisionSource failingSource = mock(KnowledgeRevisionSource.class);
         when(failingSource.fetchPublished()).thenThrow(new IllegalStateException("拉取失败"));
         EmbeddingClient embedding = mock(EmbeddingClient.class);
@@ -164,8 +166,15 @@ class KnowledgeRevisionSourceTest {
         when(properties.retrieval()).thenReturn(new GatewayProperties.Retrieval(
                 "http://127.0.0.1:1", "http://127.0.0.1:2", "rules", "answer_cache", "policy_rules", 10, 10, 5, 60));
 
+        // B14-SP / ADR 0092：ingest 与单条发布共用 shoppilot:kb:publish:lock，构造点补 Redisson 测试缝。
+        org.redisson.api.RedissonClient redisson = mock(org.redisson.api.RedissonClient.class);
+        org.redisson.api.RLock lock = mock(org.redisson.api.RLock.class);
+        when(redisson.getLock(anyString())).thenReturn(lock);
+        when(lock.tryLock(anyLong(), anyLong(), any())).thenReturn(true);
+        when(lock.isHeldByCurrentThread()).thenReturn(true);
+
         IngestRunner runner = new IngestRunner(embedding, qdrant, es, kbEpoch, properties,
-                failingSource, mock(org.springframework.context.ConfigurableApplicationContext.class));
+                failingSource, mock(org.springframework.context.ConfigurableApplicationContext.class), redisson);
 
         assertThatThrownBy(runner::ingest).isInstanceOf(IllegalStateException.class);
         // probe 阶段有一次连通性 embedding，是允许的唯一一次；语料向量化与任何写入都不许发生。
