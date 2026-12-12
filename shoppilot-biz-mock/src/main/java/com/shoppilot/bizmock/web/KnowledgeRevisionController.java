@@ -12,14 +12,16 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.Map;
 
 /**
- * 知识修订端点（round43 票 185 / ADR 0078）。浏览器不直连本服务，一律经网关代理（票 186）。
+ * 知识修订端点（round43 票 185 / ADR 0078；B14-SP / ADR 0092 加发布子状态）。
  *
- * <p>错误三分：形状错 400（附稿请求缺字段 / 意图不是政策意图）、不存在 404（跨租户同样落在
- * 「不确认存在」）、状态不允许 409（未复核先附稿、重复发布）。与反馈复核端点同一家法。
+ * <p>浏览器只跟同源网关说话，这里由网关用内部令牌代理（票 186）。错误三分：形状错 400
+ * （附稿请求缺字段 / 意图不是政策意图）、不存在 404（跨租户同样落在「不确认存在」）、
+ * 状态不允许 409（未复核先附稿、重复发布、非 FAILED 重试）。B14-SP 起重复发布 / 非法重试
+ * 的 409 带机器可读 {@code error} 码（{@code revision.effective} / {@code revision.publish.in_progress}），
+ * 网关与前端据此区分，不靠中文文案猜。
  */
 @RestController
 public class KnowledgeRevisionController {
@@ -50,31 +52,106 @@ public class KnowledgeRevisionController {
         } catch (IllegalArgumentException notFound) {
             return ResponseEntity.notFound().build();
         } catch (IllegalStateException premature) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+            return conflict(premature);
         }
     }
 
     @PostMapping("/api/knowledge/revisions/{id}/publish")
-    public ResponseEntity<KnowledgeRevisionService.RevisionView> publish(
+    public ResponseEntity<?> publish(
             @PathVariable String id,
             @RequestHeader(value = "X-Actor", required = false) String actor,
             @RequestHeader(value = "X-Actor-Authenticated", required = false) String actorAuthenticated) {
-        return transition(id, actor, actorAuthenticated, false);
+        try {
+            return ResponseEntity.ok(service.publish(id, ActorHeaders.of(actor, actorAuthenticated)));
+        } catch (IllegalArgumentException notFound) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalStateException illegalTransition) {
+            return conflict(illegalTransition);
+        }
+    }
+
+    /** B14-SP：失败原 id 重试（只有 FAILED 可走）。 */
+    @PostMapping("/api/knowledge/revisions/{id}/retry")
+    public ResponseEntity<?> retry(
+            @PathVariable String id,
+            @RequestHeader(value = "X-Actor", required = false) String actor,
+            @RequestHeader(value = "X-Actor-Authenticated", required = false) String actorAuthenticated) {
+        try {
+            return ResponseEntity.ok(service.retry(id, ActorHeaders.of(actor, actorAuthenticated)));
+        } catch (IllegalArgumentException notFound) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalStateException illegalTransition) {
+            return conflict(illegalTransition);
+        }
     }
 
     @PostMapping("/api/knowledge/revisions/{id}/reject")
-    public ResponseEntity<KnowledgeRevisionService.RevisionView> reject(
+    public ResponseEntity<?> reject(
             @PathVariable String id,
             @RequestHeader(value = "X-Actor", required = false) String actor,
             @RequestHeader(value = "X-Actor-Authenticated", required = false) String actorAuthenticated) {
-        return transition(id, actor, actorAuthenticated, true);
+        try {
+            return ResponseEntity.ok(service.reject(id, ActorHeaders.of(actor, actorAuthenticated)));
+        } catch (IllegalArgumentException notFound) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalStateException illegalTransition) {
+            return conflict(illegalTransition);
+        }
+    }
+
+    /** 网关编排回报「生效」（B14-SP）：仅内部令牌可达，操作人从已验签令牌解出的头取。 */
+    @PostMapping("/api/knowledge/revisions/{id}/effective")
+    public ResponseEntity<?> markEffective(
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body,
+            @RequestHeader(value = "X-Actor", required = false) String actor,
+            @RequestHeader(value = "X-Actor-Authenticated", required = false) String actorAuthenticated) {
+        try {
+            return ResponseEntity.ok(service.markEffective(id,
+                    ((Number) body.get("targetEpoch")).longValue(),
+                    ((Number) body.get("kbEpoch")).longValue(),
+                    ActorHeaders.of(actor, actorAuthenticated)));
+        } catch (IllegalArgumentException notFound) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalStateException illegalTransition) {
+            return conflict(illegalTransition);
+        }
+    }
+
+    /** 网关编排回报「失败」（B14-SP）。 */
+    @PostMapping("/api/knowledge/revisions/{id}/failed")
+    public ResponseEntity<?> markFailed(
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body,
+            @RequestHeader(value = "X-Actor", required = false) String actor,
+            @RequestHeader(value = "X-Actor-Authenticated", required = false) String actorAuthenticated) {
+        try {
+            Object raw = body.get("error");
+            return ResponseEntity.ok(service.markFailed(id,
+                    ((Number) body.get("targetEpoch")).longValue(),
+                    raw == null ? null : String.valueOf(raw),
+                    ActorHeaders.of(actor, actorAuthenticated)));
+        } catch (IllegalArgumentException notFound) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalStateException illegalTransition) {
+            return conflict(illegalTransition);
+        }
+    }
+
+    /** 网关编排在锁内读单条修订正文（含归属检查）。 */
+    @GetMapping("/api/knowledge/revisions/{id}")
+    public ResponseEntity<?> get(@PathVariable String id) {
+        try {
+            return ResponseEntity.ok(service.getForCurrentTenant(id));
+        } catch (IllegalArgumentException notFound) {
+            return ResponseEntity.notFound().build();
+        }
     }
 
     /** 本店修订列表（发布面前置）。 */
     @GetMapping("/api/knowledge/revisions")
-    public List<KnowledgeRevisionService.RevisionView> list(
-            @RequestParam(value = "status", required = false) String status) {
-        return service.listForCurrentTenant(status);
+    public ResponseEntity<?> list(@RequestParam(value = "status", required = false) String status) {
+        return ResponseEntity.ok(service.listForCurrentTenant(status));
     }
 
     /**
@@ -82,21 +159,17 @@ public class KnowledgeRevisionController {
      * {@code InternalAuthFilter} 的平台段（免租户上下文），语义正好是「平台级只读数据面」。
      */
     @GetMapping("/api/admin/knowledge/revisions")
-    public List<KnowledgeRevisionService.RevisionView> publishedForIngest() {
-        return service.listPublishedAcrossTenants();
+    public ResponseEntity<?> publishedForIngest() {
+        return ResponseEntity.ok(service.listPublishedAcrossTenants());
     }
 
-    private ResponseEntity<KnowledgeRevisionService.RevisionView> transition(
-            String id, String actor, String actorAuthenticated, boolean reject) {
-        try {
-            KnowledgeRevisionService.RevisionView view = reject
-                    ? service.reject(id, ActorHeaders.of(actor, actorAuthenticated))
-                    : service.publish(id, ActorHeaders.of(actor, actorAuthenticated));
-            return ResponseEntity.ok(view);
-        } catch (IllegalArgumentException notFound) {
-            return ResponseEntity.notFound().build();
-        } catch (IllegalStateException illegalTransition) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+    /** 409 带机器可读错误码：重复发布（EFFECTIVE / PENDING）与非法重试用同一个出口。 */
+    private static ResponseEntity<?> conflict(IllegalStateException failure) {
+        String code = failure.getMessage();
+        if (KnowledgeRevisionService.ERROR_EFFECTIVE.equals(code)
+                || KnowledgeRevisionService.ERROR_IN_PROGRESS.equals(code)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", code));
         }
+        return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
 }

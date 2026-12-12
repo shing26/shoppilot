@@ -20,6 +20,10 @@ public final class AuditActions {
     public static final String KNOWLEDGE_REVISION_PUBLISHED = "KNOWLEDGE_REVISION_PUBLISHED";
     public static final String KNOWLEDGE_REVISION_REJECTED = "KNOWLEDGE_REVISION_REJECTED";
 
+    /** B14-SP / ADR 0092：发布即生效的终态留痕（生效 / 失败可重试），只加常量、不改既有值。 */
+    public static final String KNOWLEDGE_REVISION_EFFECTIVE = "KNOWLEDGE_REVISION_EFFECTIVE";
+    public static final String KNOWLEDGE_REVISION_PUBLISH_FAILED = "KNOWLEDGE_REVISION_PUBLISH_FAILED";
+
     public static final String ROUTING_RULE_CREATED = "ROUTING_RULE_CREATED";
     public static final String ROUTING_RULE_TOGGLED = "ROUTING_RULE_TOGGLED";
 

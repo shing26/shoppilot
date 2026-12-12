@@ -6,6 +6,9 @@ import com.shoppilot.gateway.knowledge.EsRestClient;
 import com.shoppilot.gateway.knowledge.KbEpoch;
 import com.shoppilot.gateway.knowledge.QdrantRestClient;
 import com.shoppilot.gateway.knowledge.RuleChunk;
+import com.shoppilot.gateway.knowledge.KnowledgePublishService;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -26,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
@@ -50,10 +54,11 @@ public class IngestRunner implements ApplicationRunner {
     private final GatewayProperties properties;
     private final KnowledgeRevisionSource revisionSource;
     private final ConfigurableApplicationContext context;
+    private final RedissonClient redisson;
 
     public IngestRunner(EmbeddingClient embedding, QdrantRestClient qdrant, EsRestClient es, KbEpoch kbEpoch,
                         GatewayProperties properties, KnowledgeRevisionSource revisionSource,
-                        ConfigurableApplicationContext context) {
+                        ConfigurableApplicationContext context, RedissonClient redisson) {
         this.embedding = embedding;
         this.qdrant = qdrant;
         this.es = es;
@@ -61,6 +66,7 @@ public class IngestRunner implements ApplicationRunner {
         this.properties = properties;
         this.revisionSource = revisionSource;
         this.context = context;
+        this.redisson = redisson;
     }
 
     @Override
@@ -87,6 +93,24 @@ public class IngestRunner implements ApplicationRunner {
 
     /** 包内可见是给变异对照用的测试缝（票 187）：run() 会 System.exit，用例只能断言抛错路径。 */
     void ingest() throws Exception {
+        RLock lock = redisson.getLock(KnowledgePublishService.LOCK_KEY);
+        boolean acquired = false;
+        try {
+            acquired = lock.tryLock(30L, 180L, TimeUnit.SECONDS);
+            if (!acquired) {
+                throw new IllegalStateException("全量入库未取得 " + KnowledgePublishService.LOCK_KEY
+                        + "，拒绝在纪元不一致状态下写索引");
+            }
+            ingestLocked();
+        } finally {
+            if (acquired && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+    }
+
+    /** 锁内实际入库逻辑；纪元推进与单条发布共用同一把锁，保证 target 不被别的发布越过。 */
+    private void ingestLocked() throws Exception {
         Path dir = Path.of(properties.ingest().dir()).toAbsolutePath();
         if (!Files.isDirectory(dir)) {
             throw new DependencyMissing("政策语料目录不存在：" + dir + "。请在仓库根目录执行，"
@@ -141,10 +165,7 @@ public class IngestRunner implements ApplicationRunner {
             qdrant.upsert(properties.retrieval().ruleCollection(), points);
         }
 
-        long bumped = kbEpoch.bump();
-        if (bumped != target) {
-            log.warn("纪元推进结果为 {}，与预期的 {} 不一致，请检查是否有并发入库任务", bumped, target);
-        }
+        long bumped = kbEpoch.bumpTo(target);
         log.info("统计 文档={} 规则块={} scope分布={} 意图分布={} 旧纪元={} 新纪元={} ES总数={} Qdrant总数={}",
                 docs.size(), chunks.size(), scopeCounts, intentCounts, current, bumped,
                 es.count(properties.retrieval().esIndex()),
