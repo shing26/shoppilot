@@ -164,8 +164,8 @@
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/KnowledgeRevisionService.java`（publish 转 `PENDING`；新增 retry / markEffective / markFailed；保留 `transition()` 的 `DRAFT` 前置与 `ownedRevision()` 归属检查）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/KnowledgeRevisionController.java`（publish 409 分支；新增 `POST /api/knowledge/revisions/{id}/retry`；列表返回新字段；admin ingest 拉取口语义不变）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/tenant/TenantContextHolder.java`（**仅当**新增状态写入口需要显式归属取值时改；否则不动）
-- `shoppilot-biz-mock/src/main/resources/db/migration/V14__knowledge_publish_state.sql`（新增；只 `ALTER TABLE knowledge_revisions ADD ...`，不新建表）
-- `shoppilot-biz-mock/src/main/resources/db/migration-postgresql/V14__knowledge_publish_state.sql`（新增；与 H2 侧等价）
+- `shoppilot-biz-mock/src/main/resources/db/migration/V15__knowledge_publish_state.sql`（新增；只 `ALTER TABLE knowledge_revisions ADD ...`，不新建表）
+- `shoppilot-biz-mock/src/main/resources/db/migration-postgresql/V15__knowledge_publish_state.sql`（新增；与 H2 侧等价）
 
 ### 4.4a 共享契约（tool-api）
 
@@ -402,5 +402,6 @@ python3 scripts/check_coverage.py
 | 2026-12-13 | 草案 v1 | 只读勘察完成；逐条复核 4 条审计线索（含 2 处行号修正、1 处端点落点修正、1 条标为静态推断）；冻结纵切范围、双写/纪元并发/幂等/状态/审计口径、Allowed paths、AC1-AC10、验证命令、风险与 5 个待决问题 | 本阶段任务书；HEAD `d83a629` 实测；`origin/main 5139d3f` 对照 |
 | 2026-12-13 | 草案 v2 | D1–D5 并入：D1 冻结硬闸门解除（owner 书面裁决，按 ADR 0033 先例新增 ADR 0092 覆盖 0078/0079，旧 ADR 只加指针，registered-debt / round44 spec 同步）；D2 两个审计动作由待选转正式范围（§3.1/3.3/4.4a/AC5）；D3 rebase 到 `5139d3f`，全文行号重新实测，审计线索 `:152/:335` 精确命中；D4 撤稿/删除边界写入 EVIDENCE 与 §9；D5 仓内 tracker `247-*`、GitHub issue #26。产品代码零改动 | Cc 转达 owner 2026-12-13 书面裁决；`git rebase origin/main` 无冲突 |
 | 2026-12-13 | v1.0 冻结 | AC5 鉴权口径修正：AGENT=坐席故 2xx，买家 403，X-Ops-Token 沿用双准入线；其余条款与草案 v2 一致 | Cc 复核（依据 `UserRole.java:18`、`OpsController.java:632-635`、`OpsAuthorizationInterceptor` 默认分支）；item 200 冻结声明 |
+| 2026-12-13 | v1.0.1（冻结后修正） | §4.4 迁移文件名 `V14__knowledge_publish_state.sql` → `V15__knowledge_publish_state.sql`（H2 + PG 两处）：冻结基线两目录已存在 `V14__agent_runs.sql`，Flyway 拒绝同版本；改为下一空闲版本 V15，只改版本号/文件名，SQL 内容与 AC 口径不变 | 实现 worker 停摆上报（`ctx_ab3a14f3494b`）；Cc 实测两迁移目录均为 V1–V14（V14=agent_runs），下一空闲为 V15；按 §12 冻结后变更规则追加 |
 
 > 冻结后任何口径 / 路径 / AC 变更都必须追加一行，写明原因与影响；不得静默改写。
