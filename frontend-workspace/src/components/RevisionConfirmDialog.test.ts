@@ -1,7 +1,7 @@
 /**
  * 修订发布/驳回的二次确认框（B13 AC4）。
  *
- * <p>两种动作都是单向终态：框内必须把「不可撤销」「驳回是终态」「发布≠生效」说清楚，
+ * <p>两种动作都是单向终态：框内必须把「不可撤销」「驳回是终态」「发布即生效」说清楚，
  * 并保留 `ResolveDialog` 同构的对话框语义。用 SSR 输出核对文案与禁用态。
  */
 import { describe, expect, it } from 'vitest'
@@ -27,12 +27,13 @@ function render(overrides: Partial<DialogProps> = {}): Promise<string> {
 }
 
 describe('修订二次确认框（B13）', () => {
-  it('发布：标题、不可撤销与 ingest 口径、确认文案', async () => {
+  it('发布：标题、不可撤销与发布即生效口径、确认文案', async () => {
     const html = await render({ kind: 'publish' })
 
     expect(html).toContain('发布修订')
     expect(html).toContain('发布后不可撤销')
-    expect(html).toContain('需重跑 ingest 才会进入检索语料')
+    expect(html).toContain('写入检索索引并推进纪元')
+    expect(html).toContain('失败，可重试')
     expect(html).toContain('确认发布')
     expect(html).toContain('取消')
     expect(html).not.toContain('驳回是终态')

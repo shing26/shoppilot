@@ -2,12 +2,12 @@
 /**
  * 知识飞轮（round44 票 190 / ADR 0078）。
  *
- * <p>这条视图是 round43 反向沉淀链的**可视化面**：点踩 → 复核 → 附稿 → 发布 → 重跑 ingest。
+ * <p>这条视图是 round43 反向沉淀链的**可视化面**：点踩 → 复核 → 附稿 → 发布 → 生效。
  * 之前五个口都在后端开好了（票 186），前端一个都没调——能力在，产品面看不见。
  *
  * <p>三条口径写死在画面上，不靠注释：
- * 1. **发布不等于生效**。发布只把修订行置成 PUBLISHED，进检索语料要重跑 ingest（全量重建 + 推进纪元）。
- *    所以发布成功给的是「还需重跑 ingest」，不是「已上线」。
+ * 1. **发布即生效**（B14-SP / ADR 0092）。网关在同一请求内持锁双写 Qdrant + ES 并推进纪元，
+ *    修订行落 PENDING → EFFECTIVE（纪元 N）或 FAILED（可重试）；不再要求人工全量重建。
  * 2. **稿件由人写**。复核只是「确认要改」，系统不生成、不润色正文（ADR 0039 红线）。
  * 3. **操作人只在审计日志里**。`RevisionView` 不含 actor，页面只标得出本次会话里当前账号做的动作：
  *    `publishedIds` 由 `App.vue` 维护，只有本会话里当前账号发布成功的修订才署「当前账号」，
@@ -65,18 +65,22 @@ const emit = defineEmits<{
   file: []
   publish: [revisionId: string]
   reject: [revisionId: string]
+  retry: [revisionId: string]
 }>()
 
 const drafts = computed(() => props.revisions.filter((r) => r.status === 'DRAFT'))
 const published = computed(() => props.revisions.filter((r) => r.status === 'PUBLISHED'))
+const effective = computed(
+  () => props.revisions.filter((r) => r.status === 'PUBLISHED' && r.publishState === 'EFFECTIVE'),
+)
 
-/** 五步各自的一条计数；「进入语料」那步没有数字可报，它等的是重跑 ingest。 */
+/** 五步各自的一条计数；"生效"只数已确认 EFFECTIVE 的行。 */
 const steps = computed(() => [
   { key: 'feedback', label: '点踩反馈', value: countLabel(props.feedback.length), hint: '待复核' },
   { key: 'review', label: '人工复核', value: countLabel(props.reviewedTotal), hint: '已复核' },
   { key: 'draft', label: '附修订稿', value: countLabel(drafts.value.length), hint: '待发布' },
-  { key: 'publish', label: '发布', value: countLabel(published.value.length), hint: '已发布' },
-  { key: 'ingest', label: '进入语料', value: 'ingest', hint: '需重跑' },
+  { key: 'publish', label: '发布', value: countLabel(published.value.length), hint: '已受理' },
+  { key: 'effective', label: '生效', value: countLabel(effective.value.length), hint: '已进语料' },
 ])
 
 /** 提交前只拦「必填没填」，不替后端判合法（400 的原文照显）。 */
@@ -103,6 +107,37 @@ function toggling(id: string, verb: 'publish' | 'reject'): boolean {
 
 function statusOf(revision: KnowledgeRevision): string {
   return REVISION_STATUS_LABEL[revision.status] ?? revision.status
+}
+
+/**
+ * 发布子状态三态文案（B14-SP / ADR 0092 / AC5）。
+ *
+ * <p>`publishState` 为 null 的是 V15 之前的历史行：只敢说「已发布」，不冒充「已生效」。
+ */
+function publishStateOf(revision: KnowledgeRevision): string {
+  switch (revision.publishState) {
+    case 'PENDING':
+      return '发布中…'
+    case 'EFFECTIVE':
+      return `已生效（纪元 ${revision.publishTargetEpoch ?? '—'}）`
+    case 'FAILED':
+      return '失败，可重试'
+    default:
+      return '已发布'
+  }
+}
+
+function stateTone(revision: KnowledgeRevision): string {
+  return (revision.publishState ?? 'legacy').toLowerCase()
+}
+
+/** 只有 FAILED 显示重试；PENDING 等待，EFFECTIVE 是终态（契约 §3.3 状态表）。 */
+function canRetry(revision: KnowledgeRevision): boolean {
+  return revision.status === 'PUBLISHED' && revision.publishState === 'FAILED'
+}
+
+function retrying(id: string): boolean {
+  return props.inFlight === `kb:retry:${id}`
 }
 
 /** 「当前账号」只认本会话的发布动作；仅凭 `publishedAt` 说明不了是谁发的。 */
@@ -146,10 +181,11 @@ watch(
     <header class="kb-head">
       <div>
         <p class="eyebrow">知识飞轮</p>
-        <h2>点踩 → 复核 → 附稿 → 发布 → 重跑 ingest</h2>
+        <h2>点踩 → 复核 → 附稿 → 发布 → 生效</h2>
         <p class="lede">
-          买家点踩的答案进复核队列；人工确认后附一版修订稿，发布只是把它标成「可入库」。
-          <strong>发布不立即生效</strong>——要重跑 ingest 才会进入检索语料。
+          买家点踩的答案进复核队列；人工确认后附一版修订稿。
+          <strong>发布即生效</strong>：网关持锁写入检索索引并推进纪元，买家下一次提问即可引用新条款；
+          写失败会标「失败，可重试」，不影响当前纪元。
         </p>
       </div>
       <button class="btn ghost" type="button" :disabled="feedbackLoading || revisionsLoading" @click="emit('refresh')">
@@ -283,7 +319,7 @@ watch(
     <section class="panel revision-panel">
       <header class="panel-head">
         <h3>修订 <span class="count">{{ revisions.length }}</span></h3>
-        <span class="fine">草稿可发布或驳回；发布后仍需 ingest</span>
+        <span class="fine">草稿可发布或驳回；发布后立即生效，失败可重试</span>
       </header>
       <p v-if="revisionsLoading" class="empty">正在读取修订…</p>
       <p v-else-if="revisionsError" class="empty">暂时无法读取修订，请刷新重试。</p>
@@ -331,10 +367,27 @@ watch(
               {{ toggling(revision.id, 'reject') ? '驳回中…' : '驳回' }}
             </button>
           </div>
-          <p v-if="revision.status === 'PUBLISHED'" class="ingest-note">
-            已发布，但<strong>不立即生效</strong>：需重跑 ingest 全量重建才会进入检索语料并推进纪元
-            （<code class="mono">pwsh -File scripts/ingest.ps1</code>）。
+          <p
+            v-if="revision.status === 'PUBLISHED'"
+            class="publish-state"
+            :class="stateTone(revision)"
+            :data-publish-state="revision.publishState ?? 'LEGACY'"
+          >
+            <strong>{{ publishStateOf(revision) }}</strong>
+            <span v-if="revision.publishState === 'FAILED'" class="fine">
+              {{ revision.publishError || '两路写入未完成，纪元未推进' }}
+            </span>
           </p>
+          <div v-if="canRetry(revision)" class="rev-actions">
+            <button
+              class="btn primary"
+              type="button"
+              :disabled="!!inFlight"
+              @click="emit('retry', revision.id)"
+            >
+              {{ retrying(revision.id) ? '重试中…' : '重试发布' }}
+            </button>
+          </div>
         </li>
       </ul>
     </section>
@@ -365,10 +418,10 @@ watch(
   content: '›'; position: absolute; left: -9px; top: 50%; transform: translateY(-50%);
   color: var(--ink-3); font-size: 15px;
 }
-.flow-step.ingest { background: var(--teal-wash); border-color: var(--teal-line-2); }
+.flow-step.effective { background: var(--teal-wash); border-color: var(--teal-line-2); }
 .flow-label { color: var(--ink-3); font-size: 12px; }
 .flow-value { font-size: 20px; line-height: 1.2; }
-.flow-step.ingest .flow-value { font-size: 15px; color: var(--teal); }
+.flow-step.effective .flow-value { color: var(--teal); }
 .flow-hint { color: var(--ink-3); font-size: 12px; }
 
 .panel {
@@ -439,11 +492,20 @@ watch(
 .rev-path .waiting .dot { background: var(--amber); }
 .rev-path .who { color: var(--teal); font-size: 12px; }
 .rev-actions { display: flex; gap: 8px; }
-.ingest-note {
+.publish-state {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline;
   margin: 0; padding: 8px 10px; border-radius: var(--radius-md);
-  background: var(--amber-soft); border: 1px solid var(--amber-line);
-  color: var(--amber-ink); font-size: 12px; line-height: 1.6;
+  border: 1px solid var(--line); font-size: 12px; line-height: 1.6;
+  background: var(--panel-2, var(--panel)); color: var(--ink-2);
 }
+.publish-state strong { font-size: 13px; }
+.publish-state.effective {
+  background: var(--teal-wash); border-color: var(--teal-line-2); color: var(--teal);
+}
+.publish-state.failed {
+  background: var(--amber-soft); border-color: var(--amber-line); color: var(--amber-ink);
+}
+.publish-state.pending { color: var(--ink-2); }
 
 @media (max-width: 960px) {
   .kb-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }

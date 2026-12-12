@@ -3,7 +3,7 @@
  * 修订发布/驳回的二次确认框（B13）。
  *
  * <p>这两个动作都是单向终态：发布后不可撤销，驳回同样不能重开，改稿只能另附一稿。
- * 所以按钮不能再直接打 API——先把「不可逆」和「发布≠生效」摆在框里，确认后才提交。
+ * 所以按钮不能再直接打 API——先把「不可逆」和「发布即生效」摆在框里，确认后才提交。
  * 键盘礼让复用 `ResolveDialog` 同构的 `trapDialogFocus`，不用浏览器原生 `confirm`。
  */
 import { onMounted, onUnmounted, ref } from 'vue'
@@ -43,7 +43,8 @@ onUnmounted(() => {
       <h2 id="revision-confirm-title">{{ kind === 'publish' ? '发布修订' : '驳回修订' }}</h2>
       <p class="dialog-sub">修订 <span class="mono">{{ revisionId }}</span></p>
       <p v-if="kind === 'publish'" class="dialog-warn">
-        发布后不可撤销；发布只是把它标成「可入库」，需重跑 ingest 才会进入检索语料。
+        发布后不可撤销；确认后网关会写入检索索引并推进纪元，通常几秒内生效。
+        写失败会标「失败，可重试」，不影响当前纪元。
       </p>
       <p v-else class="dialog-warn">
         驳回是终态，这一版不会进语料；改稿需另附一稿。

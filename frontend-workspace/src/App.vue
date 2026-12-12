@@ -28,6 +28,7 @@ import {
   markConversationRead,
   publishRevision,
   rejectRevision,
+  retryRevision,
   releaseConversation,
   replyConversation,
   reviewFeedback,
@@ -852,7 +853,7 @@ async function submitDraft() {
   )
   inFlight.value = ''
   if (result.status >= 200 && result.status < 300) {
-    kbNote.value = '已附稿。它是草稿：发布前不进语料，发布后也要重跑 ingest 才生效。'
+    kbNote.value = '已附稿。它是草稿：发布前不进语料；发布后网关会持锁双写并推进纪元，即时生效。'
     reviewedFeedback.value = reviewedFeedback.value.filter((item) => item.id !== feedbackId)
     draftFeedbackId.value = ''
     draft.value = emptyDraft()
@@ -872,11 +873,38 @@ async function publishKnowledgeRevision(revisionId: string): Promise<boolean> {
   if (result.status >= 200 && result.status < 300) {
     // 只记本会话本人发布的这一条；随后重拉列表不会冲掉它（B7-A）。
     if (!publishedIds.value.includes(revisionId)) publishedIds.value = [...publishedIds.value, revisionId]
-    kbNote.value = '已发布。发布不立即生效：需要重跑 ingest 才会进入检索语料。'
+    const epoch = (result.body as { kbEpoch?: number } | null)?.kbEpoch
+    kbNote.value = epoch
+      ? `已生效（纪元 ${epoch}）：新条款已写入检索索引，买家下一次提问即可引用。`
+      : '已生效：新条款已写入检索索引，买家下一次提问即可引用。'
     await refreshKnowledgeRevisions()
     return true
   }
   kbError.value = describeKnowledge(result, '')
+  // 编排失败时行已落 FAILED：重拉列表，让卡片显示「失败，可重试」。
+  await refreshKnowledgeRevisions()
+  return false
+}
+
+/** B14-SP：FAILED 修订原 id 重试；不弹二次确认——它不是终态动作，失败还能再来。 */
+async function retryKnowledgeRevision(revisionId: string): Promise<boolean> {
+  if (!session.value || inFlight.value) return false
+  inFlight.value = `kb:retry:${revisionId}`
+  kbNote.value = ''
+  kbError.value = ''
+  const result = await retryRevision(revisionId, session.value)
+  inFlight.value = ''
+  if (result.status >= 200 && result.status < 300) {
+    if (!publishedIds.value.includes(revisionId)) publishedIds.value = [...publishedIds.value, revisionId]
+    const epoch = (result.body as { kbEpoch?: number } | null)?.kbEpoch
+    kbNote.value = epoch
+      ? `重试成功，已生效（纪元 ${epoch}）。`
+      : '重试成功，已生效：新条款已写入检索索引。'
+    await refreshKnowledgeRevisions()
+    return true
+  }
+  kbError.value = describeKnowledge(result, '')
+  await refreshKnowledgeRevisions()
   return false
 }
 
@@ -1617,6 +1645,7 @@ function clearStoredSession() {
             @file="submitDraft"
             @publish="requestRevisionAction('publish', $event)"
             @reject="requestRevisionAction('reject', $event)"
+            @retry="retryKnowledgeRevision"
           />
 
           <ChannelsView

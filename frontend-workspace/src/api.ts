@@ -438,6 +438,24 @@ export interface KnowledgeRevision {
   createdAt: string
   publishedAt: string | null
   rejectedAt: string | null
+  /**
+   * B14-SP / ADR 0092：发布子状态，与 `status` 正交。
+   * `PENDING` 编排中 / `EFFECTIVE` 已生效 / `FAILED` 失败可重试；V15 之前的历史行为 null。
+   */
+  publishState?: 'PENDING' | 'EFFECTIVE' | 'FAILED' | null
+  /** 锁内算出的目标纪元；`EFFECTIVE` 时就是当前可见的 kb_epoch。 */
+  publishTargetEpoch?: number | null
+  /** 失败原因（含 rollback_pending 标记），只在 `FAILED` 时有值。 */
+  publishError?: string | null
+}
+
+/** 发布/重试成功后的编排结果（网关 OpsController 直接回这一份）。 */
+export interface PublishOutcome {
+  id: string
+  status: string
+  publishState: 'EFFECTIVE'
+  targetEpoch: number
+  kbEpoch: number
 }
 
 /** 附稿请求体；字段名与 biz-mock `KnowledgeRevisionService.validateDraft` 逐项对齐。 */
@@ -486,8 +504,15 @@ export function listKnowledgeRevisions(session: Session): Promise<ApiResult<Know
   return api<KnowledgeRevision[]>('GET', '/knowledge/revisions', { token: session.token })
 }
 
-export function publishRevision(id: string, session: Session): Promise<ApiResult<KnowledgeRevision>> {
-  return api<KnowledgeRevision>('POST', `/knowledge/revisions/${encodeURIComponent(id)}/publish`, {
+export function publishRevision(id: string, session: Session): Promise<ApiResult<PublishOutcome>> {
+  return api<PublishOutcome>('POST', `/knowledge/revisions/${encodeURIComponent(id)}/publish`, {
+    token: session.token,
+  })
+}
+
+/** B14-SP：FAILED 修订原 id 重试（与 publish 同一条持锁编排链）。 */
+export function retryRevision(id: string, session: Session): Promise<ApiResult<PublishOutcome>> {
+  return api<PublishOutcome>('POST', `/knowledge/revisions/${encodeURIComponent(id)}/retry`, {
     token: session.token,
   })
 }
