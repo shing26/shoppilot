@@ -36,10 +36,31 @@ public class TenantDomainRegistry {
         if (tenantId == null || tenantId.isBlank()) {
             return Domain.UNKNOWN;
         }
+        // D2-A：DB 有该租户 → DB 的 domain 胜出（唯一写源）。
+        com.shoppilot.gateway.tenant.TenantCatalogClient catalog = this.catalog;
+        if (catalog != null) {
+            try {
+                var fromDb = catalog.any(tenantId);
+                if (fromDb.isPresent()) {
+                    return Domain.from(fromDb.get().domain());
+                }
+                return Domain.UNKNOWN;
+            } catch (RuntimeException unavailable) {
+                // 目录不可达不改变既有静态回退语义（域解析不是授权判断）。
+            }
+        }
         Domain fromPack = scenarios.domainFor(tenantId);
         if (fromPack != null) {
             return fromPack;
         }
         return Domain.from(configured.get(tenantId));
+    }
+
+    /** D2-A：可选注入目录客户端；既有构造器不注入，行为逐字不变。 */
+    private com.shoppilot.gateway.tenant.TenantCatalogClient catalog;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCatalog(com.shoppilot.gateway.tenant.TenantCatalogClient catalog) {
+        this.catalog = catalog;
     }
 }

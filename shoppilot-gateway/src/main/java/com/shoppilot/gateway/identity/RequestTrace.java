@@ -22,6 +22,8 @@ public final class RequestTrace {
     public static final String TENANT_ID = "tenantId";
     public static final String CUSTOMER_ID = "customerId";
     public static final String CONVERSATION_ID = "conversationId";
+    /** B15-SP：平台身份坐标（operator 具名，无 tenant）。 */
+    public static final String PLATFORM_OPERATOR = "platformOperator";
 
     private RequestTrace() {
     }
@@ -50,6 +52,12 @@ public final class RequestTrace {
         put(CONVERSATION_ID, identity.conversationId());
     }
 
+    /** B15-SP：把平台身份坐标装进 MDC（无 tenantId）。 */
+    public static void bindPlatform(PlatformContext.Identity identity) {
+        put(PLATFORM_OPERATOR, identity.username());
+        put(CONVERSATION_ID, identity.conversationId());
+    }
+
     /**
      * 把当前 MDC 快照带进任务，返回包好的任务。提交异步任务处一律用它。
      *
@@ -75,6 +83,7 @@ public final class RequestTrace {
         MDC.remove(TENANT_ID);
         MDC.remove(CUSTOMER_ID);
         MDC.remove(CONVERSATION_ID);
+        MDC.remove(PLATFORM_OPERATOR);
     }
 
     private static void put(String key, String value) {

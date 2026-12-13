@@ -37,6 +37,7 @@ import {
   takeoverConversation,
   unsubscribeChannelPush,
   login,
+  listStaff,
   saveFeishu,
   testFeishu,
   testWebhook,
@@ -61,7 +62,7 @@ import {
   type Session,
 } from './api'
 import { logoutSession, refreshSession, setRefreshHandler, setUnauthorizedHandler } from 'frontend-shared'
-import { type Ticket } from './types'
+import { type Ticket, type StaffAccount } from './types'
 import { entriesOf } from './lib/format'
 import { countTickets, filterTickets } from './lib/queue'
 import { handoffNote, replyNote } from './lib/channel'
@@ -76,6 +77,8 @@ import RefundsView from './components/RefundsView.vue'
 import ChannelsView from './components/ChannelsView.vue'
 import QualityView from './components/QualityView.vue'
 import OperationsView from './components/OperationsView.vue'
+import StaffView from './components/StaffView.vue'
+import ActivateAccountView from './components/ActivateAccountView.vue'
 import KnowledgeView from './components/KnowledgeView.vue'
 import ResolveDialog from './components/ResolveDialog.vue'
 import RefundDialog from './components/RefundDialog.vue'
@@ -120,6 +123,9 @@ const refundDialogError = ref('')
 
 // ADR 0073：工作台是三视图控制台；质量视图只读，不做任何干预动作。
 const view = ref<WorkspaceView>('queue')
+const staff = ref<StaffAccount[]>([])
+const staffLoading = ref(false)
+const staffError = ref('')
 
 const conversations = ref<ChannelConversation[]>([])
 const conversationLoading = ref(false)
@@ -378,6 +384,8 @@ const VIEW_LABEL: Record<WorkspaceView, string> = {
   quality: '编排质量',
   channels: '渠道连接',
   operations: '运营',
+  staff: '员工与坐席',
+  activation: '激活账号',
 }
 
 /** 当前视图是否在会话能力内；不在时主区显示明确的 403 状态，而不是空白页。 */
@@ -455,6 +463,7 @@ async function acceptSession(logged: Session) {
     tasks.push(refreshConversations())
   }
   if (hasCapability(normalized.capabilities, 'knowledge')) tasks.push(refreshKnowledge())
+  if (hasCapability(normalized.capabilities, 'staff')) tasks.push(refreshStaff())
   await Promise.all(tasks)
   // 新会话按最新能力决定轮询：登录即有 tickets 才开始，换到无 tickets 的账号就停。
   if (canPollQueue()) startQueuePolling()
@@ -976,6 +985,15 @@ function openFeedbackReview(feedbackId: string) {
   selectView('knowledge')
 }
 
+async function refreshStaff() {
+  if (!session.value) return
+  staffLoading.value = true; staffError.value = ''
+  const res = await listStaff(session.value)
+  staffLoading.value = false
+  if (res.status === 200 && Array.isArray(res.body)) staff.value = res.body as StaffAccount[]
+  else staffError.value = messageOf(res.body) ?? `员工列表读取失败（HTTP ${res.status}）`
+}
+
 function selectView(next: WorkspaceView) {
   view.value = next
   if (!session.value || !canView(session.value.capabilities, next)) {
@@ -988,6 +1006,7 @@ function selectView(next: WorkspaceView) {
   if (next === 'channels') void refreshChannels()
   if (next === 'conversations') void refreshConversations()
   if (next === 'knowledge') void refreshKnowledge()
+  if (next === 'staff') void refreshStaff()
 }
 
 async function refreshConversations() {
@@ -1661,6 +1680,17 @@ function clearStoredSession() {
             @test="testChannel"
             @test-webhook="testWebhookUrl"
           />
+
+          <StaffView
+            v-else-if="view === 'staff'"
+            :session="session!"
+            :staff="staff"
+            :loading="staffLoading"
+            :error="staffError"
+            @refresh="refreshStaff"
+          />
+
+          <ActivateAccountView v-else-if="view === 'activation'" />
 
           <OperationsView
             v-else-if="view === 'operations'"

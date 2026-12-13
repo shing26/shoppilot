@@ -31,6 +31,19 @@
 > **内部试用执行**：下一步 2–3 名内部用户连续试用，第 7 天按 ADR 0091 五条
 > 复盘；242/243 仍只由试用证据触发，不提前开票。
 
+> **当前方向更新（2026-12-14，B15-SP）**：平台化第二条增量落地——**票 248
+> （[`issues/248-b15-sp-platform-onboarding.md`](../.scratch/shoppilot-mvp/issues/248-b15-sp-platform-onboarding.md)）
+> 状态 `implemented`**。契约 [`plans/b15-sp-platform-onboarding.md`](../plans/b15-sp-platform-onboarding.md)
+> **v1.0 冻结**（owner 书面裁决 D1–D4；15-A1 一条链：平台账号登录 → 建店 → 首管理员
+> 一次性邀请码 → 登录 → 店铺启用即时可见 → 建坐席）；依据 [`ADR 0093`](adr/0093-platform-onboarding-and-tenant-catalog.md)
+> 按 ADR 0033 的所有者政策覆盖 v1.0.0 冻结线，**不改** ADR 0004/0029/0056/0086 原文。
+> 交付面：平台账号/平台令牌分轨 + 具名平台审计 `authenticated=true`、租户目录
+> biz-mock 单写源 + 5s 传播 + fail-closed（D2 已接受 502/503 可用性取舍）、V16
+> H2/PG 双迁移、平台页 `/platform/` + 首页动态目录 + 工作台员工页、双账本审计。
+> **状态：实现完成，契约 §6 全量验证进行中，独立 Verifier 待复核，PR 待开（pending）**；
+> 测试数/覆盖率/活体读数待真跑后登记 [`docs/EVIDENCE.md`](EVIDENCE.md)，此处不预写数值。
+> 边界：单实例 + ≤5s TTL，多实例强一致未证；平台令牌 15 分钟无 refresh。
+
 **Execution status (2026-09-17):** Task 1-7 已落地；本地 JVM verify 为 `3 + 12 + 206 = 221` 全绿，`verify_eval_judge` 为 `40/40`，收口审计 `PASS 93 / FAIL 0 / SKIP 2`（共 95 项）。CI run `35104751284` 成功后，tag `v1.0.0` 已指向 release commit `7f4334c` 并完成冻结公告。独立 cold-read 已判 `PASS as a three-minute introduction`；Task 6 八站路线、站点课程与证据速查卡已落地，Task 8 的 portfolio / interview 门禁已核对。
 
 > **换代指针（2026-09-28）**：**本计划已执行完毕，本文的 baseline 与上面的 Execution status 都是 2026-09-17 的历史落点，不要再当现状读。** 冻结之后 round17 – round22 六轮重开（全部走**所有者显式政策覆盖**，见 `RELEASE.md` 的 Freeze policy 第 4 条与各轮 ADR），当前状态以 [`DELIVERY.md`](../DELIVERY.md)、[`RELEASE.md`](../RELEASE.md) 与 tracker `.scratch/shoppilot-mvp/README.md` 为准。本文件保留的是**交付方向与八站路线**——那部分仍然有效。

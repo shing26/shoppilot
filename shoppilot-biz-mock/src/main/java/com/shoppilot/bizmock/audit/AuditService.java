@@ -48,9 +48,25 @@ public class AuditService {
     /** 发布一条审计事件；通道不可用时直写落表，保证「有没有审计」不取决于 Redis 在不在。 */
     @Transactional
     public void publish(String action, String objectType, String objectId, Actor actor, String detail) {
+        publishForTenant(TenantContextHolder.tenantId(), action, objectType, objectId, actor, detail);
+    }
+
+    /**
+     * 显式指定租户发布（B15-SP / ADR 0093）：平台动作在一个租户事务里双写租户审计时，
+     * 平台作用域没有 tenant context，必须由调用方把目标租户带进来。
+     *
+     * <p>既有 {@link #publish} 的行为与签名一字不动——这里只是把落笔点收成一处，
+     * 让「租户从哪来」在两条路径上都可机器追到。租户隔离仍由事件的 tenant_id 与
+     * {@link AuditEventRowRepository} 的 {@code @TenantId} 守卫。
+     */
+    @Transactional
+    public void publishForTenant(String tenantId, String action, String objectType, String objectId,
+                                 Actor actor, String detail) {
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new IllegalStateException("租户审计必须显式指定 tenant_id");
+        }
         AuditEvent event = new AuditEvent(UUID.randomUUID().toString(), AuditEvent.CURRENT_SCHEMA, action,
-                objectType, objectId, TenantContextHolder.tenantId(),
-                actor.name(), detail, Instant.now(), actor.authenticated());
+                objectType, objectId, tenantId, actor.name(), detail, Instant.now(), actor.authenticated());
         if (channel.available()) {
             channel.publish(event);
         } else {

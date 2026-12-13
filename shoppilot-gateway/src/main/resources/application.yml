@@ -175,8 +175,18 @@ shoppilot:
   scenario-packs:
     # 票 172：每个 JSON 定义一个场景包（域 + 店铺人格 + 可选补充提示），覆盖下面的散配置。
     dir: ${SHOPPILOT_SCENARIO_PACKS_DIR:config/scenarios}
+  # B15-SP / ADR 0093：租户目录与平台身份的短 TTL（均为字面默认值，不新增 SHOPPILOT_* 占位符，
+  # 以免动 ConfigValidationTest 钉住的占位符集合）。目录写后本实例主动失效，跨实例 ≤5 秒。
+  tenant-catalog:
+    ttl-seconds: 5
+  platform:
+    # 平台令牌 15 分钟 access，过期重新登录；无 refresh。
+    token-ttl: 15m
+    # operator 状态/password_version 校验缓存：停用/改密后旧令牌 ≤5 秒失效。
+    operator-check-ttl-seconds: 5
   tenant-domains:
     # round33：行业隔离的单位。未登记租户 fail-closed 为 UNKNOWN，不自动看平台电商政策。
+    # B15-SP：这些 T001–T004 仅作 DB 无记录时的兼容回退；DB 有记录时 DB 胜出（D2-A）。
     domains:
       T001: ECOMMERCE
       T002: ECOMMERCE

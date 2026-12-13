@@ -247,6 +247,8 @@
   .entry p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.7; }
   .entry-kicker { flex: none; color: var(--ink-3); font-size: 12px; }
   .stores { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
+  .store-loading, .store-error, .store-empty { grid-column: 1 / -1; color: var(--ink-3); font-size: 13px; margin: 0; }
+  .store-error { color: var(--warn); }
   .store {
     display: flex;
     align-items: center;
@@ -428,13 +430,10 @@
         </div>
         <span class="entry-kicker">按店铺进入</span>
       </div>
-      <div class="stores">
-        <a class="store" href="/buyer/?store=T001">星选生活旗舰店<span>T001</span></a>
-        <a class="store" href="/buyer/?store=T002">鲜果驿站<span>T002</span></a>
-        <a class="store" href="/buyer/?store=T003">云裳服饰旗舰店<span>T003</span></a>
-        <a class="store" href="/buyer/?store=T004">云栖酒店<span>T004</span></a>
+      <div class="stores" id="store-cards" aria-live="polite">
+        <p class="store-loading" id="store-loading">正在读取店铺目录…</p>
       </div>
-      <p class="fine">正式部署由店铺链接或登录态决定所属店铺；买家不需要选择内部编号。</p>
+      <p class="fine" id="store-note">正式部署由店铺链接或登录态决定所属店铺；买家不需要选择内部编号。</p>
     </article>
 
     <article class="entry">
@@ -522,6 +521,42 @@
       dot.classList.add('down')
       text.textContent = '网关不可达'
       line.textContent = '读不到网关：确认服务已启动（默认 127.0.0.1:8082）。'
+    }
+  })()
+  // 店铺入口来自平台目录的唯一写源；读不到就如实显示，不回退到写死的 T001–T004。
+  (async () => {
+    const root = document.getElementById('store-cards')
+    if (!root) return
+    try {
+      const res = await fetch('/api/v1/support/store-catalog')
+      if (!res.ok) throw new Error('catalog unavailable')
+      const body = await res.json()
+      const stores = Array.isArray(body) ? body : (Array.isArray(body.stores) ? body.stores : [])
+      root.innerHTML = ''
+      if (!stores.length) {
+        const p = document.createElement('p')
+        p.className = 'store-empty'
+        p.textContent = '暂无可进入的店铺。'
+        root.appendChild(p)
+        return
+      }
+      for (const store of stores) {
+        const a = document.createElement('a')
+        a.className = 'store'
+        a.href = '/buyer/?store=' + encodeURIComponent(store.tenantId || store.id)
+        const label = document.createTextNode(store.name || store.tenantId || store.id)
+        a.appendChild(label)
+        const span = document.createElement('span')
+        span.textContent = store.tenantId || store.id
+        a.appendChild(span)
+        root.appendChild(a)
+      }
+    } catch (err) {
+      root.innerHTML = ''
+      const p = document.createElement('p')
+      p.className = 'store-error'
+      p.textContent = '店铺目录暂不可用，请稍后重试。'
+      root.appendChild(p)
     }
   })()
 </script>

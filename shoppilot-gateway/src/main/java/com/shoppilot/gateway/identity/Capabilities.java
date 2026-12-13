@@ -24,6 +24,8 @@ public final class Capabilities {
     public static final String OPERATIONS = "operations";
     public static final String CHANNELS = "channels";
     public static final String TENANTS = "tenants";
+    /** 员工页（B15-SP）：只投影给 ADMIN，AGENT 看不到；能力不进 JWT。 */
+    public static final String STAFF = "staff";
 
     private static final List<String> BUYER_CAPABILITIES = List.of();
 

@@ -55,6 +55,9 @@ public class AuthFilter extends OncePerRequestFilter {
         return uri.startsWith("/actuator/") || uri.startsWith("/auth/") || uri.equals("/")
                 || uri.equals("/workspace/") || uri.startsWith("/workspace/")
                 || uri.equals("/buyer/") || uri.startsWith("/buyer/")
+                // B15-SP：平台页是匿名静态入口（页面内是平台账号登录表单），公共店铺目录匿名可读。
+                || uri.equals("/platform") || uri.equals("/platform/") || uri.startsWith("/platform/")
+                || uri.equals("/api/v1/support/store-catalog")
                 || uri.equals("/widget") || uri.equals("/widget/") || uri.startsWith("/widget/")
                 || uri.startsWith("/api/v1/widget/")
                 || uri.equals("/admin/debug") || uri.equals("/admin/debug/")
@@ -77,16 +80,31 @@ public class AuthFilter extends OncePerRequestFilter {
             if (conversationId == null || conversationId.isBlank()) {
                 conversationId = UUID.randomUUID().toString();
             }
-            var identity = jwtService.verify(header.substring(7).trim(), conversationId);
-            if (identity.isEmpty()) {
-                reject(response, ApiError.UNAUTHORIZED, "invalid or expired token");
-                return;
+            String token = header.substring(7).trim();
+            // B15-SP：按路径前缀二选一验签。平台路径只认平台令牌，其余只认租户令牌；
+            // 两类令牌不可互换（JwtService 两侧都显式拒绝对方）。
+            boolean platformPath = request.getRequestURI().startsWith("/api/v1/support/platform/");
+            if (platformPath) {
+                var platform = jwtService.verifyPlatform(token, conversationId);
+                if (platform.isEmpty()) {
+                    reject(response, ApiError.UNAUTHORIZED, "invalid or expired platform token");
+                    return;
+                }
+                PlatformContext.set(platform.get());
+                RequestTrace.bindPlatform(platform.get());
+            } else {
+                var identity = jwtService.verify(token, conversationId);
+                if (identity.isEmpty()) {
+                    reject(response, ApiError.UNAUTHORIZED, "invalid or expired token");
+                    return;
+                }
+                TenantContext.set(identity.get());
+                RequestTrace.bind(identity.get());
             }
-            TenantContext.set(identity.get());
-            RequestTrace.bind(identity.get());
             chain.doFilter(request, response);
         } finally {
             TenantContext.clear();
+            PlatformContext.clear();
             RequestTrace.clear();
         }
     }

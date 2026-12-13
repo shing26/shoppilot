@@ -49,9 +49,31 @@ public class StoreProfileService {
         this.profiles = Map.copyOf(cleaned);
     }
 
+    /** D2-A：可选注入目录客户端；既有构造器不注入，行为逐字不变。 */
+    private com.shoppilot.gateway.tenant.TenantCatalogClient catalog;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCatalog(com.shoppilot.gateway.tenant.TenantCatalogClient catalog) {
+        this.catalog = catalog;
+    }
+
     public Optional<StoreProfileProperties.Profile> find(String tenantId) {
         if (tenantId == null || tenantId.isBlank()) {
             return Optional.empty();
+        }
+        // D2-A：DB 有该租户 → DB 值胜出（店名/主营），不读静态副本。
+        com.shoppilot.gateway.tenant.TenantCatalogClient activeCatalog = this.catalog;
+        if (activeCatalog != null) {
+            try {
+                var fromDb = activeCatalog.any(tenantId);
+                if (fromDb.isPresent()) {
+                    return Optional.of(new StoreProfileProperties.Profile(fromDb.get().name(),
+                            fromDb.get().business(), fromDb.get().guarantees()));
+                }
+                return Optional.empty();
+            } catch (RuntimeException unavailable) {
+                // 目录不可达时保留既有静态回退（此处不是授权判断；店铺资料读面另有 502 收口）。
+            }
         }
         StoreProfileProperties.Profile fromPack = scenarios.profileFor(tenantId);
         if (fromPack != null) {

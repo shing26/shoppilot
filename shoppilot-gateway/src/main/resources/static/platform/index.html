@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>平台运营 · 建店入口</title>
+<style>
+  :root {
+    --paper: #f5f2ec; --panel: #fffdf9; --ink: #1e211f; --ink-2: #555a56;
+    --ink-3: #687069; --line: rgba(30,33,31,.14); --accent: #146b55;
+    --accent-ink: #0f5543; --accent-soft: #e6f0eb; --warn: #9a4f27; --r: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; background: var(--paper); color: var(--ink);
+    font: 15px/1.65 system-ui, -apple-system, "Noto Sans SC", sans-serif; display: grid; place-items: center; padding: 24px; }
+  main { width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--r); padding: 28px; box-shadow: 0 8px 28px rgba(30,33,31,.06); }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  .sub { color: var(--ink-3); margin: 0 0 22px; font-size: 13px; }
+  label { display: block; font-size: 12px; font-weight: 650; color: var(--ink-2); margin: 14px 0 5px; }
+  input { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
+    font: inherit; background: #fff; }
+  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  button { width: 100%; margin-top: 20px; padding: 10px; border: 0; border-radius: 8px;
+    background: var(--accent); color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: wait; }
+  .msg { margin-top: 14px; font-size: 13px; min-height: 1.4em; }
+  .msg.err { color: var(--warn); }
+  .msg.ok { color: var(--accent-ink); }
+  .hint { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line);
+    font-size: 12px; color: var(--ink-3); }
+  code { font-family: ui-monospace, Consolas, monospace; }
+</head>
+<body>
+<main>
+  <h1>平台运营登录</h1>
+  <p class="sub">用平台账号登录，进入建店与租户管理。这里不接收运维令牌。</p>
+  <form id="login-form" autocomplete="on">
+    <label for="username">平台账号</label>
+    <input id="username" name="username" type="text" autocomplete="username" required>
+    <label for="password">口令</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button id="submit" type="submit">登录</button>
+  </form>
+  <div class="msg" id="msg" role="status" aria-live="polite"></div>
+  <div class="hint">浏览器只在内存里保存本次会话的平台令牌，不写入 localStorage / Cookie；关闭页面即丢弃。</div>
+</main>
+<script>
+(function () {
+  const form = document.getElementById('login-form')
+  const msg = document.getElementById('msg')
+  const submit = document.getElementById('submit')
+  // 令牌只留在这个闭包变量里，绝不落盘。
+  let platformToken = null
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    msg.textContent = ''; msg.className = 'msg'
+    submit.disabled = true
+    try {
+      const res = await fetch('/auth/platform/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: document.getElementById('username').value.trim(),
+          password: document.getElementById('password').value
+        })
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        msg.className = 'msg err'
+        msg.textContent = body.message ? ('登录失败：' + body.message) : ('登录失败（HTTP ' + res.status + '）')
+        return
+      }
+      platformToken = body.token
+      // 不在页面上回显令牌；只显示可进入的下一步。
+      msg.className = 'msg ok'
+      msg.textContent = '已登录：' + (body.username || '') + '。平台令牌已保存在本次会话内存中。'
+    } catch (err) {
+      msg.className = 'msg err'
+      msg.textContent = '无法连接网关，请稍后重试。'
+    } finally {
+      submit.disabled = false
+    }
+  })
+})()
+</script>
+</body>
+</html>

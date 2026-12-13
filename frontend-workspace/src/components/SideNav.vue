@@ -55,9 +55,12 @@ const can = (capability: Capability) => hasCapability(props.capabilities, capabi
     <button v-if="can('channels')" class="nav-item" :class="{ active: view === 'channels' }" type="button" @click="emit('select', 'channels')">
       <span>渠道连接</span><em aria-hidden="true">●</em>
     </button>
-    <p v-if="can('operations')" class="nav-title nav-title-3">运营</p>
+    <p v-if="can('operations') || can('staff')" class="nav-title nav-title-3">运营</p>
     <button v-if="can('operations')" class="nav-item" :class="{ active: view === 'operations' }" type="button" @click="emit('select', 'operations')">
       <span>运营</span><em aria-hidden="true">●</em>
+    </button>
+    <button v-if="can('staff')" class="nav-item" :class="{ active: view === 'staff' }" type="button" @click="emit('select', 'staff')">
+      <span>员工与坐席</span><em aria-hidden="true">●</em>
     </button>
     <div class="nav-foot">
       <strong>店铺 {{ tenantId }}</strong>

@@ -1,5 +1,6 @@
 package com.shoppilot.bizmock.web;
 
+import com.shoppilot.bizmock.tenant.ActorContext;
 import com.shoppilot.bizmock.tenant.TenantContextHolder;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -39,19 +40,26 @@ public class InternalAuthFilter extends OncePerRequestFilter {
             reject(response, "missing or invalid internal token");
             return;
         }
-        // 平台侧运维端点（故障注入、统计、重跑 seed）跨租户，不要求租户上下文
-        boolean platformScoped = request.getRequestURI().startsWith("/api/admin/");
+        // 平台侧端点（运维 /api/admin/、平台身份与目录 /api/platform/）跨租户，不要求租户上下文
+        String uri = request.getRequestURI();
+        boolean platformScoped = uri.startsWith("/api/admin/") || uri.startsWith("/api/platform/")
+                || uri.equals("/api/platform-bootstrap");
         String tenantId = blankToNull(request.getHeader("X-Tenant-Id"));
         if (!platformScoped && tenantId == null) {
             reject(response, "missing tenant context");
             return;
         }
+        // 具名操作人只在内部凭证校验通过后从网关下发的头读取（ADR 0093 / D1）。
+        // X-Platform-Operator 自报头在 v1.0 不存在；X-Actor-Authenticated 必须显式为 true。
+        ActorContext.set(request.getHeader("X-Actor"),
+                Boolean.parseBoolean(request.getHeader("X-Actor-Authenticated")));
         try {
             TenantContextHolder.set(tenantId, blankToNull(request.getHeader("X-Customer-Id")));
             chain.doFilter(request, response);
         } finally {
             // 虚拟线程下必须显式清理，否则线程复用时身份串号
             TenantContextHolder.clear();
+            ActorContext.clear();
         }
     }
 

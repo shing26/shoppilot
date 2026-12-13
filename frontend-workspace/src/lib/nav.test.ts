@@ -71,4 +71,9 @@ describe('workspace capability navigation', () => {
       'quality',
     ])
   })
+
+  it('B15-SP：服务端下发的 staff 能力可显示员工视图', () => {
+    expect(normalizeCapabilities(['staff'], 'ADMIN')).toContain('staff')
+    expect(canView(['staff'], 'staff')).toBe(true)
+  })
 })

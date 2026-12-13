@@ -36,6 +36,7 @@ export type Capability =
   | 'operations'
   | 'channels'
   | 'tenants'
+  | 'staff'
 
 /** 登录态。票据 83 起它只有一件东西：登录换来的令牌。 */
 export interface Session {
@@ -656,4 +657,23 @@ export function reviewRefund(
     token: session.token,
     body: { decision, note },
   })
+}
+
+/** B15-SP：员工列表 / 建坐席 / 重发邀请码 / 邀请码激活。 */
+export function listStaff(session: Session): Promise<ApiResult<import('./types').StaffAccount[]>> {
+  return request('/auth/accounts', { token: session.token })
+}
+
+export function createStaff(session: Session, username: string, displayName: string): Promise<ApiResult<import('./types').StaffAccount>> {
+  return request('/auth/accounts', { method: 'POST', token: session.token, body: { username, displayName } })
+}
+
+export function reissueActivation(session: Session, accountId: string): Promise<ApiResult<import('./types').ActivationTicket>> {
+  return request('/auth/accounts/' + encodeURIComponent(accountId) + '/activation', { token: session.token, method: 'POST' })
+}
+
+export function activateAccount(
+  tenantId: string, username: string, code: string, newPassword: string,
+): Promise<ApiResult<import('./types').StaffAccount>> {
+  return request('/auth/activate', { method: 'POST', body: { tenantId, username, code, newPassword } })
 }

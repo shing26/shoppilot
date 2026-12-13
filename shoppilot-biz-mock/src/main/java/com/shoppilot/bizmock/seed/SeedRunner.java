@@ -172,8 +172,12 @@ public class SeedRunner implements ApplicationRunner, Ordered {
             if (present != null && present > 0) {
                 continue;
             }
-            transactionTemplate.executeWithoutResult(status ->
-                    tenantRepository.save(new Tenant(tenant[0], tenant[1], Integer.parseInt(tenant[2]))));
+            // B15-SP：T004 是酒店（非电商），播种时就写入 domain，而不是依赖迁移默认值 ECOMMERCE。
+            String domain = NON_SHOP_TENANTS.stream().anyMatch(t -> t[0].equals(tenant[0]))
+                    ? Tenant.DOMAIN_HOTEL : Tenant.DOMAIN_ECOMMERCE;
+            Tenant seeded = new Tenant(tenant[0], tenant[1], Integer.parseInt(tenant[2]),
+                    Tenant.STATUS_ACTIVE, domain, null, null, null);
+            transactionTemplate.executeWithoutResult(status -> tenantRepository.save(seeded));
             created++;
         }
         if (created == 0) {

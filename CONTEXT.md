@@ -294,3 +294,25 @@ _Avoid_: 知识库编辑、自动改写、在线修订
 工作台里把「点踩 → 复核 → 附稿 → 发布 → 重跑 ingest 进语料」五步画在同一个视图上的**产品名**（round44 / 票 190）。它不是一项新的后端能力，只是把**复核队列**、**知识修订**与**知识库纪元**串起来给人看；视图本身不触发 ingest，「发布即生效」仍被 ADR 0078 拒绝，所以已发布卡片必须写明要重跑 ingest。
 **B14-SP / ADR 0092 换代（2026-12-13）**：第五步改为「生效」；发布请求由网关在同一请求内持锁调用共享快照构建器、以「文件语料 + 全部 PUBLISHED 修订」重建新纪元完整快照并推进纪元，其余语料继续可检索；不再要求重跑 ingest，修订卡显示 `发布中… / 已生效（纪元 N）/ 失败，可重试`。ADR 0078/0079 的「发布不立即生效」结论由 ADR 0092 覆盖，旧 ADR 只留换代指针；上一段 round44 的历史描述保留不改。该换代同时覆盖上方「知识修订」条目里「发布后要等一次全量重建」的旧口径。
 _Avoid_: 知识库管理后台、自动学习
+
+## 平台入驻与租户目录（B15-SP / ADR 0093）
+
+**平台账号 (Platform Operator)**:
+平台运营者的独立账号，存 `platform_operators`，**没有 `tenant_id`**——平台不是租户、也不是第四个 `UserRole`（B15-SP / ADR 0093）。首个账号由一次性 bootstrap 凭 `X-Ops-Token` 创建，口令由调用方提供、BCrypt 入库；此后 bootstrap 恒 409。登录后的平台动作由 `PlatformContext.username()` 具名署名，平台审计 `authenticated=true`。
+_Avoid_: 平台租户、第四个角色、自报的 `X-Platform-Operator`
+
+**平台令牌 (Platform Token)**:
+平台账号登录换取的独立 JWT（`scope=PLATFORM`、`sub`/`usr`/`pv`，**无 `tid`/`cid`**），与租户令牌在 `JwtService.verify` / `verifyPlatform` 两侧显式互斥，跨路径使用即 401（B15-SP / ADR 0093）。15 分钟过期、无 refresh；停用或改密（`pv` 变化）后旧令牌在 ≤5 秒 operator 状态/pv 检查缓存内被拒。
+_Avoid_: 租户令牌、refresh 令牌、把平台写成租户作用域
+
+**一次性邀请码 (Activation Code)**:
+服务端为单个账号签发、只让其持有人**设置自己口令**的凭证：32 字节 CSPRNG → Base64URL，DB 只存 SHA-256，TTL 7 天，单次使用，重发即作废旧码（B15-SP / ADR 0093）。建店时给首管理员、建坐席时给 AGENT；明文只在签发响应出现一次。它不是初始口令、不是共享口令、不走找回口令流程（ADR 0029/0056/0086）。
+_Avoid_: 初始口令、默认口令、共享口令、找回口令
+
+**员工 (Staff)**:
+租户内 AGENT / ADMIN 账号的统称，由租户 ADMIN 在「员工」页只读列举（不含买家、哈希或邀请码）并新建 AGENT（B15-SP / ADR 0093）。工作台 `STAFF` 能力只对 ADMIN 前端投影，不进 JWT；AGENT 无员工/租户管理入口。员工列表的隔离按 `@TenantId`，跨租户不可见。
+_Avoid_: 买家、平台账号、第四个角色
+
+**店铺目录 (Store Catalog)**:
+店铺存在性/名称/行业域/状态/配额的**单一写源** = biz-mock `tenants` 表（B15-SP / ADR 0093 D2）；网关 5s 缓存、写后本实例失效、跨实例 ≤5s，首页与公共目录 `GET /api/v1/support/store-catalog` 动态读取，只含 `ACTIVE`。不可达时写 502、公共目录 502、店铺资料 502、新买家会话 503 `tenant.catalog.unavailable`；限流默认 QPS 回退仅为降载例外，不是「该店 ACTIVE」的授权证据。
+_Avoid_: gateway yml/scenario pack 作为写源、静态硬编码店铺卡、fail-open 回退

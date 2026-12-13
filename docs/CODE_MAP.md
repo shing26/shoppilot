@@ -89,6 +89,22 @@
 
 调试台是 `gateway/src/main/resources/static/console.html`（round37 起；`/admin/debug` 重定向到它，根路径 `/` 是产品导航），它只访问 gateway 同源接口；浏览器验收在 `scripts/verify-console.mjs`（目标地址已跟到 `/console.html`）。
 
+## 平台入驻与租户目录（B15-SP / 票 248 / ADR 0093）
+
+平台身份走**并行分支**，不复用租户令牌/`UserRole`/ops 业务面；租户目录收敛到 biz-mock
+`tenants` 单一写源。首改位置按下表，**不改** `UserRole.java`、`TenantContext.java`、
+`OpsAuthorizationInterceptor.java`、`OpsController.java`（既有断言零改动）。
+
+| 面 | 落点 |
+| --- | --- |
+| 平台身份与令牌 | 网关 `identity/PlatformContext.java`（operatorId / username / conversationId / passwordVersion，不写 `TenantContext`）、`identity/JwtService.java`（`issuePlatform`/`verifyPlatform`，与租户 `verify` 显式互斥）、`identity/AuthFilter.java`（按路径前缀二选一验签，精确放行 `/platform/`、`/platform/index.html`、公共目录）、`identity/PlatformAuthController.java`（`/auth/platform-bootstrap`、`/auth/platform/login`）、`identity/PlatformOperatorClient.java`（≤5s 校验 operator status/pv）、`identity/RequestTrace.java`（平台 MDC 绑定/清理）、`identity/Capabilities.java`（`STAFF` 前端投影） |
+| 平台端点与守卫 | 网关 `web/PlatformAuthInterceptor.java`（注册在 `/api/v1/support/platform/**`，要求 `PlatformContext`）、`config/WebMvcConfig.java`、`web/PlatformTenantController.java`（列店/建店/启停/重发邀请码）、`web/PlatformOperatorController.java`（me/status/password/audit）、`web/StoreCatalogController.java`（匿名 `GET /api/v1/support/store-catalog`）、`web/StoreProfileController.java`、`web/StaticEntryController.java`（`/platform/` 转发）、`web/ChatAdmission.java`（目录不可达 → 503 `tenant.catalog.unavailable`，保留 4 参兼容构造器，生产 5 参） |
+| 目录消费与单写源 | 网关 `tenant/TenantCatalogClient.java`（5s TTL、写后本实例失效）、`tenant/TenantAdminClient.java`、`tenant/PlatformAuditClient.java`、`store/StoreProfileService.java`（DB 优先、兼容构造器重载）、`config/TenantDomainRegistry.java`（同上）、`ratelimit/RateLimitService.java`（配额从目录读，目录不可达用默认 QPS 回退 = 降载例外） |
+| biz-mock 平台写源与审计 | `service/PlatformOperatorService.java`（bootstrap/login/改密/启停/锁定）、`service/PlatformAuditService.java`（平台账本，无 `tenant_id`）、`service/TenantCatalogService.java`、`service/TenantWriteService.java` / `service/AccountActivationWriteService.java`（平台建店时先把会话 tenant 绑到目标租户，否则 `@TenantId` 行落 PLATFORM 会话）、`service/AccountActivationService.java`、`service/IdentityService.java`、`audit/AuditService.java`（`publishForTenant` 显式租户重载，既有 `publish` 不变）、`domain/PlatformOperator.java`、`domain/PlatformAuditEventRow.java`（均无 `tenant_id`）、`web/PlatformAuthController.java`、`web/TenantAdminController.java`（`/api/admin/tenants/catalog` 与平台写内部端点）、`web/IdentityController.java`、`web/InternalAuthFilter.java`（`/api/platform/` 加入 `platformScoped`）、`domain/Tenant.java` / `domain/UserAccount.java` 与对应 repo、`seed/SeedRunner.java` / `seed/IdentitySeedRunner.java`（演示账号白名单 T001–T003） |
+| 双 Flyway 迁移 | `db/migration/V16__platform_onboarding_and_tenant_catalog.sql` 与 `db/migration-postgresql/V16__platform_onboarding_and_tenant_catalog.sql`（同版本同语义：建 `platform_operators` / `platform_audit_event`、扩展 `tenants` 状态/域/资料/配额、扩展 `users` 激活列；`PostgresMigrationParityTest` 钉版本集合） |
+| 静态页与前端 | 平台页 `shoppilot-gateway/src/main/resources/static/platform/index.html`（平台账号登录表单）、`static/index.html`（首页动态目录，错误态无硬编码卡）、`static/console.html`（删 T001–T004 fallback）、`static/workspace/**`（前端产物）；工作台源码 `frontend-workspace/src/components/StaffView.vue`（员工页）与 `frontend-workspace/src/components/ActivateAccountView.vue`（邀请码激活页），配套 `nav.ts`/`ui.ts`/`api.ts`/`App.vue` |
+| 验证 | `scripts/verify-platform-onboarding.ps1`（3 分钟演示 + 失败路径 + JSON/MD 证据落 `eval/results/platform-onboarding-<stamp>/`）；§6 全量 JVM/前端/文档门禁命令见契约 `plans/b15-sp-platform-onboarding.md` |
+
 ## 前端组件表（round44 / 票 188-190）
 
 两个产品入口都是**根壳管状态、子组件管呈现**：所有 `ref`、API 调用、定时器与 SSE 留在

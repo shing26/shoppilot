@@ -984,3 +984,109 @@ ADR [`0092`](adr/0092-knowledge-publish-immediate.md) 覆盖 ADR 0078 Decision 2
   v1.0.1 的 6 个机械对齐测试文件（owner 已追认）见上一节。
 - `CONTEXT.md` 的 `知识飞轮` 词条保留 v1.0.1 时的 `_Avoid_` 删除（「发布即生效」已作为功能名）；
   其余术语未动。
+
+## 2026-12-14 B15-SP 票 248：平台入驻、租户目录单写源与一次性邀请码（ADR 0093）
+
+> **验证进行中，本节不登记尚未产出的读数。** 契约 [`plans/b15-sp-platform-onboarding.md`](../plans/b15-sp-platform-onboarding.md)
+> v1.0 冻结（owner 2026-12-14 裁决 D1–D4）；ADR [`0093`](adr/0093-platform-onboarding-and-tenant-catalog.md)；
+> 票 [`248-b15-sp-platform-onboarding`](../.scratch/shoppilot-mvp/issues/248-b15-sp-platform-onboarding.md)
+> 状态 `implemented`。下表登记**证据形态/落点与复跑命令**，不是实测结论；数值待契约 §6 全量验证、
+> 活体演示与独立 Verifier 复核完成后再补，禁止先写后跑。
+
+**新增证据面 / 归属**
+
+| 证据面 | 产物落点（既有/约定） | 状态 |
+| --- | --- | --- |
+| V16 双 Flyway 迁移 | `shoppilot-biz-mock/src/main/resources/db/migration/V16__platform_onboarding_and_tenant_catalog.sql` 与 `db/migration-postgresql/` 同版本；`SchemaMigrationTest`（只加新表/列断言）、`PostgresMigrationParityTest`（版本集合一致） | JVM 验证进行中，读数未登记 |
+| biz-mock JVM 测试 | `PlatformOperatorServiceTest`、`PlatformAuditServiceTest`、`PlatformAuthControllerTest`、`TenantCatalogServiceTest`、`TenantAdminControllerTest`、`AccountActivationServiceTest`、`IdentityAccountAdminTest`、`IdentitySeedIsolationTest`、`PlatformOnboardingIntegrationTest`、`AuditTenantLifecycleTest`（详见契约 §4.5） | JVM 验证进行中 |
+| gateway JVM 测试 | `PlatformContextTest`、`JwtServicePlatformTest`、`PlatformAuthControllerTest`、`AuthFilterPlatformTest`、`PlatformAuthInterceptorTest`、`PlatformTenantControllerTest`、`PlatformOperatorControllerTest`、`StoreCatalogControllerTest`、`AccountControllerActivationTest`、`AccountControllerStaffTest`、`ChatAdmissionTenantStatusTest`、`PlatformOnboardingHttpTest`、`TenantCatalogClientTest`、`StoreProfileServiceCatalogTest`、`TenantDomainRegistryCatalogTest`、`RateLimitServiceCatalogTest`、`StaticEntryExemptionTest`、`IdentityArchitectureTest`（详见契约 §4.7，既有断言不动） | JVM 验证进行中 |
+| 前端测试/构建 | `frontend-workspace` 的 `npm ci` / `npm run typecheck` / `npm test` / `npm run build`；产物 `static/workspace/**` | 验证进行中 |
+| 演示脚本 | `scripts/verify-platform-onboarding.ps1`（3 分钟正常 + 失败路径 + JSON/MD 证据）；证据目录约定 `eval/results/platform-onboarding-<stamp>/`（`summary.json`、`report.md`、`commands.log`），Verifier 独立裁定落 `eval/results/platform-onboarding-verify-<stamp>/verdict.md` | 脚本存在，活体运行进行中，证据目录尚未登记 |
+
+**D2 fail-closed 可用性取舍（owner 2026-12-14 裁决 D2 已接受，不是待确认项，不得改回静态 fail-open）**
+
+- 平台建店/改状态/重发邀请码：biz-mock 不可达 → **502 `downstream.unreachable`**，DB 零新增，不写文件/本地缓存。
+- 公共店铺目录 `GET /api/v1/support/store-catalog`：不可达 → **502**，首页错误态、**不显示 T001–T004 硬编码卡**。
+- 店铺资料 `GET /api/v1/support/store-profile`：不可达 → **502**；`DRAFT`/`DISABLED` → 404。
+- 新买家会话准入 `ChatAdmission.check`：目录不可达 → **503 `tenant.catalog.unavailable`**，不建会话/工单（owner D2 **明确接受的可用性取舍**）。
+- 租户限流配额：目录不可达 → **默认 QPS 回退**，明确记录为**降载例外**，不构成「该店 ACTIVE」的授权证据。
+- 平台列表/平台审计：不可达 → 502 + 错误文案。恢复后下一次请求应成功，无超 TTL 负缓存。
+
+**5 秒 TTL 边界**：目录缓存 `shoppilot.tenant-catalog.ttl-seconds: 5`（写后本实例主动失效，跨实例 ≤5s 可见）；
+operator `status`/`passwordVersion` 检查短 TTL ≤5s（停用/改密后旧平台令牌最多 5 秒仍可用）；
+平台令牌 15 分钟、无 refresh。单实例本机栈为实测口径，多实例强一致**不在本轮**、只声明 ≤TTL。
+
+**复跑命令（契约 §6 原文，全部在仓库根执行；Windows PowerShell 7，Linux/CI 等价用 `bash ./mvnw`）**
+
+```powershell
+# §6.1 基线与工作区
+git rev-parse HEAD
+git status --short
+git diff --check
+
+# §6.2 全量 JVM
+.\mvnw.cmd -B -ntp verify
+
+# §6.3 定向测试（D1-B 重算）
+.\mvnw.cmd -B -ntp -pl shoppilot-biz-mock -am test "-Dtest=PlatformOperatorServiceTest,PlatformAuditServiceTest,PlatformAuthControllerTest,TenantCatalogServiceTest,TenantAdminControllerTest,AccountActivationServiceTest,IdentityAccountAdminTest,IdentitySeedIsolationTest,PlatformOnboardingIntegrationTest,AuditTenantLifecycleTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+.\mvnw.cmd -B -ntp -pl shoppilot-gateway -am test "-Dtest=PlatformContextTest,JwtServicePlatformTest,PlatformAuthControllerTest,AuthFilterPlatformTest,PlatformAuthInterceptorTest,PlatformTenantControllerTest,PlatformOperatorControllerTest,StoreCatalogControllerTest,AccountControllerActivationTest,AccountControllerStaffTest,ChatAdmissionTenantStatusTest,PlatformOnboardingHttpTest,TenantCatalogClientTest,StoreProfileServiceCatalogTest,TenantDomainRegistryCatalogTest,RateLimitServiceCatalogTest,StaticEntryExemptionTest,IdentityArchitectureTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+
+# §6.4 文档真值 / 链接 / 覆盖率
+python scripts/gen_status.py --check
+python scripts/verify_doc_truth.py
+python scripts/check_coverage.py
+python scripts/check_doc_links.py
+python scripts/verify_onepager.py
+
+# §6.5 前端（frontend-workspace；frontend-buyer 亦在契约内）
+cd frontend-workspace
+npm ci
+npm run typecheck
+npm test
+npm run build
+cd ..\frontend-buyer
+npm ci
+npm run typecheck
+npm test
+npm run build
+
+# §6.6 PowerShell 语法
+pwsh -NoProfile -File scripts/check-ps-syntax.ps1
+
+# §6.7 演示脚本（栈已起）
+pwsh -NoProfile -File scripts/verify-platform-onboarding.ps1
+
+# §6.8 卫生
+git diff --check
+git status --short
+```
+
+
+## 实现轮实测记录（2026-12-14，实现方自测；Verifier 须独立重跑）
+
+> 以下数字绑定本机 HEAD（`git rev-parse HEAD` 见 PR 描述）与 `git status --short`；实现方自测日志不构成验收证据。
+
+| 命令 | 结果 |
+| --- | --- |
+| `./mvnw.cmd -B -ntp verify` | **BUILD SUCCESS**；四模块 `13 + 155 + 859 + 51 = 1078` tests / 189 suites，0 failures / 0 errors / 0 skipped |
+| biz-mock 全量 `test` | EXIT 0（155 tests） |
+| 定向 biz-mock（10 类）/ gateway（18 类） | EXIT 0；gateway 新增 16 个测试类共 90 tests 全绿，既有断言零改动 |
+| `python scripts/gen_status.py`（生成） | STATUS.md 已重算为 1078/189；`--check` EXIT 0 |
+| `python scripts/verify_doc_truth.py` | EXIT 0：`文档真值 OK：1078 tests / 189 suites；README badge、复现段、CI 段、TUNING_PLAN、STATUS 与产物一致` |
+| `python scripts/check_doc_links.py` | EXIT 0：`DOC LINKS OK files=131 local_links=301` |
+| `python scripts/verify_onepager.py` | EXIT 0：`ONEPAGER GATE OK failures=0` |
+| `python scripts/check_coverage.py` | 实现轮最后一轮：**FAIL**（tool-api LINE 39.00% < 40.00% 门槛）；补测进行中，见下方未达成 |
+| `frontend-workspace`: `npm ci` / `typecheck` / `test -- --run` / `build` | 全绿；15 files / 97 tests；`static/workspace/**` 重新生成并提交 |
+| `frontend-buyer`: `npm ci` / `typecheck` / `test -- --run` / `build` | 全绿；10 files / 102 tests；`static/buyer/**` 字节未变 |
+| `pwsh -NoProfile -File scripts/check-ps-syntax.ps1` | **SKIP_ENV**：本机无 `pwsh`（PowerShell 7），只有 Windows PowerShell 5.1；5.1 按 ANSI 解析 UTF-8 脚本，既有 40+ 脚本报 146 条假语法错。新增 `scripts/verify-platform-onboarding.ps1` 单独经 5.1 `Parser::ParseFile` 校验 **SYNTAX OK**（文件带 UTF-8 BOM）；该脚本本身未改动。 |
+| `pwsh -NoProfile -File scripts/verify-platform-onboarding.ps1` | **SKIP_ENV**：本机无 `pwsh`，且未配置 `SHOPPILOT_OPS_TOKEN` / `SHOPPILOT_PLATFORM_USER` / `SHOPPILOT_PLATFORM_PASSWORD`；脚本按设计 exit 2 点名缺少的变量，不伪造活体读数。需在栈已起且凭证齐备的环境由 Verifier 重跑。 |
+| `git diff --check` | 无输出（仅 `.mvn/wrapper/maven-wrapper.properties` 的既有 CRLF 警告，属本票外既有改动，保留不提交） |
+
+**未达成 / 待 Verifier 裁定**：
+1. `check_coverage.py` 的 tool-api LINE 门槛：新增 DTO 记录把覆盖率从基线 41.56% 拉到 39.00%；补测进行中，不得调低门槛。
+2. 活体 3 分钟演示未跑（无 `pwsh` / 凭证）；`/platform` 静态页、首页动态店铺卡、控制台去硬编码仅经 JVM/前端测试与静态检查覆盖。
+3. 跨实例 5s 传播未做多实例活体；TTL 边界（目录/operator 状态/pv）由单测与文档记录。
+4. 契约 §3.2「DB 无记录 → 静态回退 T001–T004」与 AC8「DB 唯一写源」存在口径张力：`StoreProfileService.find()` / `TenantDomainRegistry.resolve()` 在目录可达但无记录时返回 empty/`UNKNOWN`，只在目录不可达时静态回退。V16 已把 T001–T004 回填进 DB，二者在正常运行下收敛；该取舍保留实测值，交 Verifier 按 AC8 裁定。
+
+> Verifier 必须亲自重跑以上命令，以运行时 `git rev-parse HEAD` + `git status --short` 绑定证据；
+> 实现方贴的日志与自评不构成证据。脚本缺环境变量时 exit 2 并点名变量，口令/令牌/邀请码不写入日志。

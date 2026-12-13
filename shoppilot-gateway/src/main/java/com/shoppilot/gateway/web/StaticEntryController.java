@@ -32,6 +32,12 @@ public class StaticEntryController {
         return "forward:/buyer/index.html";
     }
 
+    /** 平台运营页（B15-SP）：匿名静态入口，页面内是平台账号登录表单。 */
+    @GetMapping({"/platform", "/platform/"})
+    public String openPlatform() {
+        return "forward:/platform/index.html";
+    }
+
     /** Web Widget 入口（票 184）：可被 iframe 嵌入，不需要 JWT。 */
     @GetMapping({"/widget", "/widget/"})
     public String openWidget() {

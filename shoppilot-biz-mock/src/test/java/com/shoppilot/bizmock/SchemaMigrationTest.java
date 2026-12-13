@@ -79,6 +79,32 @@ class SchemaMigrationTest {
     }
 
     @Test
+    @DisplayName("B15-SP：V16 建出平台账号/平台审计表且都不带 tenant_id；新列存在")
+    void platformOnboardingSchemaIsApplied() {
+        List<String> tables = jdbc.queryForList(
+                "select lower(table_name) from information_schema.tables where table_schema = 'PUBLIC'", String.class);
+        assertThat(tables).contains("platform_operators", "platform_audit_event");
+
+        // 平台不是租户：两张平台表都没有 tenant_id 列
+        assertThat(jdbc.queryForObject(
+                "select count(*) from information_schema.columns where table_schema='PUBLIC' "
+                        + "and lower(table_name)='platform_operators' and lower(column_name)='tenant_id'",
+                Long.class)).isZero();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from information_schema.columns where table_schema='PUBLIC' "
+                        + "and lower(table_name)='platform_audit_event' and lower(column_name)='tenant_id'",
+                Long.class)).isZero();
+
+        // tenants 的状态/域、users 的一次性激活列都由 V16 建出
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_schema='PUBLIC' "
+                + "and lower(table_name)='tenants' and lower(column_name) in ('status','domain','business','guarantees','updated_at')",
+                Long.class)).isEqualTo(5);
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_schema='PUBLIC' "
+                + "and lower(table_name)='users' and lower(column_name) in ('pending_activation','activation_token_hash','activation_expires_at','activation_issued_at','activation_used_at')",
+                Long.class)).isEqualTo(5);
+    }
+
+    @Test
     @DisplayName("ddl-auto 仍是 validate：模式的产生源不许退回 Hibernate")
     void ddlAutoStaysValidate() {
         assertThat(env.getProperty("spring.jpa.hibernate.ddl-auto"))
