@@ -60,7 +60,7 @@
 
 - **平台令牌必须分轨且可验。** 现有 `JwtService.issue(...)` 全部带 `tid`，`verify` 在 `tid` 为空时返回 `Optional.empty()`（`:120-126`）；`TenantContext.Identity` 要求 tenant。`UserRole.java` 注释明写「加第四个角色会静默失效」。D1-B 的可行实现是**并行新增平台身份分支**：`JwtService.issuePlatform/verifyPlatform` + `PlatformContext`，`AuthFilter` 按路径前缀二选一验签；**不改**既有 tenant 令牌语义、不改 `UserRole`、不把平台写成租户（§2.1）。
 - **审计双账本。** `audit_event.tenant_id` 在 `V5__audit_event.sql:15` 为 `not null`，`AuditService.publish` 用 `TenantContextHolder.tenantId()`（缺失即抛），`AuditController` 按 `@TenantId` 过滤。平台动作在平台作用域没有 tenant，因此新增 `platform_audit_event`（无 tenant_id，平台作用域）；租户内动作仍写 `audit_event`（显式租户重载）。两者 actor 都具名且 `authenticated=true`。
-- **平台账号的创建与初始凭证。** 仓库没有默认口令（ADR 0029）。v1.0 用**一次性 bootstrap**：仅在平台账号表为空时，`POST /auth/platformbootstrap` 用既有 `X-Ops-Token` 换取创建第一个具名平台账号（口令由调用方提供，不入库明文、不写契约示例）；此后该端点恒 409，ops token 不能再用于任何平台业务写。
+- **平台账号的创建与初始凭证。** 仓库没有默认口令（ADR 0029）。v1.0 用**一次性 bootstrap**：仅在平台账号表为空时，`POST /auth/platform-bootstrap` 用既有 `X-Ops-Token` 换取创建第一个具名平台账号（口令由调用方提供，不入库明文、不写契约示例）；此后该端点恒 409，ops token 不能再用于任何平台业务写。
 - **`AuthFilter` 不校验租户存在/状态**（`:43-62` 只放行静态/auth，`:65-88` 验签后写 `TenantContext`）。「停用店铺不出现」必须在公共目录/店铺资料/聊天准入各自收口，不能假设登录层已挡。
 - **V15 已占用，V16 空闲。** 两目录最新均 `V15__knowledge_publish_state.sql`；`PostgresMigrationParityTest` 要求版本集合一致。V16 同时建平台账号/平台审计表、扩展 `tenants`、扩展 `users`。
 - **`docs/contracts` 在本仓不存在**（`ls docs/contracts` 失败）。任务书点名的「六文件」仍列为禁面；若后续出现，不得改。
@@ -98,7 +98,7 @@
 1. **身份类型分离**：新增 `PlatformContext`（`operatorId`、`username`、`conversationId`、`passwordVersion`），与 `TenantContext.Identity` 并存；`AuthFilter` 按路径前缀决定验哪一支：`/api/v1/support/platform/**` 只认平台令牌，其余路径只认租户令牌；平台令牌在任何租户路径上 401，租户令牌在任何平台路径上 401。
 2. **令牌分轨**：`JwtService` 新增 `issuePlatform(operatorId, username, passwordVersion)` 与 `verifyPlatform(token, conversationId)`；平台令牌 claim 含 `typ=access`、`scope=PLATFORM`、`sub=operatorId`、`usr=username`、`pv`，**不含 `tid`/`cid`**。既有 `verify` 保持原签名与原行为（对 `scope=PLATFORM` 显式返回空，防止误收）。平台令牌 15 分钟，过期重新登录；没有 refresh（见 §10.4）。
 3. **账号与生命周期**：`platform_operators` 表 + `platform_audit_event` 表（V16）；平台登录走 BCrypt + 5 次失败锁定 15 分钟（与 `IdentityService` 同参数）；停用或改密使令牌在 ≤5 秒内失效（平台请求经 `PlatformOperatorClient` 读服务端 status/passwordVersion 并短 TTL 缓存）。
-4. **一次性 bootstrap**：表为空时 `POST /auth/platformbootstrap`（`/auth/` 已被 `AuthFilter` 放行）凭 `X-Ops-Token` 创建首个具名 operator；口令只由调用方提供、BCrypt 入库；表非空后恒 409。此端点创建的审计 actor = 新建 operator 用户名、`authenticated=true`（ops token 是已验证的平台凭证），`detail.method=bootstrap`。**ops token 不得用于任何其它平台动作**。
+4. **一次性 bootstrap**：表为空时 `POST /auth/platform-bootstrap`（`/auth/` 已被 `AuthFilter` 放行）凭 `X-Ops-Token` 创建首个具名 operator；口令只由调用方提供、BCrypt 入库；表非空后恒 409。此端点创建的审计 actor = 新建 operator 用户名、`authenticated=true`（ops token 是已验证的平台凭证），`detail.method=bootstrap`。**ops token 不得用于任何其它平台动作**。
 5. **具名审计**：平台动作由 `PlatformContext.username()` 署名，`X-Actor-Authenticated: true` 传入 biz-mock；biz-mock 同时写 `platform_audit_event`（平台账本）与目标租户的 `audit_event`（如适用）。租户 ADMIN/AGENT 动作的 actor 仍取自已验签 JWT username，`authenticated=true`。邀请码激活按 D3 视为服务端签发的可校验一次性凭证，actor = 账号 username、`authenticated=true`（与 ops token 自报不同，见 ADR 0093）。
 6. **平台页 `/platform/`**：保留匿名静态入口，但页面内是**平台账号登录表单**（operator 用户名 + 口令），不是 ops token 输入框；登录成功后令牌只放内存。
 
@@ -138,14 +138,14 @@
 | --- | --- | --- | --- |
 | `/api/v1/support/platform/**` | 平台 access token（`scope=PLATFORM`） | `PlatformContext`（不写 `TenantContext`） | 租户 JWT / ops token → 401/403 |
 | `/api/v1/support/ops/**`（既有） | 既有 ops token / 租户 ADMIN JWT | `TenantContext`（既有） | 平台令牌 → 401 |
-| `/auth/platform/login`、`/auth/platformbootstrap` | 无 bearer（`AuthFilter` 对 `/auth/` 放行，端点自己校验） | 无 | 口令 + ops token |
+| `/auth/platform/login`、`/auth/platform-bootstrap` | 无 bearer（`AuthFilter` 对 `/auth/` 放行，端点自己校验） | 无 | 口令 + ops token |
 | `/`、`/platform/`、`/api/v1/support/store-catalog` | 匿名 | 无 | 精确加入 `shouldNotFilter` |
 
 **平台端点：**
 
 | 方法 | 路径 | 用途 | 成功 | 主要失败 |
 | --- | --- | --- | --- | --- |
-| POST | `/auth/platformbootstrap` | 表为空时凭 `X-Ops-Token` 建首个平台账号 | 201 | 400/403/409（表非空）/502 |
+| POST | `/auth/platform-bootstrap` | 表为空时凭 `X-Ops-Token` 建首个平台账号 | 201 | 400/403/409（表非空）/502 |
 | POST | `/auth/platform/login` | 平台账号 → 平台令牌 | 200 | 400/401/429/502 |
 | GET | `/api/v1/support/platform/tenants` | 列全部租户（含 DRAFT/DISABLED） | 200 | 401/403/502 |
 | POST | `/api/v1/support/platform/tenants` | 建店 + 首管理员 + 邀请码 | 201 | 400/401/403/409/502 |
@@ -362,7 +362,7 @@
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/AccountActivationService.java`（新）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/IdentityService.java`
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/audit/AuditService.java`（只加显式租户重载）
-- `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/PlatformAuthController.java`（新：`/api/platform/auth/login`、`/api/platformbootstrap`、`/api/platform/operators/me`、`/status`、`/password`、`/audit`）
+- `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/PlatformAuthController.java`（新：`/api/platform/auth/login`、`/api/platform-bootstrap`、`/api/platform/operators/me`、`/status`、`/password`、`/audit`）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/TenantAdminController.java`（新：`/api/admin/tenants/catalog` 及平台写内部端点）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/IdentityController.java`
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/InternalAuthFilter.java`（只把 `/api/platform/` 加入 `platformScoped`，与 `/api/admin/` 同口径）
@@ -393,7 +393,7 @@
 ### 4.6 gateway 主代码（D1-B 重算）
 
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/identity/PlatformContext.java`（新）
-- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/identity/PlatformAuthController.java`（新：`/auth/platformbootstrap`、`/auth/platform/login`）
+- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/identity/PlatformAuthController.java`（新：`/auth/platform-bootstrap`、`/auth/platform/login`）
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/identity/PlatformOperatorClient.java`（新）
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/identity/JwtService.java`（**新增平台签发/验签分支**；既有 `verify` 签名与 tenant 行为不变，新增对 `scope=PLATFORM` 的显式拒绝）
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/identity/AuthFilter.java`（按路径前缀二选一验签；平台分支写 `PlatformContext`，租户分支不变；只加精确静态放行）
@@ -491,7 +491,7 @@
 > 每条都要求「代码/接口/数据/文档」至少一处可机器验证；演示脚本与 JVM 测试至少各覆盖一次。基线数字以 `docs/STATUS.md` 与冻结时 `mvnw verify` 为准；实现后只增不减。
 
 **AC1 — 平台账号、平台令牌与权限边界（D1-B）**
-- `POST /auth/platformbootstrap`：表为空且 `X-Ops-Token` 有效 → 201 并创建具名 operator；表非空 → 409；ops token 缺失/错误 → 401/403。响应与审计不含口令/哈希/token。
+- `POST /auth/platform-bootstrap`：表为空且 `X-Ops-Token` 有效 → 201 并创建具名 operator；表非空 → 409；ops token 缺失/错误 → 401/403。响应与审计不含口令/哈希/token。
 - `POST /auth/platform/login`：正确 operator + 口令 → 200，响应含平台令牌（`scope=PLATFORM`、无 `tid`/`cid`）；错误口令 → 401；5 次失败 → 429 + `Retry-After`；停用账号 → 401。
 - 平台令牌调 `/api/v1/support/platform/**` → 200；租户 ADMIN/AGENT/BUYER JWT 调同一端点 → 401；`X-Ops-Token`（bootstrap 之后）调平台业务端点 → 401/403；平台令牌调 `/api/v1/support/ops/**` 与租户聊天路径 → 401。
 - 停用 operator 或改密（`pv` 变化）后，旧平台令牌在 ≤5 秒内被拒；过期令牌被拒；不存在 `X-Platform-Operator` 自报头。
@@ -728,7 +728,7 @@ bootstrap 用 ops token 创建首个具名账号；若 ops 配置关闭则无法
 - 缺变量或栈不可达 → exit 2 并点名变量，不假装跑过。
 
 ### 9.2 正常链路（0:20–2:10）
-1. **（0:20–0:35）平台账号 bootstrap + 登录**：表为空时用 ops token 调 `/auth/platformbootstrap` 创建具名 operator；第二次 409；`/auth/platform/login` 拿平台令牌（断言无 `tid`）。打印 actor 与令牌形状，不打印口令/令牌本体。
+1. **（0:20–0:35）平台账号 bootstrap + 登录**：表为空时用 ops token 调 `/auth/platform-bootstrap` 创建具名 operator；第二次 409；`/auth/platform/login` 拿平台令牌（断言无 `tid`）。打印 actor 与令牌形状，不打印口令/令牌本体。
 2. **（0:35–0:50）身份边界**：租户 ADMIN JWT 调平台建店 → 401；ops token 调平台业务写 → 401/403；平台令牌调租户 ops 路径 → 401。
 3. **（0:50–1:10）建店**：建 `T00x`（DRAFT）+ 首管理员；断言 201、一次性邀请码、公共目录不含该店；重复 ID → 409。
 4. **（1:10–1:30）邀请码激活/登录**：弱口令 → 400；正确码设密 → 200；`/auth/login` → 200；`/auth/me` 显示 `ADMIN`/`STAFF`/`TENANTS`；打开员工页。
