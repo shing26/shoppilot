@@ -45,6 +45,8 @@ python scripts/demo.py --prebuilt
 - 演示数据：`docker compose --profile full down -v` 会删卷，下次 seed 重新来（**会丢工单/账号**）。
 - 只清缓存：`POST /api/v1/support/ops/cache/flush`，带 `X-Ops-Token` 与任意已登录买家 JWT。
 - 推进知识库纪元：`POST /api/v1/support/ops/epoch/bump`，之后必须重跑 ingest。
+- 发布知识修订：工作台「发布」或 `POST /api/v1/support/ops/knowledge/revisions/{id}/publish`；网关持 `shoppilot:kb:publish:lock` 在同一请求内通过共享 `KnowledgeSnapshotIngest` 重建新纪元完整快照（文件语料 + 全部 PUBLISHED 修订），双写 Qdrant + ES 并推进纪元，**不需要重跑 ingest**。失败会落 `FAILED` 并显示「失败，可重试」，原 id `POST .../retry`。
+- 每次发布都重建 target 纪元的完整快照，旧语料继续可检索；发布与全量 ingest 共用 `KnowledgeSnapshotIngest`，同步重建时延进入发布请求（历史全量 ingest ~32s，锁 lease 180s）。残余风险见 `docs/EVIDENCE.md`。
 - ingest：full 档的一次性服务；本机路径 `pwsh -File scripts/ingest.ps1`。
 
 ## 4. 常见失败

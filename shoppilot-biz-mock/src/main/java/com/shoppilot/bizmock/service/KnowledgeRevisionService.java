@@ -18,12 +18,14 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
 
 /**
- * 知识修订的生命周期（round43 票 185 / ADR 0078）。
+ * 知识修订的生命周期（round43 票 185 / ADR 0078；B14-SP / ADR 0092 加发布子状态）。
  *
  * <p>两道人工门都在这里：附稿前置「反馈必须已复核完成」（ADR 0039「人工复核后才进知识库修订」
  * 的机器落点），发布/驳回是第二道显式动作。服务只做格式与状态守护，**不生成、不润色正文**。
- * 修订进入检索语料的最后一跳在网关 ingest（票 186）：拉取 PUBLISHED 行，与文件语料一起全量重建、
- * 推进纪元——发布本身不碰检索索引。
+ *
+ * <p>B14-SP 把发布拆成两段：本服务把状态置 PUBLISHED + PENDING 后返回；网关发布编排服务持
+ * `shoppilot:kb:publish:lock` 做单条双写 + 纪元推进，再经 {@link #markEffective}/{@link #markFailed}
+ * 回报终态。两道人工门、DRAFT→PUBLISHED|REJECTED 单向、归属检查一字不动。
  */
 @Service
 public class KnowledgeRevisionService {
@@ -33,6 +35,15 @@ public class KnowledgeRevisionService {
             "POLICY_RETURN", "POLICY_SHIPPING", "POLICY_PROMO", "POLICY_FRESH", "POLICY_HOTEL");
 
     private static final Set<String> SCOPES = Set.of("SHOP", "PLATFORM");
+
+    /** B14-SP：发布子状态常量，与 status 正交。 */
+    public static final String PUBLISH_PENDING = "PENDING";
+    public static final String PUBLISH_EFFECTIVE = "EFFECTIVE";
+    public static final String PUBLISH_FAILED = "FAILED";
+
+    /** B14-SP：重复发布 / 进行中的错误码（409 的 detail，供网关与前端区分）。 */
+    public static final String ERROR_EFFECTIVE = "revision.effective";
+    public static final String ERROR_IN_PROGRESS = "revision.publish.in_progress";
 
     private static final AtomicLong REVISION_SEQ = new AtomicLong();
 
@@ -76,17 +87,51 @@ public class KnowledgeRevisionService {
         return toView(saved);
     }
 
-    /** 发布：DRAFT → PUBLISHED，单向。发布后修订在下次 ingest 全量重建时进入检索语料。 */
+    /**
+     * 发布受理：DRAFT → PUBLISHED + PENDING。
+     *
+     * <p>EFFECTIVE / PENDING 再发布属于重复提交，回 409 且不产生第二次 bump
+     * （错误码见 {@link #ERROR_EFFECTIVE}/{@link #ERROR_IN_PROGRESS}）；REJECTED 仍是终态；
+     * FAILED 原稿只走 {@link #retry}。真正的双写 + bump 在网关侧完成。
+     */
     @Transactional
     public RevisionView publish(String id, Actor reviewer) {
-        RevisionView view = transition(id, revision -> {
-            revision.setStatus("PUBLISHED");
-            revision.setPublishedAt(Instant.now());
-            return revision;
-        }, "发布");
-        auditService.publish(AuditActions.KNOWLEDGE_REVISION_PUBLISHED, "KNOWLEDGE_REVISION", id, reviewer,
-                "修订发布；生效时间 = 下次 ingest 全量重建推进纪元");
-        return view;
+        KnowledgeRevision revision = ownedRevision(id);
+        String state = revision.getPublishState();
+        if (PUBLISH_EFFECTIVE.equals(state)) {
+            throw new IllegalStateException(ERROR_EFFECTIVE);
+        }
+        if (PUBLISH_PENDING.equals(state)) {
+            throw new IllegalStateException(ERROR_IN_PROGRESS);
+        }
+        // DRAFT→PUBLISHED 单向不变：REJECTED 是终态；FAILED（status 已是 PUBLISHED）只走 retry。
+        if (!"DRAFT".equals(revision.getStatus())) {
+            throw new IllegalStateException("knowledge revision " + id + " 不在 DRAFT 状态，不能发布");
+        }
+        return acceptPublish(revision, reviewer);
+    }
+
+    /**
+     * 失败重试：只有 FAILED 允许；复用原 id 与已记录的 publishTargetEpoch（是否陈旧由网关判定）。
+     */
+    @Transactional
+    public RevisionView retry(String id, Actor reviewer) {
+        KnowledgeRevision revision = ownedRevision(id);
+        if (!"PUBLISHED".equals(revision.getStatus()) || !PUBLISH_FAILED.equals(revision.getPublishState())) {
+            throw new IllegalStateException("只有 FAILED 的修订可以重试：" + id);
+        }
+        return acceptPublish(revision, reviewer);
+    }
+
+    private RevisionView acceptPublish(KnowledgeRevision revision, Actor reviewer) {
+        revision.setStatus("PUBLISHED");
+        revision.setPublishState(PUBLISH_PENDING);
+        revision.setPublishedAt(Instant.now());
+        revision.setPublishError(null);
+        KnowledgeRevision saved = revisionRepository.save(revision);
+        auditService.publish(AuditActions.KNOWLEDGE_REVISION_PUBLISHED, "KNOWLEDGE_REVISION", revision.getId(),
+                reviewer, "修订发布受理；网关持锁双写并推进纪元后生效");
+        return toView(saved);
     }
 
     /** 驳回：DRAFT → REJECTED，单向。驳回是终态，改稿 = 另附一稿。 */
@@ -100,6 +145,46 @@ public class KnowledgeRevisionService {
         auditService.publish(AuditActions.KNOWLEDGE_REVISION_REJECTED, "KNOWLEDGE_REVISION", id, reviewer,
                 "修订驳回；驳回是终态，改稿请另附一稿");
         return view;
+    }
+
+    /**
+     * 网关编排回报「生效」：PENDING（或重试时的 FAILED）→ EFFECTIVE，写一条 EFFECTIVE 审计。
+     *
+     * <p>detail 带 targetEpoch / kbEpoch / result，objectId = revision id（契约 §3.3 / AC5）。
+     * 审计写失败不在这里吞——AuditService 的通道不可用直写兜底语义照旧。
+     */
+    @Transactional
+    public RevisionView markEffective(String id, long targetEpoch, long kbEpoch, Actor reviewer) {
+        KnowledgeRevision revision = ownedRevision(id);
+        if (!"PUBLISHED".equals(revision.getStatus())) {
+            throw new IllegalStateException("修订不在 PUBLISHED 状态，不能标记生效：" + id);
+        }
+        revision.setPublishState(PUBLISH_EFFECTIVE);
+        revision.setPublishTargetEpoch(targetEpoch);
+        revision.setPublishError(null);
+        KnowledgeRevision saved = revisionRepository.save(revision);
+        auditService.publish(AuditActions.KNOWLEDGE_REVISION_EFFECTIVE, "KNOWLEDGE_REVISION", id, reviewer,
+                "targetEpoch=" + targetEpoch + "; kbEpoch=" + kbEpoch + "; result=EFFECTIVE");
+        return toView(saved);
+    }
+
+    /** 网关编排回报「失败」：→ FAILED，写一条 PUBLISH_FAILED 审计，不推进纪元。 */
+    @Transactional
+    public RevisionView markFailed(String id, long targetEpoch, long kbEpoch, String error, Actor reviewer) {
+        KnowledgeRevision revision = ownedRevision(id);
+        if (!"PUBLISHED".equals(revision.getStatus())) {
+            throw new IllegalStateException("修订不在 PUBLISHED 状态，不能标记失败：" + id);
+        }
+        revision.setPublishState(PUBLISH_FAILED);
+        revision.setPublishTargetEpoch(targetEpoch);
+        revision.setPublishError(truncate(error));
+        KnowledgeRevision saved = revisionRepository.save(revision);
+        // detail 列是 VARCHAR(255)：ES 的失败原文常有几百字符，整条 detail（含前缀）必须收进 255，
+        // 否则审计落表失败、FAILED 事件静默丢失（2026-12-13 现场实测 SQLState 22001）。
+        auditService.publish(AuditActions.KNOWLEDGE_REVISION_PUBLISH_FAILED, "KNOWLEDGE_REVISION", id, reviewer,
+                truncateDetail("targetEpoch=" + targetEpoch + "; kbEpoch=" + kbEpoch
+                        + "; result=FAILED; error=" + error));
+        return toView(saved);
     }
 
     /** ingest 拉取口：全部租户的已发布修订（native 投影，绕过点见仓储注释）。 */
@@ -116,6 +201,12 @@ public class KnowledgeRevisionService {
                 ? revisionRepository.findAll()
                 : revisionRepository.findByStatusOrderByCreatedAtDesc(status);
         return rows.stream().map(KnowledgeRevisionService::toView).toList();
+    }
+
+    /** 网关编排在锁内读单条修订正文（含归属检查）；跨租户 404。 */
+    @Transactional(readOnly = true)
+    public RevisionView getForCurrentTenant(String id) {
+        return toView(ownedRevision(id));
     }
 
     /** 校验附稿请求的形状。形状错误（400）与状态错误（409）/不存在（404）分开答。 */
@@ -159,21 +250,35 @@ public class KnowledgeRevisionService {
         return revision;
     }
 
+    private static String truncate(String error) {
+        if (error == null) {
+            return null;
+        }
+        return error.length() <= 500 ? error : error.substring(0, 500);
+    }
+
+    /** 审计 detail 的上限是表结构给的（VARCHAR(255)），与 publish_error 的 500 不是同一个口径。 */
+    private static String truncateDetail(String detail) {
+        return detail.length() <= 255 ? detail : detail.substring(0, 252) + "...";
+    }
+
     private static RevisionView toView(KnowledgeRevision revision) {
         return new RevisionView(revision.getId(), revision.getTenantId(), revision.getFeedbackId(),
                 revision.getTitle(), revision.getBody(), revision.getIntent(), revision.getDomain(),
                 revision.getScope(), revision.getStatus(), revision.getCreatedAt(),
-                revision.getPublishedAt(), revision.getRejectedAt());
+                revision.getPublishedAt(), revision.getRejectedAt(),
+                revision.getPublishState(), revision.getPublishTargetEpoch(), revision.getPublishError());
     }
 
     private static RevisionView toView(PublishedRevisionRow row) {
         return new RevisionView(row.getId(), row.getTenantId(), row.getFeedbackId(), row.getTitle(),
                 row.getBody(), row.getIntent(), row.getDomain(), row.getScope(), "PUBLISHED",
-                row.getCreatedAt().toInstant(), null, null);
+                row.getCreatedAt().toInstant(), null, null, null, null, null);
     }
 
     public record RevisionView(String id, String tenantId, String feedbackId, String title, String body,
                                String intent, String domain, String scope, String status, Instant createdAt,
-                               Instant publishedAt, Instant rejectedAt) {
+                               Instant publishedAt, Instant rejectedAt, String publishState,
+                               Long publishTargetEpoch, String publishError) {
     }
 }

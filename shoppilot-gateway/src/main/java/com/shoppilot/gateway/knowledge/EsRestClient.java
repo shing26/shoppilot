@@ -128,6 +128,29 @@ public class EsRestClient {
                 source.path("sourceDoc").asText(""));
     }
 
+    /**
+     * B14-SP / ADR 0092：发布失败时按 ruleId 集合补偿删除本次写入的 ES 文档。
+     *
+     * <p>只在 Qdrant 写入成功、ES 后续失败且纪元尚未推进时调用；限定 {@code kbEpoch = target}
+     * 防止误删上一纪元的同名规则。{@code refresh=true} 保证后续同 id 重试读到的是删除后的状态。
+     */
+    public long deleteByRuleIds(String index, java.util.Collection<String> ruleIds, long kbEpoch) {
+        if (ruleIds == null || ruleIds.isEmpty()) {
+            return 0;
+        }
+        Map<String, Object> bool = new LinkedHashMap<>();
+        bool.put("filter", List.of(
+                Map.of("term", Map.of("kbEpoch", kbEpoch)),
+                Map.of("terms", Map.of("ruleId", ruleIds))));
+        String response = send("POST", "/" + index + "/_delete_by_query?refresh=true",
+                Map.of("query", Map.of("bool", bool)));
+        try {
+            return mapper.readTree(response).path("deleted").asLong(0);
+        } catch (Exception failure) {
+            throw new IllegalStateException("解析 ES 补偿删除结果失败", failure);
+        }
+    }
+
     public long count(String index) {
         String response = trySend("POST", "/" + index + "/_count");
         if (response == null) {

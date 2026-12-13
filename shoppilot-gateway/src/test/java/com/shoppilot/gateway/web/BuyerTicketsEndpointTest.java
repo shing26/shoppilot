@@ -83,8 +83,9 @@ class BuyerTicketsEndpointTest {
         ApiErrorWriter writer = new ApiErrorWriter(JSON);
         return MockMvcBuilders.standaloneSetup(new OpsController(http, properties, mock(BizMockClient.class), JSON,
                 mock(LlmFaultInjector.class), mock(CacheService.class), mock(KbEpoch.class),
-                mock(TokenBudget.class), mock(HybridRetriever.class), mock(TenantDomainRegistry.class),
-                mock(DevDefaultsPolicy.class), writer,
+                mock(TokenBudget.class), mock(HybridRetriever.class),
+                mock(com.shoppilot.gateway.knowledge.KnowledgePublishService.class),
+                mock(TenantDomainRegistry.class), mock(DevDefaultsPolicy.class), writer,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry()))
                 .build();
     }

@@ -16,12 +16,15 @@ import com.shoppilot.gateway.llm.TokenBudget;
 import com.shoppilot.gateway.knowledge.Domain;
 import com.shoppilot.gateway.knowledge.HybridRetriever;
 import com.shoppilot.gateway.knowledge.KbEpoch;
+import com.shoppilot.gateway.knowledge.KnowledgePublishService;
 import com.shoppilot.tool.Intent;
 import com.shoppilot.tool.audit.Actor;
 import com.shoppilot.tool.audit.ActorHeaders;
 import com.shoppilot.tool.identity.UserRole;
 import com.shoppilot.tool.view.RefundOperationsView;
 import io.micrometer.core.instrument.Counter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -63,6 +66,8 @@ import java.util.Map;
 @RequestMapping("/api/v1/support/ops")
 public class OpsController {
 
+    private static final Logger log = LoggerFactory.getLogger(OpsController.class);
+
     private final HttpClient http;
     private final GatewayProperties properties;
     private final BizMockClient bizMockClient;
@@ -72,6 +77,7 @@ public class OpsController {
     private final KbEpoch kbEpoch;
     private final TokenBudget tokenBudget;
     private final HybridRetriever retriever;
+    private final KnowledgePublishService publishService;
     private final TenantDomainRegistry domainRegistry;
     private final DevDefaultsPolicy devDefaults;
     private final ApiErrorWriter errors;
@@ -80,7 +86,8 @@ public class OpsController {
     public OpsController(HttpClient http, GatewayProperties properties, BizMockClient bizMockClient,
                          ObjectMapper mapper, LlmFaultInjector llmFaultInjector, CacheService cacheService,
                          KbEpoch kbEpoch, TokenBudget tokenBudget,
-                         HybridRetriever retriever, TenantDomainRegistry domainRegistry,
+                         HybridRetriever retriever, KnowledgePublishService publishService,
+                         TenantDomainRegistry domainRegistry,
                          DevDefaultsPolicy devDefaults, ApiErrorWriter errors,
                          io.micrometer.core.instrument.MeterRegistry registry) {
         this.http = http;
@@ -92,6 +99,7 @@ public class OpsController {
         this.kbEpoch = kbEpoch;
         this.tokenBudget = tokenBudget;
         this.retriever = retriever;
+        this.publishService = publishService;
         this.domainRegistry = domainRegistry;
         this.devDefaults = devDefaults;
         this.errors = errors;
@@ -187,15 +195,54 @@ public class OpsController {
         return guardedBizMock("GET", "/api/knowledge/revisions" + query, null, opsToken);
     }
 
+    /**
+     * 发布即生效（B14-SP / ADR 0092）：先翻 biz-mock 状态（DRAFT → PUBLISHED + PENDING，
+     * 保留两道人工门与审计），再由网关在同一请求内持锁双写 + 推纪元 + 回报 EFFECTIVE。
+     *
+     * <p>409（EFFECTIVE / PENDING 重复发布）由 biz-mock 原样透传，不会进入编排、不产生第二次 bump；
+     * 编排失败时修订已落 FAILED，这里返回 502 并带下游原因，前端据列表里的 publishState 显示「失败，可重试」。
+     */
     @PostMapping("/knowledge/revisions/{id}/publish")
     public ResponseEntity<String> publishKnowledgeRevision(@PathVariable String id,
                                                            @RequestHeader(value = "X-Ops-Token", required = false) String opsToken) {
-        ResponseEntity<String> response = guardedBizMock("POST", "/api/knowledge/revisions/" + id + "/publish",
+        ResponseEntity<String> accepted = guardedBizMock("POST", "/api/knowledge/revisions/" + id + "/publish",
                 null, opsToken);
-        if (response.getStatusCode().is2xxSuccessful()) {
-            registry.counter("shoppilot_knowledge_revisions_total", "result", "published").increment();
+        if (!accepted.getStatusCode().is2xxSuccessful()) {
+            return accepted;
         }
-        return response;
+        registry.counter("shoppilot_knowledge_revisions_total", "result", "published").increment();
+        return orchestratePublish(id, "publish");
+    }
+
+    /** B14-SP：FAILED 原 id 重试，与 publish 走同一条持锁编排链。 */
+    @PostMapping("/knowledge/revisions/{id}/retry")
+    public ResponseEntity<String> retryKnowledgeRevision(@PathVariable String id,
+                                                         @RequestHeader(value = "X-Ops-Token", required = false) String opsToken) {
+        ResponseEntity<String> accepted = guardedBizMock("POST", "/api/knowledge/revisions/" + id + "/retry",
+                null, opsToken);
+        if (!accepted.getStatusCode().is2xxSuccessful()) {
+            return accepted;
+        }
+        registry.counter("shoppilot_knowledge_revisions_total", "result", "retried").increment();
+        return orchestratePublish(id, "retry");
+    }
+
+    private ResponseEntity<String> orchestratePublish(String id, String action) {
+        try {
+            KnowledgePublishService.Outcome outcome = "retry".equals(action)
+                    ? publishService.retry(id) : publishService.publish(id);
+            registry.counter("shoppilot_knowledge_revisions_total", "result", "effective").increment();
+            return ResponseEntity.ok(writeJson(Map.of(
+                    "id", outcome.revisionId(),
+                    "status", "PUBLISHED",
+                    "publishState", "EFFECTIVE",
+                    "targetEpoch", outcome.targetEpoch(),
+                    "kbEpoch", outcome.kbEpoch())));
+        } catch (RuntimeException failure) {
+            log.warn("知识修订 {} {} 编排失败（已落 FAILED，纪元不变）", id, action, failure);
+            return errors.entity(HttpStatus.BAD_GATEWAY.value(), ApiError.DOWNSTREAM_UNREACHABLE,
+                    "知识修订发布失败：" + failure.getMessage());
+        }
     }
 
     @PostMapping("/knowledge/revisions/{id}/reject")

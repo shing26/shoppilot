@@ -11,6 +11,7 @@ import com.shoppilot.gateway.identity.TenantContext;
 import com.shoppilot.gateway.identity.TenantContext.Identity;
 import com.shoppilot.gateway.knowledge.HybridRetriever;
 import com.shoppilot.gateway.knowledge.KbEpoch;
+import com.shoppilot.gateway.knowledge.KnowledgePublishService;
 import com.shoppilot.gateway.llm.LlmFaultInjector;
 import com.shoppilot.gateway.llm.TokenBudget;
 import com.shoppilot.tool.identity.UserRole;
@@ -54,6 +55,7 @@ class RoleGuardAndActorTest {
 
     private final GatewayProperties properties = mock(GatewayProperties.class);
     private final HttpClient http = mock(HttpClient.class);
+    private final KnowledgePublishService publishService = mock(KnowledgePublishService.class);
 
     RoleGuardAndActorTest() {
         when(properties.ops()).thenReturn(new GatewayProperties.Ops(true, OPS_TOKEN));
@@ -75,7 +77,9 @@ class RoleGuardAndActorTest {
         ApiErrorWriter writer = new ApiErrorWriter(JSON);
         return MockMvcBuilders.standaloneSetup(new OpsController(http, properties, mock(BizMockClient.class), JSON,
                 mock(LlmFaultInjector.class), mock(CacheService.class), mock(KbEpoch.class),
-                mock(TokenBudget.class), mock(HybridRetriever.class), mock(TenantDomainRegistry.class),
+                mock(TokenBudget.class), mock(HybridRetriever.class),
+                publishService,
+                mock(TenantDomainRegistry.class),
                 mock(DevDefaultsPolicy.class), writer,
                 registry))
                 .addInterceptors(new OpsAuthorizationInterceptor(properties, writer))
@@ -219,6 +223,8 @@ class RoleGuardAndActorTest {
     void staffPublishesRevisionAndCounterCounts() throws Exception {
         TenantContext.set(new Identity("T001", "C001", "conv-rev-3", UserRole.AGENT, "U0007"));
         stubTicketService(200, "{\"id\":\"KR1\",\"status\":\"PUBLISHED\"}");
+        when(publishService.publish("KR1")).thenReturn(new KnowledgePublishService.Outcome(
+                true, "KR1", 9L, 9L, java.util.List.of("KR1-0"), null));
 
         MockHttpServletResponse response = mvc().perform(post("/api/v1/support/ops/knowledge/revisions/KR1/publish"))
                 .andReturn().getResponse();

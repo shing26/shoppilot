@@ -70,6 +70,18 @@ public class KnowledgeRevision {
     @Column(name = "rejected_at")
     private Instant rejectedAt;
 
+    /** B14-SP / ADR 0092：发布子状态 PENDING / EFFECTIVE / FAILED，与 status 正交。 */
+    @Column(name = "publish_state", length = 16)
+    private String publishState;
+
+    /** B14-SP：锁内算出的目标纪元；FAILED 重试据此判断是否已陈旧。 */
+    @Column(name = "publish_target_epoch")
+    private Long publishTargetEpoch;
+
+    /** B14-SP：失败原因（含 rollback_pending 标记），前端显示「失败，可重试」。 */
+    @Column(name = "publish_error", length = 500)
+    private String publishError;
+
     public KnowledgeRevision() {
     }
 
@@ -148,5 +160,29 @@ public class KnowledgeRevision {
 
     public void setRejectedAt(Instant rejectedAt) {
         this.rejectedAt = rejectedAt;
+    }
+
+    public String getPublishState() {
+        return publishState;
+    }
+
+    public void setPublishState(String publishState) {
+        this.publishState = publishState;
+    }
+
+    public Long getPublishTargetEpoch() {
+        return publishTargetEpoch;
+    }
+
+    public void setPublishTargetEpoch(Long publishTargetEpoch) {
+        this.publishTargetEpoch = publishTargetEpoch;
+    }
+
+    public String getPublishError() {
+        return publishError;
+    }
+
+    public void setPublishError(String publishError) {
+        this.publishError = publishError;
     }
 }

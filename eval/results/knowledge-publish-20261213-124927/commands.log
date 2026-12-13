@@ -1,0 +1,55 @@
+B14-SP 发布即生效演示  2026-12-13 12:49:27
+证据目录：D:\orca\workspaces\ShopPilot\b14-sp\eval\results\knowledge-publish-20261213-124927
+[PASS] 0 栈与索引就绪（网关/biz-mock/ES/Qdrant）  — docs=0
+[PASS] 0b 坐席登录 + 买家身份就绪  — role=AGENT
+
+== 1. 准备：点踩 → 复核 → 附稿 ==
+[PASS] 1 发布前买家问答可用且能检索到旧语料  — status=200 citations=5
+[PASS] 1b 点踩落行并进复核队列  — feedbackId=FB1797137368468-2
+[PASS] 1c 复核完成（REVIEWED）  — status=200
+[PASS] 1d 附稿成功且为 DRAFT  — revisionId=KR1797137368523-2
+发布前 kbEpoch=33
+
+== 2. 成功路径：发布 → 双写 → 纪元 +1 ==
+  成功路径发布耗时（完整快照重建）：44s
+[PASS] 2 发布返回 EFFECTIVE，target 与 kbEpoch 相同且 = 发布前 + 1  — status=200 target=34 kbEpoch=34（发布前 33）
+[PASS] 2b 列表三态为 EFFECTIVE（前端数据源）  — publishState=EFFECTIVE status=PUBLISHED
+[PASS] 2a target 纪元完整快照：两路块数相等且非空  — ES=114 Qdrant=114 target=34
+[PASS] 2c 双写：两路 ruleId 集合相等且非空  — ES=1 Qdrant=1
+[PASS] 2d 两路 kb_epoch 都等于 target  — ES=34 Qdrant=34 target=34
+[PASS] 2e 新块正文是修订原文（含精确子串）  — 含「本店破损理赔按 48 小时受理：签收后 48 小时内拍照可申请全额理赔。」
+
+== 3. 买家立刻提问（引用新条款） ==
+[PASS] 3 发布后立刻提问引用新条款  — citations=6 命中新 ruleId=1 cacheLayer=NONE degraded=False
+  引用原文：破损理赔时效
+本店破损理赔按 48 小时受理：签收后 48 小时内拍照可申请全额理赔。
+该条款由人工复核后附稿，正文原样进入检索语料，系统不生成也不润色。
+[PASS] 3b 重复提问走缓存仍引用新条款  — cacheLayer=L1 命中新 ruleId=1
+[PASS] 3c 发布后旧政策仍可检索  — citations=5（发布前 5）
+
+== 4. 失败路径：ES write block → FAILED → 恢复 → 原 id 重试 ==
+[PASS] 4 第二条修订附稿为 DRAFT  — revisionId=KR1797137419509-3
+[PASS] 4b ES 故障 seam 已起（policy_rules 写块）  — index.blocks.write=true
+[PASS] 4c 发布失败返回 502（downstream_unreachable）  — status=502 code=downstream_unreachable
+[PASS] 4d 捕获到 PENDING「发布中…」  — 轮询列表命中
+[PASS] 4e 状态 FAILED、错误可读、纪元不变  — publishState=FAILED kbEpoch=34（失败前 34） error=ES PUT /policy_rules/_doc/8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9?refresh=true -> 403 {"error":{"root_cause":[{"type":"cluster_block_exception","reason":"index [policy_rules] blocked by: [FORBIDDEN/8/index write (api)];"}],"type":"cluster_block_exception","reason":"index [policy_rules] blocked by: [FORBIDDEN/8/index write (api)];"},"status":403}
+[PASS] 4f 失败回滚：Qdrant 与 ES 都没有本次新块  — ES=0 Qdrant=0
+[PASS] 4g 故障 seam 已解除  — index.blocks.write=false
+  失败重试发布耗时（完整快照重建）：43.8s
+[PASS] 4h 原 id 重试成功，纪元 +1  — status=200 target=35 kbEpoch=35
+[PASS] 4i 重试后两路块齐全且同集  — ES=1 Qdrant=1 target=35
+
+== 5. 幂等、审计与计数器 ==
+[PASS] 5 已生效修订再次发布 → 409  — status=409 error=revision.effective
+[PASS] 5b PUBLISHED / EFFECTIVE / PUBLISH_FAILED 审计各一条  — published=1 effective=1 failed=1
+[PASS] 5c EFFECTIVE 审计 detail 含 targetEpoch / kbEpoch / result  — targetEpoch=34; kbEpoch=34; result=EFFECTIVE
+[PASS] 5d FAILED 审计 detail 的 kbEpoch 是失败时现值（不是 target）  — targetEpoch=35; kbEpoch=34; result=FAILED; error=ES PUT /policy_rules/_doc/8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9?refresh=true -> 403 {"error":{"root_cause":[{"type":"cluster_block_exception","reason":"index [policy_rules] blo...
+  PUBLISHED 审计：agent / 12/13/2026 04:49:34
+  重试后 EFFECTIVE 审计：targetEpoch=35; kbEpoch=35; result=EFFECTIVE
+  计数器 filed: 2 → 4 (Δ2)
+  计数器 published: 2 → 4 (Δ2)
+  计数器 retried: 1 → 2 (Δ1)
+  计数器 effective: 2 → 4 (Δ2)
+[PASS] 5e 计数器增量符合动作数（filed≥2 / published≥2 / retried≥1 / effective≥2）  — filed=2 published=2 retried=1 effective=2
+[PASS] 5f 前端产物含三态文案与 data-publish-state  — pending=True effective=True failed=True attr=True
+[PASS] 6 三分钟内完成（AC10）  — elapsed=97.2s

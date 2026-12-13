@@ -1,0 +1,144 @@
+# B14-SP v1.1 §6 验证日志
+# 生成时间: 2026-12-13 13:14:04 +0800
+# HEAD: af2e8d11b458ad31c58d9c882ea0fb3a08aa8472
+# branch: shing26/b14-sp
+
+===== 0) git status --short（验证时工作树） =====
+ M .scratch/shoppilot-mvp/README.md
+ M .scratch/shoppilot-mvp/issues/247-b14-sp-knowledge-publish.md
+ M CONTEXT.md
+ M README.md
+ M RUNBOOK.md
+ M docs/CODE_MAP.md
+ M docs/EVIDENCE.md
+ M docs/STATUS.md
+ M docs/TUNING_PLAN.md
+ M docs/adr/0092-knowledge-publish-immediate.md
+ M scripts/verify-knowledge-publish.ps1
+ M shoppilot-gateway/src/main/java/com/shoppilot/gateway/ingest/IngestRunner.java
+ M shoppilot-gateway/src/main/java/com/shoppilot/gateway/knowledge/KnowledgePublishService.java
+ M shoppilot-gateway/src/test/java/com/shoppilot/gateway/ingest/IngestRunnerPublishRaceTest.java
+ M shoppilot-gateway/src/test/java/com/shoppilot/gateway/ingest/KnowledgeRevisionSourceTest.java
+ M shoppilot-gateway/src/test/java/com/shoppilot/gateway/knowledge/KnowledgePublishServiceTest.java
+?? eval/results/knowledge-publish-20261213-124627/
+?? eval/results/knowledge-publish-20261213-124927/
+?? eval/results/knowledge-publish-20261213-130905/
+?? shoppilot-gateway/src/main/java/com/shoppilot/gateway/ingest/KnowledgeSnapshotIngest.java
+?? shoppilot-gateway/src/test/java/com/shoppilot/gateway/ingest/KnowledgeSnapshotIngestTest.java
+
+===== 1) 全量 mvnw verify（节选自 /tmp/b14sp-verify-v11-final2.log） =====
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 127, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 776, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 51, Failures: 0, Errors: 0, Skipped: 0
+[INFO] ShopPilot .......................................... SUCCESS [  0.313 s]
+[INFO] shoppilot-tool-api ................................. SUCCESS [  5.068 s]
+[INFO] shoppilot-biz-mock ................................. SUCCESS [01:39 min]
+[INFO] shoppilot-gateway .................................. SUCCESS [ 51.023 s]
+[INFO] shoppilot-ticket ................................... SUCCESS [ 31.705 s]
+[INFO] BUILD SUCCESS
+EXIT=0
+
+===== 2) 定向测试 =====
+===== KnowledgePublishServiceTest =====
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+EXIT=0
+===== KnowledgeSnapshotIngestTest =====
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+EXIT=0
+===== IngestRunnerPublishRaceTest =====
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+EXIT=0
+===== KnowledgeRevisionPublishStateTest =====
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+EXIT=0
+===== OpsControllerKnowledgePublishTest =====
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+EXIT=0
+ALLDONE
+
+===== 3) 文档门禁 =====
+--- python scripts/gen_status.py --check
+EXIT=0
+STATUS ok
+--- python scripts/verify_doc_truth.py
+EXIT=0
+文档真值 OK：967 tests / 163 suites；README badge、复现段、CI 段、TUNING_PLAN、STATUS 与产物一致
+--- python scripts/check_doc_links.py
+EXIT=0
+DOC LINKS OK files=130 local_links=292
+--- python scripts/check_coverage.py
+EXIT=0
+COVERAGE 棘轮（LINE 设闸 / BRANCH 只报，按模块分别判定）
+  shoppilot-biz-mock     LINE  86.35% (门槛 76.00%)  BRANCH  70.18%（只报不设闸）  OK
+  shoppilot-gateway      LINE  71.61% (门槛 54.00%)  BRANCH  62.83%（只报不设闸）  OK
+  shoppilot-ticket       LINE  78.24% (门槛 68.00%)  BRANCH  64.38%（只报不设闸）  OK
+  shoppilot-tool-api     LINE  41.56% (门槛 40.00%)  BRANCH  20.95%（只报不设闸）  OK
+COVERAGE OK  modules=4
+
+===== 4) 前端 npm ci / typecheck / test / build（节选） =====
+ Test Files  13 passed (13)
+      Tests  92 passed (92)
+✓ built in 1.24s
+EXIT=0
+
+===== 5) PowerShell 语法 =====
+EXIT=0
+SYNTAX CHECK DONE files=43 errors=0
+
+===== 6) 活体演示（summary.md） =====
+# B14-SP 发布即生效演示 20261213-130905
+
+- 耗时：97.1s
+- 成功路径修订：KR1797138548902-0（target=36 / kbEpoch=36）
+- 失败重试修订：KR1797138597856-1（失败时纪元 36 不变；重试 target=37）
+- 发布前旧政策引用数：5；发布后旧政策引用数：5
+- target 纪元快照块数：ES=112 / Qdrant=112
+- 完整快照重建耗时：成功路径 41.2s / 失败重试 43.2s
+
+| 检查 | 结果 | 细节 |
+| --- | --- | --- |
+| 0 栈与索引就绪（网关/biz-mock/ES/Qdrant） | PASS | docs=0 |
+| 0b 坐席登录 + 买家身份就绪 | PASS | role=AGENT |
+| 1 发布前买家问答可用且能检索到旧语料 | PASS | status=200 citations=5 |
+| 1b 点踩落行并进复核队列 | PASS | feedbackId=FB1797138548027-0 |
+| 1c 复核完成（REVIEWED） | PASS | status=200 |
+| 1d 附稿成功且为 DRAFT | PASS | revisionId=KR1797138548902-0 |
+| 2 发布返回 EFFECTIVE，target 与 kbEpoch 相同且 = 发布前 + 1 | PASS | status=200 target=36 kbEpoch=36（发布前 35） |
+| 2b 列表三态为 EFFECTIVE（前端数据源） | PASS | publishState=EFFECTIVE status=PUBLISHED |
+| 2a target 纪元完整快照：两路块数相等且非空 | PASS | ES=112 Qdrant=112 target=36 |
+| 2c 双写：两路 ruleId 集合相等且非空 | PASS | ES=1 Qdrant=1 |
+| 2d 两路 kb_epoch 都等于 target | PASS | ES=36 Qdrant=36 target=36 |
+| 2e 新块正文是修订原文（含精确子串） | PASS | 含「本店破损理赔按 48 小时受理：签收后 48 小时内拍照可申请全额理赔。」 |
+| 3 发布后立刻提问引用新条款 | PASS | citations=6 命中新 ruleId=1 cacheLayer=NONE degraded=False |
+| 3b 重复提问走缓存仍引用新条款 | PASS | cacheLayer=L1 命中新 ruleId=1 |
+| 3c 发布后旧政策仍可检索 | PASS | citations=5（发布前 5） |
+| 4 第二条修订附稿为 DRAFT | PASS | revisionId=KR1797138597856-1 |
+| 4b ES 故障 seam 已起（policy_rules 写块） | PASS | index.blocks.write=true |
+| 4c 发布失败返回 502（downstream_unreachable） | PASS | status=502 code=downstream_unreachable |
+| 4d 捕获到 PENDING「发布中…」 | PASS | 轮询列表命中 |
+| 4e 状态 FAILED、错误可读、纪元不变 | PASS | publishState=FAILED kbEpoch=36（失败前 36） error=ES PUT /policy_rules/_doc/8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9?refresh=true -> 403 {"error":{"root_cause":[{"type":"cluster_block_exception","reason":"index [policy_rules] blocked by: [FORBIDDEN/8/index write (api)];"}],"type":"cluster_block_exception","reason":"index [policy_rules] blocked by: [FORBIDDEN/8/index write (api)];"},"status":403} |
+| 4f 失败回滚：Qdrant 与 ES 都没有本次新块 | PASS | ES=0 Qdrant=0 |
+| 4g 故障 seam 已解除 | PASS | index.blocks.write=false |
+| 4h 原 id 重试成功，纪元 +1 | PASS | status=200 target=37 kbEpoch=37 |
+| 4i 重试后两路块齐全且同集 | PASS | ES=1 Qdrant=1 target=37 |
+| 5 已生效修订再次发布 → 409 | PASS | status=409 error=revision.effective |
+| 5b PUBLISHED / EFFECTIVE / PUBLISH_FAILED 审计各一条 | PASS | published=1 effective=1 failed=1 |
+| 5c EFFECTIVE 审计 detail 含 targetEpoch / kbEpoch / result | PASS | targetEpoch=36; kbEpoch=36; result=EFFECTIVE |
+| 5d FAILED 审计 detail 的 kbEpoch 是失败时现值（不是 target） | PASS | targetEpoch=37; kbEpoch=36; result=FAILED; error=ES PUT /policy_rules/_doc/8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9?refresh=true -> 403 {"error":{"root_cause":[{"type":"cluster_block_exception","reason":"index [policy_rules] blo... |
+| 5e 计数器增量符合动作数（filed≥2 / published≥2 / retried≥1 / effective≥2） | PASS | filed=2 published=2 retried=1 effective=2 |
+| 5f 前端产物含三态文案与 data-publish-state | PASS | pending=True effective=True failed=True attr=True |
+| 6 三分钟内完成（AC10） | PASS | elapsed=97.1s |
+
+## 残留风险
+- 同步完整快照重建时延进入发布请求（历史全量 ingest ~32s），大语料/慢模型可能超时；本次实测见 publishDurationsSeconds。
+- 多实例 KbEpoch 有最多 5 秒陈旧窗口（契约 §9.3），本脚本单实例演示未覆盖。
+- DEMO 用 ES write block 模拟 ES 故障；真实 ES 宕机的 DNS/连接错误路径由 JVM 用例覆盖，未在本脚本实测。
+
+===== 7) 卫生 =====
+git diff --check EXIT=0

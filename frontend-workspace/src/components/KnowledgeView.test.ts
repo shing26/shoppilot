@@ -179,6 +179,74 @@ describe('KnowledgeView 发布人署名', () => {
   })
 })
 
+describe('KnowledgeView 发布三态（B14-SP / ADR 0092 / AC5）', () => {
+  it('PENDING：显示「发布中…」，不显示重试', async () => {
+    const html = await render({
+      revisions: [revision({ id: 'rev-pending', publishState: 'PENDING', publishTargetEpoch: null })],
+    })
+    const card = cardOf(html, 'rev-pending')
+
+    expect(card).toContain('发布中…')
+    expect(card).toContain('data-publish-state="PENDING"')
+    expect(card).not.toContain('重试发布')
+    expect(card).not.toContain('已生效（纪元')
+  })
+
+  it('EFFECTIVE：显示「已生效（纪元 N）」，终态不给重试按钮', async () => {
+    const html = await render({
+      revisions: [revision({ id: 'rev-effective', publishState: 'EFFECTIVE', publishTargetEpoch: 7 })],
+    })
+    const card = cardOf(html, 'rev-effective')
+
+    expect(card).toContain('已生效（纪元 7）')
+    expect(card).toContain('data-publish-state="EFFECTIVE"')
+    expect(card).not.toContain('重试发布')
+    expect(card).not.toContain('发布中…')
+  })
+
+  it('FAILED：显示「失败，可重试」、失败原因与重试按钮', async () => {
+    const html = await render({
+      revisions: [revision({
+        id: 'rev-failed',
+        publishState: 'FAILED',
+        publishTargetEpoch: 8,
+        publishError: 'ES 索引失败（测试 seam）',
+      })],
+    })
+    const card = cardOf(html, 'rev-failed')
+
+    expect(card).toContain('失败，可重试')
+    expect(card).toContain('ES 索引失败（测试 seam）')
+    expect(card).toContain('重试发布')
+    expect(card.match(/<button/g)?.length).toBe(1)
+  })
+
+  it('历史行（publishState 为 null）只显示已发布，不冒充已生效', async () => {
+    const html = await render({
+      revisions: [revision({ id: 'rev-legacy', publishState: null, publishTargetEpoch: null })],
+    })
+    const card = cardOf(html, 'rev-legacy')
+
+    expect(card).toContain('已发布')
+    expect(card).not.toContain('已生效')
+    expect(card).not.toContain('重试发布')
+    expect(card).toContain('data-publish-state="LEGACY"')
+  })
+
+  it('旧的「重跑 ingest / 发布不立即生效」口径零残留', async () => {
+    const html = await render({
+      revisions: [
+        revision({ id: 'rev-1', publishState: 'EFFECTIVE', publishTargetEpoch: 9 }),
+        revision({ id: 'rev-2', status: 'DRAFT', publishedAt: null, publishState: null }),
+      ],
+    })
+
+    expect(html).not.toContain('重跑 ingest')
+    expect(html).not.toContain('发布不立即生效')
+    expect(html).not.toContain('不立即生效')
+  })
+})
+
 describe('KnowledgeView 定位待复核反馈（B13）', () => {
   it('locateFeedbackId 命中的行带 locate-target 与行标识', async () => {
     const html = await render({

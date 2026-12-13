@@ -1,5 +1,9 @@
 # round44 开轮依据：产品面质感（ARCHITECTURE §5.6 触发线成立）
 
+> **Superseded by [ADR 0092](0092-knowledge-publish-immediate.md)**（owner 2026-12-13 书面裁决）：Non-goals 中
+> 「知识飞轮不做到发布即生效、发布后仍靠离线重跑 ingest」条目被 0092 覆盖——改为持锁单条双写 +
+> 纪元绑定的发布即生效。本 ADR 结论原文保留不动。
+
 Date: 2026-11-03　Status: **Accepted**（2026-11-03 所有者指令开轮）
 Owner basis: **双层依据**。《ARCHITECTURE.md》§5 第 6 项登记的缺口——
 「前端：两个产品入口约 1400 行，无路由/状态库/单测；触发 = 产品面继续投入」——**本轮即该条的执行，

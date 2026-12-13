@@ -28,6 +28,7 @@ vi.mock('./api', async (importOriginal) => {
     streamChannelConversations: vi.fn(),
     publishRevision: vi.fn(),
     rejectRevision: vi.fn(),
+    retryRevision: vi.fn(),
   }
 })
 
@@ -38,6 +39,7 @@ import {
   listTickets,
   publishRevision,
   rejectRevision,
+  retryRevision,
   releaseConversation,
   streamChannelConversations,
   takeoverConversation,
@@ -173,6 +175,7 @@ const listConversationsMock = vi.mocked(listChannelConversations)
 const streamMock = vi.mocked(streamChannelConversations)
 const publishMock = vi.mocked(publishRevision)
 const rejectMock = vi.mocked(rejectRevision)
+const retryMock = vi.mocked(retryRevision)
 
 function ticket(overrides: Partial<Ticket> = {}): Ticket {
   return {
@@ -244,6 +247,7 @@ interface AppState {
   requestRevisionAction: (kind: 'publish' | 'reject', revisionId: string) => void
   closeRevisionAction: () => void
   confirmRevisionAction: () => Promise<void>
+  retryKnowledgeRevision: (revisionId: string) => Promise<boolean>
 }
 
 let app: ReturnType<typeof renderer.createApp> | null = null
@@ -307,6 +311,7 @@ beforeEach(() => {
   streamMock.mockReset()
   publishMock.mockReset()
   rejectMock.mockReset()
+  retryMock.mockReset()
   listConversationsMock.mockResolvedValue({ status: 200, body: { conversations: [] } })
 })
 
@@ -597,7 +602,10 @@ describe('渠道 SSE 断线补拉会话列表（B13）', () => {
 describe('修订发布/驳回先二次确认（B13）', () => {
   it('a) 发布：开框不调 API，确认后调用一次并关框', async () => {
     listTicketsMock.mockResolvedValue({ status: 200, body: [] })
-    publishMock.mockResolvedValue({ status: 200, body: revision({ id: 'rev-1' }) })
+    publishMock.mockResolvedValue({
+      status: 200,
+      body: { id: 'rev-1', status: 'PUBLISHED', publishState: 'EFFECTIVE', targetEpoch: 5, kbEpoch: 5 },
+    })
     mountApp()
     await settle()
 
@@ -665,6 +673,24 @@ describe('修订发布/驳回先二次确认（B13）', () => {
     expect(state().revisionActionError).not.toBe('')
   })
 
+  it('f) FAILED 重试：直接调用一次 API，不经过确认框', async () => {
+    listTicketsMock.mockResolvedValue({ status: 200, body: [] })
+    retryMock.mockResolvedValue({
+      status: 200,
+      body: { id: 'rev-1', status: 'PUBLISHED', publishState: 'EFFECTIVE', targetEpoch: 7, kbEpoch: 7 },
+    })
+    mountApp()
+    await settle()
+
+    const ok = await state().retryKnowledgeRevision('rev-1')
+    await settle()
+
+    expect(ok).toBe(true)
+    expect(retryMock).toHaveBeenCalledTimes(1)
+    expect(retryMock.mock.calls[0][0]).toBe('rev-1')
+    expect(state().revisionAction).toBeNull()
+  })
+
   it('e) 模板把发布/驳回事件接到确认请求，不直连 API', () => {
     // 根组件以 SSR 形态编译：模板里的 `@publish` / `@reject` 接线在 ssrRender 源码里可见。
     // 这条断言防的是「绕过确认框、把按钮直接接回 API」的回退。
@@ -674,6 +700,7 @@ describe('修订发布/驳回先二次确认（B13）', () => {
     // 事件处理器必须指向确认请求；直连 publishKnowledgeRevision 就是绕过了确认框。
     expect(source).toContain('onPublish: ($event) => $setup.requestRevisionAction("publish", $event)')
     expect(source).toContain('onReject: ($event) => $setup.requestRevisionAction("reject", $event)')
+    expect(source).toContain('onRetry: $setup.retryKnowledgeRevision')
     expect(source).not.toContain('onPublish: $setup.publishKnowledgeRevision')
     expect(source).not.toContain('onReject: $setup.rejectKnowledgeRevision')
     // 确认框本身也必须挂在模板里。
