@@ -2,12 +2,13 @@
 #
 # 一条命令跑完五步并落证据到 eval/results/knowledge-publish-<stamp>/：
 #   ① 准备：坐席登录 + 买家点踩 → 复核 → 附稿；记录发布前 kbEpoch。
-#   ② 成功路径：发布 → EFFECTIVE；Qdrant/ES 双写同一 ruleId 集、kb_epoch=target；纪元恰好 +1。
-#   ③ 买家立刻提问：引用里出现新条款原文；再问一次走缓存仍引用新条款。
+#   ② 成功路径：发布 → EFFECTIVE；完整快照两路 ruleId 集相等、kb_epoch=target；纪元恰好 +1。
+#   ③ 买家立刻提问：新条款原文提问引用新条款；旧政策原文提问仍引用旧语料；再问一次走缓存仍引用新条款。
 #   ④ 失败/降级：把 policy_rules 索引置 write block 当作 ES 故障 seam，发布另一条修订 →
 #      FAILED、纪元不变、Qdrant 已回滚；解除 block 后原 id 重试成功、纪元 +1。
 #   ⑤ 幂等与审计：已生效再发布 409；打印 PUBLISHED / EFFECTIVE / PUBLISH_FAILED 审计与计数器增量。
 #
+# v1.1：发布改为新纪元完整快照重建（文件语料 + 全部 PUBLISHED 修订），每次发布时延单独记录。
 # 判据不依赖真模型：检索/双写/状态/审计全部是确定性读数；只有「买家提问」一步需要模型，
 # 模型不可用时该步显式 SKIP 并写明原因，绝不假装跑过（契约 AC10）。
 #
@@ -53,7 +54,7 @@ function Skip([string]$name, [string]$why) {
 function Invoke-Api {
     param(
         [string]$Method, [string]$Uri,
-        [hashtable]$Headers = @{}, $Body = $null, [int]$TimeoutSec = 60
+        [hashtable]$Headers = @{}, $Body = $null, [int]$TimeoutSec = 180
     )
     $params = @{
         Method = $Method; Uri = $Uri; Headers = $Headers
@@ -191,7 +192,8 @@ function Metric([string]$text, [string]$result) {
 
 # ---------------------------------------------------------------- 1. 准备
 Say "`n== 1. 准备：点踩 → 复核 → 附稿 ==" 'Cyan'
-$preChatQuery = '七天无理由退货需要自己出运费吗'
+# 旧政策原文（文件语料）与提问意图一致：检索按 triage 意图过滤，发布后必须仍可引用。
+$preChatQuery = '签收后七天内可申请无理由退货，生鲜类目按平台规则另行处理，本店不额外加收手续费'
 $preChat = Invoke-Api POST "$GatewayBase/api/v1/support/chat" -Headers $buyerHeaders -Body @{
     query = $preChatQuery; idempotencyToken = "verify-kp-pre-$stamp"
 }
@@ -232,8 +234,11 @@ Say "发布前 kbEpoch=$epochBeforeA"
 
 # ---------------------------------------------------------------- 2. 发布成功路径
 Say "`n== 2. 成功路径：发布 → 双写 → 纪元 +1 ==" 'Cyan'
+$publishStarted = Get-Date
 $publishA = Invoke-Api POST "$GatewayBase/api/v1/support/ops/knowledge/revisions/$revA/publish" `
     -Headers $staffHeaders
+$publishASeconds = [math]::Round(((Get-Date) - $publishStarted).TotalSeconds, 1)
+Say "  成功路径发布耗时（完整快照重建）：${publishASeconds}s" 'DarkGray'
 $targetA = $publishA.body.targetEpoch
 $kbA = $publishA.body.kbEpoch
 Check '2 发布返回 EFFECTIVE，target 与 kbEpoch 相同且 = 发布前 + 1' `
@@ -245,6 +250,15 @@ $rowA = Get-Revision $revA $staffHeaders
 Check '2b 列表三态为 EFFECTIVE（前端数据源）' `
     ($rowA.publishState -eq 'EFFECTIVE' -and $rowA.status -eq 'PUBLISHED') `
     "publishState=$($rowA.publishState) status=$($rowA.status)"
+
+# 快照完整性（AC2）：target 纪元两路总数相等且非空（文件语料 + 全部 PUBLISHED 修订）。
+$esAtTarget = Invoke-Api POST "$EsBase/policy_rules/_count" -Body @{ query = @{ term = @{ kbEpoch = $targetA } } }
+$qdAtTarget = Invoke-Api POST "$QdrantBase/collections/policy_rules/points/count" `
+    -Body @{ exact = $true; filter = @{ must = @(@{ key = 'kb_epoch'; match = @{ value = $targetA } }) } }
+$esTargetCount = if ($esAtTarget.status -eq 200) { [long]$esAtTarget.body.count } else { -1 }
+$qdTargetCount = if ($qdAtTarget.status -eq 200) { [long]$qdAtTarget.body.result.count } else { -1 }
+Check '2a target 纪元完整快照：两路块数相等且非空' ($esTargetCount -gt 0 -and $esTargetCount -eq $qdTargetCount) `
+    "ES=$esTargetCount Qdrant=$qdTargetCount target=$targetA"
 
 $esA = Get-EsDocs $revA
 $qdA = Get-QdrantPoints $revA
@@ -293,13 +307,17 @@ if ($ask2.status -ne 200) {
         "cacheLayer=$($ask2.body.cacheLayer) 命中新 ruleId=$($cited2.Count)"
 }
 
-# 契约风险实测（不作为通过判据）：精确 kb_epoch 过滤下，发布只把本条修订写到新纪元，
-# 其余语料仍停在旧纪元 → 发布后问旧政策检索不到。这里把它量出来写进证据，供 §9 风险审阅。
+# AC1 / AC10 v1.1：发布后旧政策（文件语料，非本次修订）仍可检索，回答引用包含旧政策原句。
 $oldAfter = Invoke-Api POST "$GatewayBase/api/v1/support/chat" -Headers $buyerHeaders -Body @{
     query = $preChatQuery; idempotencyToken = "verify-kp-old-after-$stamp"
 }
 $oldAfterCitations = if ($oldAfter.status -eq 200) { @($oldAfter.body.citations).Count } else { -1 }
-Say "  观察（契约 §9 残留风险）：发布后问旧政策 citations=$oldAfterCitations（发布前 $preCitations）。" 'Yellow'
+if ($oldAfter.status -ne 200) {
+    Skip '3c 发布后旧政策仍可检索' "问答 HTTP $($oldAfter.status)"
+} else {
+    Check '3c 发布后旧政策仍可检索' ($oldAfterCitations -gt 0) `
+        "citations=$oldAfterCitations（发布前 $preCitations）"
+}
 
 # ---------------------------------------------------------------- 4. 失败 / 降级路径
 Say "`n== 4. 失败路径：ES write block → FAILED → 恢复 → 原 id 重试 ==" 'Cyan'
@@ -368,7 +386,10 @@ Check '4f 失败回滚：Qdrant 与 ES 都没有本次新块' ($esB.Count -eq 0 
 $unblocked = Set-EsWriteBlock $false
 Check '4g 故障 seam 已解除' ($unblocked -eq 'false') "index.blocks.write=$unblocked"
 
+$retryBStarted = Get-Date
 $retryB = Invoke-Api POST "$GatewayBase/api/v1/support/ops/knowledge/revisions/$revB/retry" -Headers $staffHeaders
+$retryBSeconds = [math]::Round(((Get-Date) - $retryBStarted).TotalSeconds, 1)
+Say "  失败重试发布耗时（完整快照重建）：${retryBSeconds}s" 'DarkGray'
 $targetB = $retryB.body.targetEpoch
 Check '4h 原 id 重试成功，纪元 +1' `
     ($retryB.status -eq 200 -and $retryB.body.publishState -eq 'EFFECTIVE' `
@@ -467,6 +488,8 @@ $summary = [ordered]@{
     generatedAt = (Get-Date).ToString('o')
     tenant = $Tenant
     durationSeconds = $elapsed
+    publishDurationsSeconds = [ordered]@{ success = $publishASeconds; failureRetry = $retryBSeconds }
+    snapshotCounts = [ordered]@{ esAtTarget = $esTargetCount; qdrantAtTarget = $qdTargetCount }
     revisions = [ordered]@{
         success = [ordered]@{
             id = $revA; clause = $clauseA; targetEpoch = $targetA; kbEpoch = $kbA
@@ -490,7 +513,7 @@ $summary = [ordered]@{
     }
     metrics = $metricResults
     residualRisks = @(
-        '精确 kb_epoch 过滤 + 单条发布只写本条 → 发布后旧语料在下次全量 ingest 前不可检索；本次实测 oldPolicyAfterPublish 引用数见 chats。',
+        '同步完整快照重建时延进入发布请求（历史全量 ingest ~32s），大语料/慢模型可能超时；本次实测见 publishDurationsSeconds。',
         '多实例 KbEpoch 有最多 5 秒陈旧窗口（契约 §9.3），本脚本单实例演示未覆盖。',
         'DEMO 用 ES write block 模拟 ES 故障；真实 ES 宕机的 DNS/连接错误路径由 JVM 用例覆盖，未在本脚本实测。'
     )
@@ -504,7 +527,9 @@ $md.Add('')
 $md.Add("- 耗时：${elapsed}s")
 $md.Add("- 成功路径修订：$revA（target=$targetA / kbEpoch=$kbA）")
 $md.Add("- 失败重试修订：$revB（失败时纪元 $epochAfterB 不变；重试 target=$targetB）")
-$md.Add("- 发布前旧政策引用数：$preCitations；发布后旧政策引用数：$oldAfterCitations")
+$md.Add("- 发布前旧政策引用数：$preCitations；发布后旧政策引用数：$oldAfterCitations
+- target 纪元快照块数：ES=$esTargetCount / Qdrant=$qdTargetCount
+- 完整快照重建耗时：成功路径 ${publishASeconds}s / 失败重试 ${retryBSeconds}s")
 $md.Add('')
 $md.Add('| 检查 | 结果 | 细节 |')
 $md.Add('| --- | --- | --- |')

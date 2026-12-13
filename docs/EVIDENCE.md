@@ -910,3 +910,77 @@ ADR [`0092`](adr/0092-knowledge-publish-immediate.md) 覆盖 ADR 0078 Decision 2
   （该词已是本轮功能名，保留会与换代说明自相矛盾）；其余术语未动。
 - `README.md` 指标段补一句：`shoppilot_knowledge_revisions_total` 新增
   `result=retried|effective` 两个标签值，指标名计数仍 83/85。
+
+### 2026-12-13 v1.1 修复：发布改为「新纪元完整快照重建」（替代上一节 v1.0.1 读数）
+
+上一节 v1.0.1 保留为历史：其「发布后旧政策引用 5→0」正是 owner 2026-12-13 裁决本轮必须先修的缺陷。
+契约修订 v1.1 @ `af2e8d1`（`git diff b97eb61..af2e8d1 -- plans/b14-sp-knowledge-publish.md`），
+契约文件本身未改。
+
+**变更落点**：新增共享 `KnowledgeSnapshotIngest`（`gateway/ingest/`），从 `IngestRunner.ingestLocked()`
+抽出「文件语料 + 全部 `PUBLISHED` 修订 → `MarkdownChunker(target)` → `embedWarmup` → Qdrant + ES
+分批双写」；`build(target)` 返回 docs / revisions / chunks / ruleIds 计数，`rollback(target, ruleIds)`
+按 `kb_epoch = target` 删 Qdrant、按 ruleIds + `kbEpoch = target` 删 ES，失败抛出由调用方记
+`rollback_pending`。`IngestRunner` 与 `KnowledgePublishService` 共用该构建器；前者保留外层锁、
+`target = current + 1`、`bumpTo` 与不变量校验，后者锁内 `build(target)` → `bumpTo(target)`（显式校验
+`bumped == target`）→ `EFFECTIVE`，任一步失败 `rollback(target, ruleIds)` → `markFailed`。
+单条写入分支已删除；测试 seam 由 `Sink` 换成 `SnapshotPort`。
+
+**§6 读数**（最终工作树，命令与完整输出见
+`eval/results/knowledge-publish-20261213-130905/section6.log`，首行记录运行时的 `git rev-parse HEAD`）：
+
+- 全量 `.\mvnw.cmd -B -ntp verify` **BUILD SUCCESS，967 tests / 163 suites，0 failures / 0 errors /
+  0 skipped**（tool-api 13 + biz-mock 127 + gateway 776 + ticket 51）；覆盖率 LINE：
+  tool-api 41.56% / biz-mock 86.35% / gateway 71.61% / ticket 78.24%（棘轮 OK）。
+- 定向测试全绿（均 exit 0）：`KnowledgePublishServiceTest` 9、`KnowledgeSnapshotIngestTest` 4、
+  `IngestRunnerPublishRaceTest` 1、`KnowledgeRevisionPublishStateTest` 6、
+  `OpsControllerKnowledgePublishTest` 7。
+- 文档门禁：`gen_status.py --check`、`verify_doc_truth.py`（967/163 与 README/TUNING/STATUS 一致）、
+  `check_doc_links.py`（130 files / 292 links）、`check_coverage.py` 全 exit 0。
+- 前端：`npm ci` / `npm run typecheck` / `npm test`（92 passed）/ `npm run build` 全 exit 0；
+  构建产物与仓内 `static/workspace/**` 逐字节一致（无 git 变更）。
+- `scripts/check-ps-syntax.ps1`：43 files / 0 errors（本机 PATH 无 pwsh，用仓库内便携 7.4.6）。
+- 活体演示 `scripts/verify-knowledge-publish.ps1`：**ALL PASS，31 通过 / 0 跳过 / 0 失败，97.1 s**，
+  证据 `eval/results/knowledge-publish-20261213-130905/`。
+
+**活体读数**（profile=demo，单实例；栈 = Docker Redis/Qdrant/ES + 本机 biz-mock/ticket/gateway）：
+
+- 成功路径：发布前 `kbEpoch=35` → 发布 `EFFECTIVE`，`target=36`、`kbEpoch=36`；
+  target 纪元两路各 **112 块**（37 篇文件语料 + 1 条 `PUBLISHED` 修订），完整快照重建耗时 **41.2 s**。
+  新条款提问 citations=6 且命中新 `ruleId`（`cacheLayer=NONE`，`degraded=False`）；复问走 L1 仍命中。
+- **旧语料不回退**：同一旧政策问题发布前 citations=5，发布后仍 **5**（v1.0.1 实测为 5→0），
+  证明完整快照重建修复了旧语料被挤出可见范围的问题。
+- 失败/重试：ES 写块 seam 下发布返回 502 `downstream_unreachable`，捕获到 PENDING；落 `FAILED`、
+  `publishError` 可读、`kbEpoch` 保持 36；Qdrant/ES 本次新块均 0（回滚成功）；解除 seam 后原 id
+  重试 `EFFECTIVE`，`target=37`、`kbEpoch=37`，重试重建耗时 **43.2 s**。
+- 幂等与审计：已生效再发布 409 `revision.effective`；`PUBLISHED=1 / EFFECTIVE=1 /
+  PUBLISH_FAILED=1`；FAILED 审计 detail 为 `targetEpoch=37; kbEpoch=36; result=FAILED; error=…`；
+  计数器 Δ filed=2 / published=2 / retried=1 / effective=2。
+- 第一次活体尝试（`eval/results/knowledge-publish-20261213-124627/`）在栈重启后 ES 为空
+  （check 0 读数 `docs=0`）时第 1 项 citations=0 失败；先跑 `scripts/ingest.ps1`（37 文档 + 2 修订 =
+  113 块，纪元 32→33）后复跑通过。该失败目录保留，不隐藏。另有两次尝试（13:05:04 / 13:07:46）
+  因本机控制台信号把网关/biz-mock 进程杀掉而连接失败，为空目录，不计入结果。
+
+**风险与限制**（更新上一节）：
+
+1. 完整快照重建是同步的：本次实测发布 41.2 s / 重试 43.2 s，时延进入发布 HTTP 请求；锁 lease 180 s
+   必须覆盖，大语料/慢模型可能超时（脚本 TimeoutSec 已提到 180 s，但代理/网关层超时需同步评估）。
+2. 多实例 `KbEpoch` 仍有最多 5 秒陈旧窗口（`refresh()` fixedDelay=5000）；活体只覆盖单实例。
+3. ES 故障用写块 seam 模拟；真实 ES 宕机的连接/DNS 失败路径由 JVM 用例覆盖。
+4. Qdrant 删除失败会留 `rollback_pending`（错误文本带标记），块不可见但占存储，需运维清理；
+   本轮不做自动 GC。
+5. `audit_event.detail VARCHAR(255)` 截断策略不变（保留 `targetEpoch / kbEpoch / result` 前缀），
+   完整错误留在 `revision.publish_error`。
+6. 发布期间读侧持续服务旧纪元（先写后推）；发布请求本身阻塞工作台直至重建完成。
+7. 未改 `KnowledgeRevisionSource.fetchPublished` 过滤：历史上 `FAILED` 的修订日后被全量 ingest
+   纳入的问题不在本轮范围，登记为 issue #28。
+
+**与契约的偏差（均未改契约文件）**：
+
+- 契约 v1.1 §6 已含 `-Dsurefire.failIfNoSpecifiedTests=false`，v1.0.1 记录的四条定向命令偏差消除。
+- 本机无 `pwsh`，用仓库内便携 PowerShell 7.4.6（`.tools/pwsh/pwsh.exe`）执行同一条命令。
+- 本轮 v1.1 无 Allowed paths 之外的改动；因构造器 / seam 变化而机械适配的
+  `KnowledgeRevisionSourceTest`、`IngestRunnerPublishRaceTest` 均在契约 §4.3 列明，未弱化断言。
+  v1.0.1 的 6 个机械对齐测试文件（owner 已追认）见上一节。
+- `CONTEXT.md` 的 `知识飞轮` 词条保留 v1.0.1 时的 `_Avoid_` 删除（「发布即生效」已作为功能名）；
+  其余术语未动。

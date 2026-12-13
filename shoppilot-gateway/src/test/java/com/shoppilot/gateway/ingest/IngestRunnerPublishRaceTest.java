@@ -134,7 +134,8 @@ class IngestRunnerPublishRaceTest {
                 REVISION_ID, "T001", "fb-1", "生鲜破损理赔补充",
                 "## 破损理赔\n\n签收后 48 小时内拍照可申请全额理赔，本店按 48 小时受理，超出时限的按平台规则处理。",
                 "POLICY_FRESH", "ECOMMERCE", "SHOP")));
-        IngestRunner runner = new IngestRunner(embedding, qdrant, es, kbEpoch, properties, source,
+        KnowledgeSnapshotIngest snapshot = new KnowledgeSnapshotIngest(embedding, qdrant, es, properties, source);
+        IngestRunner runner = new IngestRunner(kbEpoch, snapshot,
                 mock(org.springframework.context.ConfigurableApplicationContext.class), redisson);
 
         PublishStateClient state = mock(PublishStateClient.class);
@@ -143,7 +144,7 @@ class IngestRunnerPublishRaceTest {
                 "## 破损理赔\n\n签收后 48 小时内拍照可申请全额理赔，本店按 48 小时受理，超出时限的按平台规则处理。",
                 "POLICY_FRESH", "ECOMMERCE", "SHOP", "PENDING", null));
         KnowledgePublishService publisher = new KnowledgePublishService(
-                redisson, kbEpoch, state, embedding, qdrant, es, properties);
+                redisson, kbEpoch, state, snapshot);
 
         // ---- 同时起跑：ingest 线程与 publish 线程各 N 轮 -----------------------------
         ExecutorService pool = Executors.newFixedThreadPool(2);

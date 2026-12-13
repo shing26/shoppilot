@@ -1,0 +1,312 @@
+{
+  "ticket": "B14-SP / ADR 0092",
+  "generatedAt": "2026-12-13T12:51:04.8106560+08:00",
+  "tenant": "T001",
+  "durationSeconds": 97.2,
+  "publishDurationsSeconds": {
+    "success": 44.0,
+    "failureRetry": 43.8
+  },
+  "snapshotCounts": {
+    "esAtTarget": 114,
+    "qdrantAtTarget": 114
+  },
+  "revisions": {
+    "success": {
+      "id": "KR1797137368523-2",
+      "clause": "本店破损理赔按 48 小时受理：签收后 48 小时内拍照可申请全额理赔。",
+      "targetEpoch": 34,
+      "kbEpoch": 34,
+      "ruleIds": [
+        "df3846daeb6e3c7206d56f50a6f499655833a5f6c4865ea9b3eb88162f243a07"
+      ],
+      "esText": "破损理赔时效\n本店破损理赔按 48 小时受理：签收后 48 小时内拍照可申请全额理赔。\n该条款由人工复核后附稿，正文原样进入检索语料，系统不生成也不润色。"
+    },
+    "failureRetry": {
+      "id": "KR1797137419509-3",
+      "clause": "本店安装服务按 72 小时预约：下单后 72 小时内客服会电话确认上门时间。",
+      "failedTargetEpoch": 35,
+      "epochAfterFailure": 34,
+      "retryTargetEpoch": 35,
+      "ruleIds": [
+        "204a9d41b1bd3177a5b00949bedfc4b8ed5b5ae542f047a70395f9c3c6e97ea5"
+      ]
+    }
+  },
+  "chats": {
+    "beforePublish": {
+      "status": 200,
+      "citations": 5
+    },
+    "afterPublish": {
+      "query": "本店破损理赔按 48 小时受理：签收后 48 小时内拍照可申请全额理赔。",
+      "status": 200,
+      "citations": [
+        "69de24df6e8727ff734bc26285535d4d2a8d49fc7953d9cf99a6f1f0c8b490d6",
+        "df3846daeb6e3c7206d56f50a6f499655833a5f6c4865ea9b3eb88162f243a07",
+        "8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9",
+        "d624ac02d5fade67bbae237dfb95e5a2f7e159fb3a73f3672453506d6187fffd",
+        "e2cdf1989f5fbf71ff61ce27bdf3d2e070b209063e8de311ff3309e20a8b1a24",
+        "d006fc33277e98fa8fe2695affe2f962a60b7e4cf39366b87d84d191466bb096"
+      ],
+      "cacheLayer": "NONE"
+    },
+    "repeatAsk": {
+      "query": "本店破损理赔按 48 小时受理：签收后 48 小时内拍照可申请全额理赔。",
+      "status": 200,
+      "citations": [
+        "69de24df6e8727ff734bc26285535d4d2a8d49fc7953d9cf99a6f1f0c8b490d6",
+        "df3846daeb6e3c7206d56f50a6f499655833a5f6c4865ea9b3eb88162f243a07",
+        "8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9",
+        "d624ac02d5fade67bbae237dfb95e5a2f7e159fb3a73f3672453506d6187fffd",
+        "e2cdf1989f5fbf71ff61ce27bdf3d2e070b209063e8de311ff3309e20a8b1a24",
+        "d006fc33277e98fa8fe2695affe2f962a60b7e4cf39366b87d84d191466bb096"
+      ],
+      "cacheLayer": "L1"
+    },
+    "oldPolicyAfterPublish": {
+      "status": 200,
+      "citations": [
+        "d006fc33277e98fa8fe2695affe2f962a60b7e4cf39366b87d84d191466bb096",
+        "a7f827853a41ccfc6369e669072512f6fd09d4b8ef504b2258cd42411787413a",
+        "8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9",
+        "e2cdf1989f5fbf71ff61ce27bdf3d2e070b209063e8de311ff3309e20a8b1a24",
+        "698d786604d60d60d141286e9154b0b55b2cfed4d62fa04a82744e1751deae70"
+      ]
+    }
+  },
+  "audits": {
+    "published": [
+      {
+        "eventId": "ef2701a4-1008-41dc-8b88-5afc6416df0e",
+        "action": "KNOWLEDGE_REVISION_PUBLISHED",
+        "objectType": "KNOWLEDGE_REVISION",
+        "objectId": "KR1797137368523-2",
+        "actor": "agent",
+        "detail": "修订发布受理；网关持锁双写并推进纪元后生效",
+        "occurredAt": "2026-12-13T04:49:34.586553Z",
+        "actorAuthenticated": true
+      }
+    ],
+    "effective": [
+      {
+        "eventId": "32f871d2-1a64-4ceb-887c-79335e56816c",
+        "action": "KNOWLEDGE_REVISION_EFFECTIVE",
+        "objectType": "KNOWLEDGE_REVISION",
+        "objectId": "KR1797137368523-2",
+        "actor": "agent",
+        "detail": "targetEpoch=34; kbEpoch=34; result=EFFECTIVE",
+        "occurredAt": "2026-12-13T04:50:18.544173Z",
+        "actorAuthenticated": true
+      }
+    ],
+    "failed": [
+      {
+        "eventId": "9226463e-a7a3-46dc-9515-72066890725f",
+        "action": "KNOWLEDGE_REVISION_PUBLISH_FAILED",
+        "objectType": "KNOWLEDGE_REVISION",
+        "objectId": "KR1797137419509-3",
+        "actor": "agent",
+        "detail": "targetEpoch=35; kbEpoch=34; result=FAILED; error=ES PUT /policy_rules/_doc/8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9?refresh=true -> 403 {\"error\":{\"root_cause\":[{\"type\":\"cluster_block_exception\",\"reason\":\"index [policy_rules] blo...",
+        "occurredAt": "2026-12-13T04:50:20.527258Z",
+        "actorAuthenticated": true
+      }
+    ],
+    "retryEffective": [
+      {
+        "eventId": "42f0d2e8-83da-413d-9a70-0b95c2056db2",
+        "action": "KNOWLEDGE_REVISION_EFFECTIVE",
+        "objectType": "KNOWLEDGE_REVISION",
+        "objectId": "KR1797137419509-3",
+        "actor": "agent",
+        "detail": "targetEpoch=35; kbEpoch=35; result=EFFECTIVE",
+        "occurredAt": "2026-12-13T04:51:04.491489Z",
+        "actorAuthenticated": true
+      }
+    ]
+  },
+  "metrics": {
+    "filed": {
+      "before": 2.0,
+      "after": 4.0,
+      "delta": 2.0
+    },
+    "published": {
+      "before": 2.0,
+      "after": 4.0,
+      "delta": 2.0
+    },
+    "retried": {
+      "before": 1.0,
+      "after": 2.0,
+      "delta": 1.0
+    },
+    "effective": {
+      "before": 2.0,
+      "after": 4.0,
+      "delta": 2.0
+    }
+  },
+  "residualRisks": [
+    "同步完整快照重建时延进入发布请求（历史全量 ingest ~32s），大语料/慢模型可能超时；本次实测见 publishDurationsSeconds。",
+    "多实例 KbEpoch 有最多 5 秒陈旧窗口（契约 §9.3），本脚本单实例演示未覆盖。",
+    "DEMO 用 ES write block 模拟 ES 故障；真实 ES 宕机的 DNS/连接错误路径由 JVM 用例覆盖，未在本脚本实测。"
+  ],
+  "checks": [
+    {
+      "name": "0 栈与索引就绪（网关/biz-mock/ES/Qdrant）",
+      "status": "PASS",
+      "detail": "docs=0"
+    },
+    {
+      "name": "0b 坐席登录 + 买家身份就绪",
+      "status": "PASS",
+      "detail": "role=AGENT"
+    },
+    {
+      "name": "1 发布前买家问答可用且能检索到旧语料",
+      "status": "PASS",
+      "detail": "status=200 citations=5"
+    },
+    {
+      "name": "1b 点踩落行并进复核队列",
+      "status": "PASS",
+      "detail": "feedbackId=FB1797137368468-2"
+    },
+    {
+      "name": "1c 复核完成（REVIEWED）",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "name": "1d 附稿成功且为 DRAFT",
+      "status": "PASS",
+      "detail": "revisionId=KR1797137368523-2"
+    },
+    {
+      "name": "2 发布返回 EFFECTIVE，target 与 kbEpoch 相同且 = 发布前 + 1",
+      "status": "PASS",
+      "detail": "status=200 target=34 kbEpoch=34（发布前 33）"
+    },
+    {
+      "name": "2b 列表三态为 EFFECTIVE（前端数据源）",
+      "status": "PASS",
+      "detail": "publishState=EFFECTIVE status=PUBLISHED"
+    },
+    {
+      "name": "2a target 纪元完整快照：两路块数相等且非空",
+      "status": "PASS",
+      "detail": "ES=114 Qdrant=114 target=34"
+    },
+    {
+      "name": "2c 双写：两路 ruleId 集合相等且非空",
+      "status": "PASS",
+      "detail": "ES=1 Qdrant=1"
+    },
+    {
+      "name": "2d 两路 kb_epoch 都等于 target",
+      "status": "PASS",
+      "detail": "ES=34 Qdrant=34 target=34"
+    },
+    {
+      "name": "2e 新块正文是修订原文（含精确子串）",
+      "status": "PASS",
+      "detail": "含「本店破损理赔按 48 小时受理：签收后 48 小时内拍照可申请全额理赔。」"
+    },
+    {
+      "name": "3 发布后立刻提问引用新条款",
+      "status": "PASS",
+      "detail": "citations=6 命中新 ruleId=1 cacheLayer=NONE degraded=False"
+    },
+    {
+      "name": "3b 重复提问走缓存仍引用新条款",
+      "status": "PASS",
+      "detail": "cacheLayer=L1 命中新 ruleId=1"
+    },
+    {
+      "name": "3c 发布后旧政策仍可检索",
+      "status": "PASS",
+      "detail": "citations=5（发布前 5）"
+    },
+    {
+      "name": "4 第二条修订附稿为 DRAFT",
+      "status": "PASS",
+      "detail": "revisionId=KR1797137419509-3"
+    },
+    {
+      "name": "4b ES 故障 seam 已起（policy_rules 写块）",
+      "status": "PASS",
+      "detail": "index.blocks.write=true"
+    },
+    {
+      "name": "4c 发布失败返回 502（downstream_unreachable）",
+      "status": "PASS",
+      "detail": "status=502 code=downstream_unreachable"
+    },
+    {
+      "name": "4d 捕获到 PENDING「发布中…」",
+      "status": "PASS",
+      "detail": "轮询列表命中"
+    },
+    {
+      "name": "4e 状态 FAILED、错误可读、纪元不变",
+      "status": "PASS",
+      "detail": "publishState=FAILED kbEpoch=34（失败前 34） error=ES PUT /policy_rules/_doc/8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9?refresh=true -> 403 {\"error\":{\"root_cause\":[{\"type\":\"cluster_block_exception\",\"reason\":\"index [policy_rules] blocked by: [FORBIDDEN/8/index write (api)];\"}],\"type\":\"cluster_block_exception\",\"reason\":\"index [policy_rules] blocked by: [FORBIDDEN/8/index write (api)];\"},\"status\":403}"
+    },
+    {
+      "name": "4f 失败回滚：Qdrant 与 ES 都没有本次新块",
+      "status": "PASS",
+      "detail": "ES=0 Qdrant=0"
+    },
+    {
+      "name": "4g 故障 seam 已解除",
+      "status": "PASS",
+      "detail": "index.blocks.write=false"
+    },
+    {
+      "name": "4h 原 id 重试成功，纪元 +1",
+      "status": "PASS",
+      "detail": "status=200 target=35 kbEpoch=35"
+    },
+    {
+      "name": "4i 重试后两路块齐全且同集",
+      "status": "PASS",
+      "detail": "ES=1 Qdrant=1 target=35"
+    },
+    {
+      "name": "5 已生效修订再次发布 → 409",
+      "status": "PASS",
+      "detail": "status=409 error=revision.effective"
+    },
+    {
+      "name": "5b PUBLISHED / EFFECTIVE / PUBLISH_FAILED 审计各一条",
+      "status": "PASS",
+      "detail": "published=1 effective=1 failed=1"
+    },
+    {
+      "name": "5c EFFECTIVE 审计 detail 含 targetEpoch / kbEpoch / result",
+      "status": "PASS",
+      "detail": "targetEpoch=34; kbEpoch=34; result=EFFECTIVE"
+    },
+    {
+      "name": "5d FAILED 审计 detail 的 kbEpoch 是失败时现值（不是 target）",
+      "status": "PASS",
+      "detail": "targetEpoch=35; kbEpoch=34; result=FAILED; error=ES PUT /policy_rules/_doc/8b077aa0f2eabb5914508af6ea72a33579fbdb61feb8b6e90f15536a1c559bd9?refresh=true -> 403 {\"error\":{\"root_cause\":[{\"type\":\"cluster_block_exception\",\"reason\":\"index [policy_rules] blo..."
+    },
+    {
+      "name": "5e 计数器增量符合动作数（filed≥2 / published≥2 / retried≥1 / effective≥2）",
+      "status": "PASS",
+      "detail": "filed=2 published=2 retried=1 effective=2"
+    },
+    {
+      "name": "5f 前端产物含三态文案与 data-publish-state",
+      "status": "PASS",
+      "detail": "pending=True effective=True failed=True attr=True"
+    },
+    {
+      "name": "6 三分钟内完成（AC10）",
+      "status": "PASS",
+      "detail": "elapsed=97.2s"
+    }
+  ]
+}

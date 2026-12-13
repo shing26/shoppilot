@@ -1,6 +1,7 @@
 package com.shoppilot.gateway.knowledge;
 
 import com.shoppilot.gateway.identity.TenantContext;
+import com.shoppilot.gateway.ingest.KnowledgeSnapshotIngest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,11 +27,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * B14-SP / ADR 0092：发布即生效编排的机器证据（AC1–AC4 的机制层）。
+ * B14-SP / ADR 0092 v1.1：发布改为新纪元完整快照重建的机器证据（AC1–AC4 机制层）。
  *
- * <p>用受控 Sink + mock Redisson/StringRedisTemplate 钉住四条不变量：
- * ① 双写一致（Qdrant + ES 同 ruleId 集、同 target）；② ES 失败回滚 Qdrant 且纪元不变；
- * ③ Qdrant 失败两路无新块；④ bumped != target 不标记 EFFECTIVE。
+ * <p>用受控 SnapshotPort + mock Redisson/StringRedisTemplate 钉住四条不变量：
+ * ① 发布只调用共享快照构建器一次（不再单条切分）；② ES 失败回滚两路 target 块且纪元不变；
+ * ③ bumped != target 不标记 EFFECTIVE；④ 失败重试原 id 只 bump 一次。
  * 全部 0 token、0 外部服务。
  */
 class KnowledgePublishServiceTest {
@@ -49,7 +50,7 @@ class KnowledgePublishServiceTest {
     private ValueOperations<String, String> values;
     private KbEpoch kbEpoch;
 
-    private FakeSink sink;
+    private FakeSnapshot snapshot;
     private PublishStateClient state;
     private KnowledgePublishService service;
 
@@ -71,11 +72,11 @@ class KnowledgePublishServiceTest {
         when(values.increment(KbEpoch.REDIS_KEY)).thenReturn(5L);
         kbEpoch = new KbEpoch(redis);
 
-        sink = new FakeSink();
+        snapshot = new FakeSnapshot();
         state = mock(PublishStateClient.class);
         when(state.fetch(REVISION_ID)).thenReturn(new PublishStateClient.Revision(
                 REVISION_ID, TENANT, "破损理赔补充", BODY, "POLICY_FRESH", "ECOMMERCE", "SHOP", "PENDING", null));
-        service = new KnowledgePublishService(redisson, kbEpoch, state, sink);
+        service = new KnowledgePublishService(redisson, kbEpoch, state, snapshot);
     }
 
     @AfterEach
@@ -84,16 +85,16 @@ class KnowledgePublishServiceTest {
     }
 
     @Test
-    @DisplayName("AC1/AC2：双写一致——Qdrant 与 ES 同 ruleId 集、kb_epoch=target，纪元恰好 +1，EFFECTIVE")
-    void publishWritesBothStoresAndBumpsOnce() throws Exception {
+    @DisplayName("AC1/AC2/AC6：发布调用共享快照构建器（target 纪元完整快照），不保留单条写分支")
+    void publishUsesSnapshotBuilderOnce() throws Exception {
         KnowledgePublishService.Outcome outcome = service.publish(REVISION_ID);
 
         assertThat(outcome.effective()).isTrue();
         assertThat(outcome.targetEpoch()).isEqualTo(5L);
         assertThat(outcome.kbEpoch()).isEqualTo(5L);
-        assertThat(sink.qdrantEpochs).isNotEmpty().containsOnly(5L);
-        assertThat(sink.esEpochs).isEqualTo(sink.qdrantEpochs); // 两路块数与 epoch 逐一相等
-        assertThat(sink.qdrantRuleIds).isNotEmpty().isEqualTo(sink.esRuleIds);
+        assertThat(snapshot.buildTargets).containsExactly(5L);
+        assertThat(outcome.ruleIds()).isEqualTo(snapshot.result.ruleIds());
+        assertThat(snapshot.rollbackTargets).isEmpty();
         assertThat(kbEpoch.current()).isEqualTo(5L);
         verify(state).markEffective(eq(REVISION_ID), eq(5L), eq(5L));
         verify(state, org.mockito.Mockito.never()).markFailed(anyString(), anyLong(), anyLong(), anyString());
@@ -101,34 +102,44 @@ class KnowledgePublishServiceTest {
     }
 
     @Test
-    @DisplayName("AC2：ES 失败 → Qdrant 本次点被删除、纪元不变、FAILED（不吞失败）")
-    void esFailureRollsBackQdrantAndDoesNotBump() {
-        sink.failEs = true;
+    @DisplayName("AC2：快照构建 ES 失败 → 按 target 回滚两路、纪元不变、FAILED（不吞失败）")
+    void esFailureRollsBackSnapshotAndDoesNotBump() {
+        snapshot.failBuild = true;
 
         assertThatThrownBy(() -> service.publish(REVISION_ID)).isInstanceOf(IllegalStateException.class);
 
-        assertThat(sink.rollbackCalled).isTrue();
-        assertThat(sink.qdrantUpserts).hasSize(1);
-        assertThat(sink.esIndexes).isEmpty();
-        assertThat(kbEpoch.current()).isEqualTo(4L); // bump 从未发生
+        assertThat(snapshot.rollbackTargets).contains(5L);
+        assertThat(snapshot.rollbackRuleIds).contains(List.of("rule-file", "rule-rev"));
+        assertThat(kbEpoch.current()).isEqualTo(4L);
         verify(values, org.mockito.Mockito.never()).increment(KbEpoch.REDIS_KEY);
         verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(4L), org.mockito.ArgumentMatchers.contains("ES 索引失败"));
         verify(state, org.mockito.Mockito.never()).markEffective(anyString(), anyLong(), anyLong());
     }
 
     @Test
-    @DisplayName("AC2：Qdrant 失败 → 两路均无新块、纪元不变、FAILED")
-    void qdrantFailureLeavesNoWritesAndDoesNotBump() {
-        sink.failQdrant = true;
+    @DisplayName("AC2：Qdrant 失败 → 两路无 target 新块，回滚仍执行，纪元不变、FAILED")
+    void qdrantFailureRollsBackAndDoesNotBump() {
+        snapshot.failQdrant = true;
 
         assertThatThrownBy(() -> service.publish(REVISION_ID)).isInstanceOf(IllegalStateException.class);
 
-        assertThat(sink.qdrantUpserts).isEmpty();
-        assertThat(sink.esIndexes).isEmpty();
-        assertThat(sink.rollbackCalled).isFalse(); // 没写就不用回滚
+        assertThat(snapshot.buildTargets).containsExactly(5L);
+        assertThat(snapshot.rollbackTargets).contains(5L);
         assertThat(kbEpoch.current()).isEqualTo(4L);
         verify(values, org.mockito.Mockito.never()).increment(KbEpoch.REDIS_KEY);
         verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(4L), anyString());
+    }
+
+    @Test
+    @DisplayName("AC2：回滚本身失败 → FAILED 错误带 rollback_pending，不静默吞掉")
+    void rollbackFailureMarksRollbackPending() {
+        snapshot.failBuild = true;
+        snapshot.failRollback = true;
+
+        assertThatThrownBy(() -> service.publish(REVISION_ID)).isInstanceOf(IllegalStateException.class);
+
+        verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(4L),
+                org.mockito.ArgumentMatchers.contains("rollback_pending"));
     }
 
     @Test
@@ -139,32 +150,26 @@ class KnowledgePublishServiceTest {
         assertThatThrownBy(() -> service.publish(REVISION_ID)).isInstanceOf(IllegalStateException.class);
 
         verify(state, org.mockito.Mockito.never()).markEffective(anyString(), anyLong(), anyLong());
-        verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(9L), org.mockito.ArgumentMatchers.contains("与目标 5 不一致"));
+        verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(9L),
+                org.mockito.ArgumentMatchers.contains("与目标 5 不一致"));
+        assertThat(snapshot.rollbackTargets).contains(5L);
     }
 
     @Test
-    @DisplayName("AC4：FAILED 重试复用原 id，成功时恰好一次 bump；陈旧纪元下按 current+1 重写")
+    @DisplayName("AC4：FAILED 重试复用原 id，成功时恰好一次 bump；陈旧纪元下按 current+1 重建完整快照")
     void retryFromFailedSucceedsWithOneBump() {
-        sink.failEs = true;
+        snapshot.failBuild = true;
         assertThatThrownBy(() -> service.publish(REVISION_ID)).isInstanceOf(IllegalStateException.class);
         assertThat(kbEpoch.current()).isEqualTo(4L);
 
-        sink.failEs = false;
+        snapshot.failBuild = false;
         KnowledgePublishService.Outcome outcome = service.retry(REVISION_ID);
 
         assertThat(outcome.effective()).isTrue();
         assertThat(outcome.targetEpoch()).isEqualTo(5L);
         assertThat(kbEpoch.current()).isEqualTo(5L);
+        assertThat(snapshot.buildTargets).containsExactly(5L, 5L);
         verify(values, org.mockito.Mockito.times(1)).increment(KbEpoch.REDIS_KEY);
-    }
-
-    @Test
-    @DisplayName("AC5/AC6：精确子串——写入 ES 的 text 含发布条款原文")
-    void writtenTextContainsRevisionBody() {
-        service.publish(REVISION_ID);
-
-        assertThat(sink.esTexts).isNotEmpty();
-        assertThat(String.join("\n", sink.esTexts)).contains("按 48 小时受理");
     }
 
     @Test
@@ -174,9 +179,10 @@ class KnowledgePublishServiceTest {
 
         assertThatThrownBy(() -> service.publish(REVISION_ID)).isInstanceOf(IllegalStateException.class);
 
-        verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(4L), org.mockito.ArgumentMatchers.contains("获取超时"));
+        verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(4L),
+                org.mockito.ArgumentMatchers.contains("获取超时"));
         verify(state, org.mockito.Mockito.never()).markEffective(anyString(), anyLong(), anyLong());
-        assertThat(sink.qdrantUpserts).isEmpty();
+        assertThat(snapshot.buildTargets).isEmpty();
         assertThat(kbEpoch.current()).isEqualTo(4L);
     }
 
@@ -187,61 +193,52 @@ class KnowledgePublishServiceTest {
 
         assertThatThrownBy(() -> service.publish(REVISION_ID)).isInstanceOf(IllegalStateException.class);
 
-        verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(4L), org.mockito.ArgumentMatchers.contains("404"));
-        assertThat(sink.qdrantUpserts).isEmpty();
+        verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(4L),
+                org.mockito.ArgumentMatchers.contains("404"));
+        assertThat(snapshot.buildTargets).isEmpty();
     }
 
     @Test
-    @DisplayName("AC3：租约失效后拒绝继续写（逐写检查持锁）")
+    @DisplayName("AC3：租约失效后拒绝写快照（逐写检查持锁）")
     void leaseLostRefusesToWrite() throws Exception {
         when(lock.isHeldByCurrentThread()).thenReturn(false);
 
         assertThatThrownBy(() -> service.publish(REVISION_ID)).isInstanceOf(IllegalStateException.class);
-        assertThat(sink.qdrantUpserts).isEmpty();
+        assertThat(snapshot.buildTargets).isEmpty();
         verify(state).markFailed(eq(REVISION_ID), eq(5L), eq(4L), anyString());
     }
 
     // ---- 测试替身 -------------------------------------------------------------
 
-    private static final class FakeSink implements KnowledgePublishService.Sink {
-        boolean failEs;
+    private static final class FakeSnapshot implements KnowledgePublishService.SnapshotPort {
+        boolean failBuild;
         boolean failQdrant;
-        boolean rollbackCalled;
-        final List<Long> qdrantEpochs = new ArrayList<>();
-        final List<Long> esEpochs = new ArrayList<>();
-        final List<String> qdrantRuleIds = new ArrayList<>();
-        final List<String> esRuleIds = new ArrayList<>();
-        final List<String> esTexts = new ArrayList<>();
-        final List<List<QdrantRestClient.Point>> qdrantUpserts = new ArrayList<>();
-        final List<String> esIndexes = new ArrayList<>();
+        boolean failRollback;
+        final List<Long> buildTargets = new ArrayList<>();
+        final List<Long> rollbackTargets = new ArrayList<>();
+        final List<List<String>> rollbackRuleIds = new ArrayList<>();
+        final KnowledgeSnapshotIngest.Snapshot result = new KnowledgeSnapshotIngest.Snapshot(
+                37, 2, 96, List.of("rule-file", "rule-rev"), Map.of("SHOP", 96), Map.of("POLICY_FRESH", 96));
 
         @Override
-        public float[] embed(String text) {
-            return new float[8];
-        }
-
-        @Override
-        public void upsertQdrant(List<QdrantRestClient.Point> points) {
-            if (failQdrant) throw new IllegalStateException("Qdrant 写入失败（测试 seam）");
-            qdrantUpserts.add(points);
-            for (QdrantRestClient.Point p : points) {
-                qdrantRuleIds.add(String.valueOf(p.payload().get("rule_id")));
-                qdrantEpochs.add(((Number) p.payload().get("kb_epoch")).longValue());
+        public KnowledgeSnapshotIngest.Snapshot build(long target) {
+            buildTargets.add(target);
+            if (failBuild) {
+                rollback(target, result.ruleIds());
+                throw new IllegalStateException("ES 索引失败（测试 seam）");
             }
+            if (failQdrant) {
+                rollback(target, result.ruleIds());
+                throw new IllegalStateException("Qdrant 写入失败（测试 seam）");
+            }
+            return result;
         }
 
         @Override
-        public void indexEs(String ruleId, Map<String, Object> document) {
-            if (failEs) throw new IllegalStateException("ES 索引失败（测试 seam）");
-            esIndexes.add(ruleId);
-            esRuleIds.add(ruleId);
-            esEpochs.add(((Number) document.get("kbEpoch")).longValue());
-            esTexts.add(String.valueOf(document.get("text")));
-        }
-
-        @Override
-        public void rollbackQdrant(String revisionId, long target) {
-            rollbackCalled = true;
+        public void rollback(long target, List<String> ruleIds) {
+            rollbackTargets.add(target);
+            rollbackRuleIds.add(ruleIds);
+            if (failRollback) throw new IllegalStateException("Qdrant 回滚失败（测试 seam）");
         }
     }
 }

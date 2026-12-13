@@ -173,8 +173,10 @@ class KnowledgeRevisionSourceTest {
         when(lock.tryLock(anyLong(), anyLong(), any())).thenReturn(true);
         when(lock.isHeldByCurrentThread()).thenReturn(true);
 
-        IngestRunner runner = new IngestRunner(embedding, qdrant, es, kbEpoch, properties,
-                failingSource, mock(org.springframework.context.ConfigurableApplicationContext.class), redisson);
+        KnowledgeSnapshotIngest snapshot = new KnowledgeSnapshotIngest(embedding, qdrant, es, properties,
+                failingSource);
+        IngestRunner runner = new IngestRunner(kbEpoch, snapshot,
+                mock(org.springframework.context.ConfigurableApplicationContext.class), redisson);
 
         assertThatThrownBy(runner::ingest).isInstanceOf(IllegalStateException.class);
         // probe 阶段有一次连通性 embedding，是允许的唯一一次；语料向量化与任何写入都不许发生。

@@ -6,8 +6,8 @@ Owner basis: 所有者书面裁决。本 ADR 覆盖 ADR 0078 的 Decision 2（�
 Non-goals 中「不做进程内 ingest 触发」，以及 ADR 0079 Non-goals 中同口径条目。
 **0078/0079 结论原文一字不动**，只在顶部加 superseded 指针；本 ADR 是本轮产品行为的唯一新依据。
 
-Contract: [plans/b14-sp-knowledge-publish.md](../../plans/b14-sp-knowledge-publish.md)（v1.0.1 冻结；§4.4 迁移
-版本已由 V14 修正为 V15）。Ticket: [247-b14-sp-knowledge-publish](../../.scratch/shoppilot-mvp/issues/247-b14-sp-knowledge-publish.md)。
+Contract: [plans/b14-sp-knowledge-publish.md](../../plans/b14-sp-knowledge-publish.md)（v1.1；§4.4 迁移
+版本已由 V14 修正为 V15，发布改为新纪元完整快照重建）。Ticket: [247-b14-sp-knowledge-publish](../../.scratch/shoppilot-mvp/issues/247-b14-sp-knowledge-publish.md)。
 
 ## Context
 
@@ -24,16 +24,20 @@ kb_epoch」，绝不出现「chunk 写了、纪元已越过 target 而不可见�
 
 ## Decision
 
-1. **发布即生效**：工作台点「发布」→ 网关 OpsController → biz-mock 状态 DRAFT→PUBLISHED（保留两道人工门
-   与审计）→ 网关发布编排服务在**同一请求内**取分布式锁 → 单条修订切分/向量化 → Qdrant + ES 双写
-   （目标纪元）→ `kbEpoch` 原子推进 → 修订行落 `EFFECTIVE` 或 `FAILED`。
+1. **发布即生效 = 新纪元完整快照重建**：工作台点「发布」→ 网关 OpsController → biz-mock 状态 DRAFT→PUBLISHED
+   （保留两道人工门与审计）→ 网关发布编排服务在**同一请求内**取分布式锁 → 调用与全量 ingest 共用的
+   `KnowledgeSnapshotIngest` 构建**文件语料 + 全部 PUBLISHED 修订（含刚发布的这条）**的完整快照 →
+   Qdrant + ES 双写（目标纪元）→ `kbEpoch` 原子推进 → 修订行落 `EFFECTIVE` 或 `FAILED`。
+   v1.0.1 曾只写单条修订；Verifier 实测发布后旧政策引用 5 → 0——精确 `kb_epoch` 过滤把仍停在旧纪元的
+   其余语料全部隐藏。owner 2026-12-13 裁决本轮修好再合并，v1.1 因此改为完整快照重建。
 2. **单把跨进程锁 + target epoch 绑定**：锁键 `shoppilot:kb:publish:lock`（复用已有 RedissonClient，不新增
    依赖）。单条发布与全量 ingest 都进锁；锁内 `target = kbEpoch.current() + 1`；写块 payload 的
    `kb_epoch = target`；`bumped = kbEpoch.bump()` 必须 `== target`，不等则整笔判 FAILED、不标记生效。
    单条与全量共享同一把锁，二者串行，不会丢掉刚发布的修订。
-3. **双写是硬约束**：Qdrant 与 ES 任一路缺失都不得宣布生效。ES 失败先回滚本次 Qdrant 写入
-   （`deleteByFilter`，按 `source_doc = rev-<id>` + `kb_epoch = target`），回滚也失败则标 `FAILED` 且记
-   `rollback_pending`，绝不 bump；Qdrant 失败则两路均无新块、`FAILED`。
+3. **双写与快照完整性是硬约束**：Qdrant 与 ES 任一路缺失都不得宣布生效；target 纪元必须是完整快照，
+   不能只含本次修订。写入中途 ES 或 Qdrant 失败时，按 target 纪元回滚两路（Qdrant `deleteByFilter`
+   按整数 `kb_epoch = target`；ES `deleteByRuleIds` 传本次快照全部 ruleId + `kbEpoch = target`），
+   回滚也失败则标 `FAILED` 且记 `rollback_pending`，绝不 bump。
 4. **子状态与幂等**：`publishState`（PENDING/EFFECTIVE/FAILED）与既有 `status` 正交，不推翻
    DRAFT→PUBLISHED|REJECTED 单向。EFFECTIVE/PENDING 重复发布 409；FAILED 原 id 重试，复用已记录的
    `publishTargetEpoch`，陈旧则在新纪元下重写两路，同一修订只推一次纪元。
@@ -53,7 +57,8 @@ kb_epoch」，绝不出现「chunk 写了、纪元已越过 target 而不可见�
 
 ## Consequences
 
-- 单条发布把 embedding 时延带进 HTTP 请求（通常 1–3 块）；模型不可用落 FAILED 不静默降级。
+- 发布在 HTTP 请求内重建完整快照（历史全量 ingest ~32s），embedding 时延进入发布请求；锁 lease 180s
+   必须覆盖；大语料/慢模型可能超时，列为残余风险。模型不可用落 FAILED 不静默降级。
 - 多实例 `KbEpoch.refresh()` 的 5 秒陈旧窗口照旧：发布 JVM 本地立即更新，其他实例最多 5 秒后看到新纪元；
   多实例 live 未核实，写进 EVIDENCE 边界。
 - ES 成功、Qdrant 删除失败时留 `rollback_pending`：块在新纪元但不可见、占存储，需运维清理，本轮不做自动 GC。
