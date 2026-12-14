@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -107,7 +108,20 @@ public class TenantAdminController {
     @PostMapping("/api/identity/accounts")
     public ResponseEntity<?> createStaff(@RequestBody StaffAccountCreateRequest request) {
         try {
-            return ResponseEntity.status(HttpStatus.CREATED).body(activation.createAgent(request));
+            AccountActivationService.CreatedStaffAccount created = activation.createAgent(request);
+            StaffAccountView account = created.account();
+            // AC6：201 必须回一次性邀请码；明文只在本次响应出现，库里只存哈希，不写日志/审计。
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("accountId", account.accountId());
+            body.put("tenantId", account.tenantId());
+            body.put("username", account.username());
+            body.put("role", account.role());
+            body.put("displayName", account.displayName());
+            body.put("active", account.active());
+            body.put("pendingActivation", account.pendingActivation());
+            body.put("code", created.ticket().code());
+            body.put("expiresAt", created.ticket().expiresAt().toString());
+            return ResponseEntity.status(HttpStatus.CREATED).body(body);
         } catch (IllegalStateException taken) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", taken.getMessage()));
         } catch (IllegalArgumentException invalid) {

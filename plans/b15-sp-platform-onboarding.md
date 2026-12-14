@@ -420,6 +420,11 @@
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/store/StoreProfileService.java`（保留既有构造器兼容重载）
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/config/TenantDomainRegistry.java`（保留既有构造器兼容重载）
 - `shoppilot-gateway/src/main/java/com/shoppilot/gateway/ratelimit/RateLimitService.java`
+- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/ChatController.java`（**只改**准入拒绝分支：`guard.catalogRejected()` → 503 + `tenant.catalog.unavailable`；SSE 拒绝分支先判 `catalogRejected()` 再取 `decision()`；限流 429 与正常问答路径不变）
+- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/ChannelController.java`（同上，**只改**准入拒绝分支）
+- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/WidgetController.java`（同上，**只改**准入拒绝分支）
+
+> v1.0.5 补登：AC7 的目录拒绝 → 503 映射位于上述三控制器，v1.0 冻结清单漏登；除准入拒绝分支外不改任何行为。
 
 > **不改** `UserRole.java`、`TenantContext.java`、`OpsAuthorizationInterceptor.java`、`OpsController.java`。平台身份走并行分支，既有租户令牌/角色/ops 语义与测试零改动。
 
@@ -779,4 +784,5 @@ D1–D4 不再拍板；以下只是**实现层执行细节**，不改变裁决�
 | 2026-12-14 | v1.0.2（文档门禁路径补登） | §4.1 追加 `docs/TUNING_PLAN.md`（仅同步 `verify_doc_truth.py` 校验的两处 JVM 读数）；§6.4 的 `verify_doc_truth.py` 对该文件有硬锚点，不加路径就无法在实现轮做到全绿。原因：README / STATUS 已同步 1078/189，但 TUNING_PLAN 仍写 967/163，门禁红。影响：只改数字，不改判据、阈值、分母或历史归因。 | `scripts/verify_doc_truth.py` 实测；契约 §6.4 要求文档门禁 exit 0。 |
 | 2026-12-14 | v1.0.3（新增文件登记补漏） | §4.3 追加 `tenant/ActorContext.java`（新），§4.2 追加 `src/test/java/com/shoppilot/tool/PlatformOnboardingDtoTest.java`（新）。原因：独立 Verifier 核对 `git diff origin/main...HEAD --name-status` 发现两文件已实现但 §4 清单与修订记录均未出现（121 路径中 119 命中）。影响：仅路径登记；不改变 AC、判据、阈值、分母或任何语义。 | Verifier verdict §路径合规；两文件已在 HEAD 实现并经 §6.2/§6.4 全绿。 |
 | 2026-12-14 | v1.0.4（登记正文同步） | 在 §4.3 正文补登 v1.0.1 修订行声称已追加、但正文实际遗漏的 `service/TenantWriteService.java` 与 `service/AccountActivationWriteService.java`。原因：v1.0.1 修订行与 §4.3 正文不一致，Verifier 判为登记不完整。影响：仅同步登记正文；无语义、AC、判据、阈值或分母变化。 | Verifier verdict §路径合规；HEAD 已含两文件，§6.2/§6.3 全绿。 |
+| 2026-12-14 | v1.0.5（fail-closed 映射路径补登） | §4.6 追加 `web/ChatController.java`、`web/ChannelController.java`、`web/WidgetController.java`，三处**只改** `guard.catalogRejected()` 拒绝分支：`tenant.catalog.unavailable` → 503 + 该错误码；`ChatController.stream` 先判 `catalogRejected()` 防 `decision==null` NPE；`tenant.not_active` 维持既有 429 拒绝口径（AC7 未冻结其状态码）。§4.7 不新增路径：503 HTTP 断言写进既有新测 `ChatAdmissionTenantStatusTest` / `PlatformOnboardingHttpTest`。原因：第二轮独立 Verifier 判 AC7 FAIL——停 biz-mock 后 `/chat` 实测 429 空体，未返回 §3.3/AC7 冻结的 `503 tenant.catalog.unavailable`，SSE 分支另有 NPE；而 429→503 的映射正位于上述三控制器，属 v1.0 冻结清单漏登，不是口径变更。影响：仅路径登记与 AC7 原文落实；AC、判据、阈值、分母、fail-closed 矩阵与其它语义不变。 | Verifier verdict `eval/results/platform-onboarding-verify-20261214-134941/verdict.md`；HEAD `1613aff` 实测。 |
 > 冻结后任何口径/路径/AC 变更都必须追加一行，写明原因与影响；不得静默改写。本轮只提交本文件，不实现产品代码、不 push、不开 PR。

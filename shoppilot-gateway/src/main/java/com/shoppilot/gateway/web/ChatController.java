@@ -57,6 +57,7 @@ public class ChatController {
     private final FeedbackService feedbackService;
     private final AgentRunRecorder agentRuns;
     private final ObjectMapper mapper;
+    private final ApiErrorWriter errors;
     private final Timer ttftTimer;
     private final ExecutorService streamExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -75,6 +76,8 @@ public class ChatController {
         this.feedbackService = feedbackService;
         this.agentRuns = agentRuns;
         this.mapper = mapper;
+        // 错误体沿用 ADR 0028 的唯一形状（code/message/traceId）；writer 无状态，从本控制器已注入的 mapper 构造。
+        this.errors = new ApiErrorWriter(mapper);
         // TTFT 口径：服务端收到请求 -> 写出首个 token 帧，不含网络往返
         this.ttftTimer = Timer.builder("shoppilot_ttft_seconds")
                 .description("服务端首字时延")
@@ -89,7 +92,12 @@ public class ChatController {
         try {
             ChatAdmission.Guard guard = admission.check(servletRequest, request.query());
             if (!guard.allowed()) {
-                // 同步端点用标准 429 + Retry-After，脚本与中间层都能直接理解
+                // AC7 / §3.3（owner D2 已接受）：目录不可达是依赖故障，必须回 503 + 理由码；
+                // 429 会误导客户端/中间层自动重试。目录拒绝不建会话、不留工单、无 Retry-After。
+                if (ChatAdmission.CATALOG_UNAVAILABLE.equals(guard.catalogRejection())) {
+                    return catalogUnavailable();
+                }
+                // 其余拒绝（限流、tenant.not_active）维持既有 429 口径
                 ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         .header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, guard.retryAfterMs() / 1000)));
                 if (guard.ticketId() != null) {
@@ -116,6 +124,20 @@ public class ChatController {
         }
     }
 
+    /**
+     * AC7 / §3.3（owner D2 已接受）：目录不可达是依赖故障，回 503 + {@code tenant.catalog.unavailable}，
+     * 不建会话/工单、不带 Retry-After。错误体走 ADR 0028 的唯一形状（{@code code}/{@code message}/{@code traceId}）。
+     *
+     * <p>返回类型仍是 {@code ResponseEntity<ChatResponse>}：成功路径的调用方按该类型取体；
+     * 错误体只是同一把 {@link ApiErrorWriter} 写出的 JSON 字符串，与 {@code entityForAdvice} 的形参化同一手法。
+     */
+    @SuppressWarnings("unchecked")
+    private ResponseEntity<ChatResponse> catalogUnavailable() {
+        return (ResponseEntity<ChatResponse>) (ResponseEntity<?>) errors.entity(
+                HttpStatus.SERVICE_UNAVAILABLE.value(), ChatAdmission.CATALOG_UNAVAILABLE,
+                "店铺目录暂时不可用，请稍后再试");
+    }
+
     // Content-Type 必须带 charset：SSE 语义上恒为 UTF-8，但 SseEmitter.extendResponse
     // 只在响应头未设置时才写 text/event-stream，produces 里的 charset 到不了响应头
     // （实测 produces 声明了 charset 头上仍然没有）——中文 Windows 上按区域嗅探的
@@ -137,6 +159,16 @@ public class ChatController {
 
         ChatAdmission.Guard guard = admission.check(servletRequest, request.query());
         if (!guard.allowed()) {
+            if (guard.catalogRejected()) {
+                // 目录拒绝时 decision() 为 null：先判 catalogRejected() 再取 decision，
+                // 不把限流文案冒充目录拒绝，也不建会话/工单。
+                servletResponse.setStatus(ChatAdmission.CATALOG_UNAVAILABLE.equals(guard.catalogRejection())
+                        ? HttpStatus.SERVICE_UNAVAILABLE.value()
+                        : HttpStatus.TOO_MANY_REQUESTS.value());
+                emitter.complete();
+                ChannelContext.clear();
+                return emitter;
+            }
             // 被限流的用户看到的仍是同一条通道里的正常提示，而不是裸 429
             sink.meta(identity.conversationId(), null, CacheService.Layer.NONE);
             // 降级必须留可查证的痕迹，否则"转人工"只是话术

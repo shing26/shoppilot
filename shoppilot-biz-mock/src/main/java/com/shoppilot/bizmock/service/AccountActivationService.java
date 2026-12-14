@@ -116,9 +116,15 @@ public class AccountActivationService {
                 .toList();
     }
 
-    /** 建坐席：租户 ADMIN 只能建 AGENT，返回一次性邀请码。 */
+    /**
+     * 建坐席回执：视图不含码/哈希，明文邀请码只在该次响应的 ticket 里出现一次（AC6）。
+     */
+    public record CreatedStaffAccount(StaffAccountView account, ActivationTicket ticket) {
+    }
+
+    /** 建坐席：租户 ADMIN 只能建 AGENT，返回账号视图 + 一次性邀请码（库里只存哈希）。 */
     @Transactional
-    public StaffAccountView createAgent(StaffAccountCreateRequest request) {
+    public CreatedStaffAccount createAgent(StaffAccountCreateRequest request) {
         String tenantId = TenantContextHolder.tenantId();
         String username = request.username();
         if (username == null || username.isBlank() || username.trim().length() > 64) {
@@ -129,17 +135,19 @@ public class AccountActivationService {
         }
         String code = newCode();
         Instant now = Instant.now();
+        Instant expires = now.plus(activationTtl);
         String unusable = encoder.encode(newCode());
         UserAccount account = new UserAccount(newAccountId(), tenantId, username.trim(), unusable,
                 UserRole.AGENT, null,
                 request.displayName() == null || request.displayName().isBlank()
                         ? username.trim() : request.displayName().trim(), now);
-        account.issueActivation(hash(code), now.plus(activationTtl), now);
+        account.issueActivation(hash(code), expires, now);
         UserAccount saved = accounts.save(account);
         audit.publish(AuditActions.IDENTITY_ACCOUNT_CREATED, "USER", saved.getId(),
                 Actor.authenticated(currentActor()), "role=AGENT method=activation_code");
-        return new StaffAccountView(saved.getId(), saved.getTenantId(), saved.getUsername(), saved.getRole(),
-                saved.getDisplayName(), saved.active(), saved.pendingActivation());
+        StaffAccountView view = new StaffAccountView(saved.getId(), saved.getTenantId(), saved.getUsername(),
+                saved.getRole(), saved.getDisplayName(), saved.active(), saved.pendingActivation());
+        return new CreatedStaffAccount(view, new ActivationTicket(saved.getUsername(), code, expires));
     }
 
     /** 重发邀请码：覆盖旧哈希，旧码立即失效。 */

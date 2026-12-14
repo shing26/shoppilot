@@ -56,7 +56,10 @@ function Invoke-Step([string]$method, [string]$path, [object]$body, [hashtable]$
     $start = Elapsed
     $json = $null
     if ($null -ne $body) { $json = $body | ConvertTo-Json -Compress -Depth 8 }
-    $params = @{ Uri = "$BaseUrl$path"; Method = $method; Headers = $headers; TimeoutSec = 20; UseBasicParsing = $true }
+    # SkipHttpErrorCheck：4xx/5xx 也按正常响应返回，失败路径的响应体（如 503 的理由码）才读得到；
+    # 否则 PS7 的 catch 分支拿不到 body，会把「503 + tenant.catalog.unavailable」误判成空体。
+    $params = @{ Uri = "$BaseUrl$path"; Method = $method; Headers = $headers; TimeoutSec = 20
+        UseBasicParsing = $true; SkipHttpErrorCheck = $true }
     if ($null -ne $json) { $params.Body = [System.Text.Encoding]::UTF8.GetBytes($json); $params.ContentType = 'application/json; charset=utf-8' }
     $commands.Add("$method $path  (t=$start s, name=$name)")
     try {
@@ -212,23 +215,14 @@ if ($code) {
     # 7. §9.2-6 建坐席 → 激活 → 登录 → /auth/me AGENT 无 STAFF → AGENT 员工列表 403。
     $agentUser = "agent-$tenantId"
     $staffCreate = Invoke-Step 'POST' '/auth/accounts' @{ username = $agentUser; displayName = '演示坐席' } @{ Authorization = "Bearer $tenantJwt" } 'staff-create'
-    if ($staffCreate.Status -eq 201 -and $staffCreate.Body.accountId) {
-        # StaffAccountView 不回邀请码；经平台重发端点取一次性码（旧码立即失效）。
-        $agentAccountId = $staffCreate.Body.accountId
-        $reissue = Invoke-Step 'POST' "/api/v1/support/platform/tenants/$tenantId/accounts/$agentAccountId/activation" @{} $auth 'staff-code-reissue'
-        if ($reissue.Status -eq 200 -and $reissue.Body.code) {
-            $agentCode = $reissue.Body.code
-            Record 'staff-create' 'PASS' 'HTTP 201；重发邀请码只留内存'
-        } else {
-            $agentCode = $null
-            Record 'staff-code-reissue' 'FAIL' "HTTP $($reissue.Status)"
-        }
-        if ($agentCode) {
-            $agentAct = Invoke-Step 'POST' '/auth/activate' @{
-                tenantId = $tenantId; username = $agentUser; code = $agentCode; newPassword = $newPassword
-            } @{} 'staff-activate'
-            if ($agentAct.Status -eq 200) { Record 'staff-activate' 'PASS' 'HTTP 200' } else { Record 'staff-activate' 'FAIL' "HTTP $($agentAct.Status)" }
-        } else { Record 'staff-activate' 'SKIP' '邀请码重发失败，未执行激活' }
+    # AC6：建坐席的 201 回执必须直接带一次性邀请码；不留「建完再走平台重发取码」的绕行。
+    if ($staffCreate.Status -eq 201 -and $staffCreate.Body.accountId -and $staffCreate.Body.code) {
+        $agentCode = $staffCreate.Body.code
+        Record 'staff-create' 'PASS' "HTTP 201；邀请码只留内存；expiresAt=$($staffCreate.Body.expiresAt)"
+        $agentAct = Invoke-Step 'POST' '/auth/activate' @{
+            tenantId = $tenantId; username = $agentUser; code = $agentCode; newPassword = $newPassword
+        } @{} 'staff-activate'
+        if ($agentAct.Status -eq 200) { Record 'staff-activate' 'PASS' 'HTTP 200' } else { Record 'staff-activate' 'FAIL' "HTTP $($agentAct.Status)" }
         $agentLogin = Invoke-Step 'POST' '/auth/login' @{ tenantId = $tenantId; username = $agentUser; password = $newPassword } @{} 'staff-login'
         if ($agentLogin.Status -eq 200 -and $agentLogin.Body.token) {
             $agentJwt = $agentLogin.Body.token
@@ -242,8 +236,8 @@ if ($code) {
             if ($staffDenied.Status -eq 403) { Record 'staff-list-403' 'PASS' 'HTTP 403' }
             else { Record 'staff-list-403' 'FAIL' "HTTP $($staffDenied.Status)" }
         } else { Record 'staff-login' 'FAIL' "HTTP $($agentLogin.Status)" }
-        }
     } else { Record 'staff-create' 'FAIL' "HTTP $($staffCreate.Status) body=$(Body-Text $staffCreate)" }
+    }
 
     # 10. §9.3-9 双账本审计：平台令牌读平台账本；内部 token + 目标租户读租户账本。
     if ($internalToken) {
@@ -331,14 +325,14 @@ if ($code) {
         $downProfile = Invoke-Step 'GET' '/api/v1/support/store-profile' $null @{ Authorization = "Bearer $tenantJwt" } 'bizmock-down-profile'
         if ($downProfile.Status -eq 502) { Record 'bizmock-down-profile-502' 'PASS' 'HTTP 502' }
         else { Record 'bizmock-down-profile-502' 'FAIL' "HTTP $($downProfile.Status)" }
-        # 新买家聊天：目录不可达 → 503 tenant.catalog.unavailable（AC7）。
+        # 新买家聊天：目录不可达 → 503 且响应体含 tenant.catalog.unavailable（AC7）。
+        # 唯一允许的 SKIP 是「买家令牌没拿到」这种前置不可用；429/其他状态一律 FAIL，不再用 SKIP 掩盖缺陷。
         if ($buyer -and $buyer.Body.token) {
             $chatDown = Invoke-Step 'POST' '/api/v1/support/chat' @{ query = '你好'; idempotencyToken = "demo-$tenantId" } @{ Authorization = "Bearer $($buyer.Body.token)" } 'bizmock-down-chat'
-            if ($chatDown.Status -eq 503) { Record 'bizmock-down-chat-503' 'PASS' 'HTTP 503' }
-            elseif ($chatDown.Status -eq 429) {
-                Record 'bizmock-down-chat-503' 'SKIP' "HTTP 429（网关当前把目录拒绝映射为限流降级而非 503；JVM ChatAdmissionTenantStatusTest 断言 tenant.catalog.unavailable + 不建工单；不伪造 503）"
+            if ($chatDown.Status -eq 503 -and (Has-Text $chatDown 'tenant.catalog.unavailable')) {
+                Record 'bizmock-down-chat-503' 'PASS' 'HTTP 503；响应体含 tenant.catalog.unavailable'
             } else { Record 'bizmock-down-chat-503' 'FAIL' "HTTP $($chatDown.Status) body=$(Body-Text $chatDown)" }
-        } else { Record 'bizmock-down-chat-503' 'SKIP' '买家令牌不可用，未执行；JVM 覆盖目录拒绝矩阵' }
+        } else { Record 'bizmock-down-chat-503' 'SKIP' '买家令牌不可用，未执行（前置失败，非产品通过）' }
     } else {
         Record 'bizmock-down-matrix' 'SKIP' "端口 $(([uri]$BizMockUrl).Port) 无监听进程，不能做真实停服；替代验证：/tenants/fail seam + JVM ChatAdmissionTenantStatusTest"
     }
@@ -366,6 +360,19 @@ $commands.Add("HEAD=$head；总耗时 $(Elapsed) s")
 $failCount = @($results | Where-Object Status -eq 'FAIL').Count
 $skipCount = @($results | Where-Object Status -eq 'SKIP').Count
 $passCount = @($results | Where-Object Status -eq 'PASS').Count
+
+# 证据脱敏对**所有**证据文件生效（report.md / summary.json / results.json / requests.json /
+# audit-events.json / commands.log）：口令、令牌、邀请码、internal/ops token 明文一律不落盘。
+$secrets = @($code, $agentCode, $newPassword, $platformToken, $tenantJwt, $agentJwt, $internalToken, $opsToken) |
+    Where-Object { $_ }
+function Redact([string]$text) {
+    if (-not $text) { return $text }
+    foreach ($secret in $secrets) { $text = $text.Replace([string]$secret, '<redacted>') }
+    return $text
+}
+foreach ($r in $results) { $r.Detail = Redact $r.Detail }
+foreach ($e in $auditEvents) { $e.Actor = Redact $e.Actor }
+
 $summary = [ordered]@{
     head = $head
     tenantId = $tenantId
@@ -381,11 +388,11 @@ $summary = [ordered]@{
         'biz-mock 真实停服导致平台进程缓存尚未过期时的 5s 窗口由 JVM 测试覆盖；脚本停服后等待 >5s 取稳态读数。'
     )
 }
-$summary | ConvertTo-Json -Depth 8 | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'summary.json')
-$results | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'results.json')
-$requests | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'requests.json')
-$auditEvents | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'audit-events.json')
-$commands | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'commands.log')
+Redact ($summary | ConvertTo-Json -Depth 8) | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'summary.json')
+Redact ($results | ConvertTo-Json -Depth 4) | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'results.json')
+Redact ($requests | ConvertTo-Json -Depth 4) | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'requests.json')
+Redact ($auditEvents | ConvertTo-Json -Depth 4) | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'audit-events.json')
+Redact ($commands -join "`n") | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'commands.log')
 
 $md = [System.Collections.Generic.List[string]]::new()
 $md.Add('# B15-SP 平台入驻演示证据')
@@ -403,13 +410,7 @@ $md.Add('## 演示边界（§9.5）')
 foreach ($b in $summary.boundaries) { $md.Add("- $b") }
 $md.Add('')
 $md.Add('说明：令牌/口令/邀请码/internal token 明文不写入任何证据文件；audit detail 只记录动作与键名。')
-# 兜底脱敏：即使某条响应体意外带出口令/令牌/邀请码，也不落证据。
-foreach ($r in $results) {
-    foreach ($secret in @($code, $newPassword, $platformToken, $tenantJwt, $agentJwt, $internalToken, $opsToken)) {
-        if ($secret) { $r.Detail = $r.Detail.Replace($secret, '<redacted>') }
-    }
-}
-$md -join "`n" | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'report.md')
+Redact ($md -join "`n") | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'report.md')
 Write-Host "证据目录：$EvidenceDir  耗时 $(Elapsed) s  PASS=$passCount FAIL=$failCount SKIP=$skipCount"
 if ($failCount -gt 0) { exit 1 }
 exit 0

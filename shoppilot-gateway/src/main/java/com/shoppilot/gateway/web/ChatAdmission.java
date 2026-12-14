@@ -26,6 +26,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class ChatAdmission {
 
+    /** 目录不可达的拒绝码（AC7 / §3.3）：控制器据此映射 503，而不是限流 429。 */
+    public static final String CATALOG_UNAVAILABLE = "tenant.catalog.unavailable";
+    /** 租户未启用/不存在的拒绝码：契约只要求「拒绝」，状态码维持既有拒绝口径。 */
+    public static final String TENANT_NOT_ACTIVE = "tenant.not_active";
+
     private final CacheService cacheService;
     private final RateLimitService rateLimit;
     private final FallbackService fallbackService;
@@ -56,10 +61,10 @@ public class ChatAdmission {
         }
         try {
             if (catalog.active(tenantId).isEmpty()) {
-                return "tenant.not_active";
+                return TENANT_NOT_ACTIVE;
             }
         } catch (TenantCatalogClient.Unavailable unavailable) {
-            return "tenant.catalog.unavailable";
+            return CATALOG_UNAVAILABLE;
         }
         return null;
     }

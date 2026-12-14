@@ -1,5 +1,6 @@
 package com.shoppilot.gateway.web;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shoppilot.gateway.agent.AgentResult;
 import com.shoppilot.gateway.agent.AgentStateMachine;
 import com.shoppilot.gateway.agent.EventSink;
@@ -35,6 +36,8 @@ public class WidgetController {
     private final AgentStateMachine agent;
     private final ChannelConversationStore store;
     private final ChatAdmission admission;
+    /** 目录不可达的错误体沿用 ADR 0028 的唯一形状；writer 无状态，从本地 mapper 构造。 */
+    private final ApiErrorWriter errors = new ApiErrorWriter(new ObjectMapper());
 
     public WidgetController(WidgetKeyRegistry keys, AgentStateMachine agent,
                             ChannelConversationStore store, ChatAdmission admission) {
@@ -72,6 +75,11 @@ public class WidgetController {
         try {
             ChatAdmission.Guard guard = admission.check(servletRequest, message);
             if (!guard.allowed()) {
+                // AC7：目录不可达是依赖故障，503 + 理由码；不建会话/工单、无 Retry-After。
+                if (ChatAdmission.CATALOG_UNAVAILABLE.equals(guard.catalogRejection())) {
+                    return errors.entity(HttpStatus.SERVICE_UNAVAILABLE.value(),
+                            ChatAdmission.CATALOG_UNAVAILABLE, "店铺目录暂时不可用，请稍后再试");
+                }
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         .header(HttpHeaders.RETRY_AFTER,
                                 String.valueOf(Math.max(1, guard.retryAfterMs() / 1000)))

@@ -89,6 +89,25 @@ class PlatformOnboardingIntegrationTest {
                         "newPassword", "admin-pass-1")), tenantHeaders);
         assertThat(act.getStatusCode().value()).isEqualTo(200);
 
+        // 4b. AC6 真实 HTTP：建坐席 201 必须含一次性邀请码，且该码可直接激活（不走重发）。
+        HttpHeaders staffHeaders = tenantHeaders("T790");
+        staffHeaders.set("X-Actor", "admin1");
+        staffHeaders.set("X-Actor-Authenticated", "true");
+        ResponseEntity<String> staffCreated = post("/api/identity/accounts",
+                JSON.writeValueAsString(Map.of("username", "agent1", "displayName", "坐席甲")), staffHeaders);
+        assertThat(staffCreated.getStatusCode().value()).isEqualTo(201);
+        JsonNode staff = JSON.readTree(staffCreated.getBody());
+        assertThat(staff.path("accountId").asText()).isNotBlank();
+        assertThat(staff.path("role").asText()).isEqualTo("AGENT");
+        assertThat(staff.path("pendingActivation").asBoolean()).isTrue();
+        assertThat(staff.path("code").asText()).isNotBlank();
+        assertThat(staff.path("expiresAt").asText()).isNotBlank();
+        ResponseEntity<String> staffActivated = post("/api/identity/activate",
+                JSON.writeValueAsString(Map.of("tenantId", "T790", "username", "agent1",
+                        "code", staff.path("code").asText(), "newPassword", "agent-pass-1")),
+                tenantHeaders("T790"));
+        assertThat(staffActivated.getStatusCode().value()).isEqualTo(200);
+
         // 5. 启用后目录可见
         ResponseEntity<String> status = post("/api/admin/tenants/T790/status",
                 JSON.writeValueAsString(Map.of("status", "ACTIVE")), h);

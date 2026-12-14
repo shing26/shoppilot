@@ -13,10 +13,13 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import com.shoppilot.bizmock.service.TenantCatalogService;
 import com.shoppilot.bizmock.service.AccountActivationService;
+import com.shoppilot.tool.identity.AccountActivationRequest;
 import com.shoppilot.tool.identity.StaffAccountCreateRequest;
 import com.shoppilot.tool.identity.StaffAccountView;
 import com.shoppilot.tool.tenant.TenantCreateRequest;
 import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,9 +58,17 @@ class IdentityAccountAdminTest {
         TenantContextHolder.set(null, null);
         catalog.create(new TenantCreateRequest("T791", "员工店", "ECOMMERCE", 100, "admin", null));
         TenantContextHolder.set("T791", null);
-        var agent = activation.createAgent(new StaffAccountCreateRequest("agent-791", "坐席甲"));
-        assertThat(agent.role().name()).isEqualTo("AGENT");
-        assertThat(agent.pendingActivation()).isTrue();
+        // AC6：createAgent 回执必须带一次性邀请码与过期时间（库里仍只存哈希）。
+        var created = activation.createAgent(new StaffAccountCreateRequest("agent-791", "坐席甲"));
+        assertThat(created.account().role().name()).isEqualTo("AGENT");
+        assertThat(created.account().pendingActivation()).isTrue();
+        assertThat(created.ticket().code()).isNotBlank();
+        assertThat(created.ticket().expiresAt()).isAfter(Instant.now());
+        // 该码能直接激活（不依赖重发绕行）。
+        var activated = activation.activate(new AccountActivationRequest("T791", "agent-791",
+                created.ticket().code(), "agent-pass-791"));
+        assertThat(activated.pendingActivation()).isFalse();
+        assertThat(activated.active()).isTrue();
         var staff = activation.listStaff();
         assertThat(staff).extracting(StaffAccountView::username).contains("admin", "agent-791");
         assertThat(staff).allSatisfy(a -> assertThat(a.role().name()).isIn("ADMIN", "AGENT"));

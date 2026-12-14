@@ -2,7 +2,12 @@ package com.shoppilot.gateway.web;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shoppilot.gateway.agent.AgentStateMachine;
+import com.shoppilot.gateway.agent.FallbackService;
+import com.shoppilot.gateway.agent.PromptCatalog;
+import com.shoppilot.gateway.cache.CacheService;
 import com.shoppilot.gateway.config.GatewayProperties;
+import com.shoppilot.gateway.feedback.FeedbackService;
 import com.shoppilot.gateway.identity.AuthFilter;
 import com.shoppilot.gateway.identity.IdentityClient;
 import com.shoppilot.gateway.identity.JwtService;
@@ -10,10 +15,13 @@ import com.shoppilot.gateway.identity.PlatformAuthController;
 import com.shoppilot.gateway.identity.PlatformContext;
 import com.shoppilot.gateway.identity.PlatformOperatorClient;
 import com.shoppilot.gateway.identity.RequestTrace;
+import com.shoppilot.gateway.ratelimit.RateLimitService;
 import com.shoppilot.gateway.tenant.PlatformAuditClient;
 import com.shoppilot.gateway.tenant.TenantAdminClient;
 import com.shoppilot.gateway.tenant.TenantCatalogClient;
+import com.shoppilot.tool.identity.UserRole;
 import com.shoppilot.tool.tenant.TenantCatalogEntry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,6 +41,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -150,8 +160,12 @@ class PlatformOnboardingHttpTest {
         // 5. staff create（ADMIN 令牌，ADMIN 能力含 STAFF）
         String adminToken = jwt.issue("T901", "owner1", com.shoppilot.tool.identity.UserRole.ADMIN,
                 "U-owner", "owner1");
+        // 下游用 biz-mock 现在实际返回的真实形状（AC6）：201 体自带一次性邀请码，网关原样透传。
         when(admin.createStaff(eq("T901"), any(), eq("owner1"))).thenReturn(new TenantAdminClient.Result(201,
-                JSON.readTree("{\"username\":\"agent1\",\"activation\":{\"code\":\"fixture-agent-code\"}}"),
+                JSON.readTree("{\"accountId\":\"U-agent1\",\"tenantId\":\"T901\",\"username\":\"agent1\","
+                        + "\"role\":\"AGENT\",\"displayName\":\"坐席\",\"active\":true,"
+                        + "\"pendingActivation\":true,\"code\":\"fixture-agent-code\","
+                        + "\"expiresAt\":\"2026-12-21T00:00:00Z\"}"),
                 "ok", null, null));
         MvcResult staff = mvc().perform(post("/auth/accounts")
                         .header("Authorization", "Bearer " + adminToken)
@@ -159,6 +173,9 @@ class PlatformOnboardingHttpTest {
                         .content("{\"username\":\"agent1\",\"displayName\":\"坐席\"}"))
                 .andReturn();
         assertThat(staff.getResponse().getStatus()).isEqualTo(201);
+        JsonNode staffBody = JSON.readTree(staff.getResponse().getContentAsString());
+        assertThat(staffBody.path("code").asText()).isEqualTo("fixture-agent-code");
+        assertThat(staffBody.path("expiresAt").asText()).isNotBlank();
 
         // 6. 公共目录匿名可见（建店后 DB-first，无静态回退依赖）
         when(catalog.catalog()).thenReturn(List.of(
@@ -179,5 +196,37 @@ class PlatformOnboardingHttpTest {
                 .andReturn();
 
         assertThat(result.getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("AC7 / HTTP：真实 AuthFilter + 真控制器，目录不可达 → /chat 503 + tenant.catalog.unavailable")
+    void catalogUnavailableChatIs503OverHttp() throws Exception {
+        CacheService cache = mock(CacheService.class);
+        RateLimitService rateLimit = mock(RateLimitService.class);
+        FallbackService fallback = mock(FallbackService.class);
+        AgentStateMachine agent = mock(AgentStateMachine.class);
+        TenantCatalogClient unreachable = mock(TenantCatalogClient.class);
+        when(unreachable.active("T001")).thenThrow(new TenantCatalogClient.Unavailable());
+        ChatAdmission admission = new ChatAdmission(cache, rateLimit, fallback, new SimpleMeterRegistry(), unreachable);
+        ChatController chat = new ChatController(agent, JSON, new SimpleMeterRegistry(), new PromptCatalog(),
+                mock(FeedbackService.class), admission);
+        String buyerToken = jwt.issue("T001", "C001", UserRole.BUYER, "U-buyer", "buyer1");
+
+        MvcResult result = MockMvcBuilders.standaloneSetup(chat)
+                .addFilters(new AuthFilter(jwt, errors))
+                .build()
+                .perform(post("/api/v1/support/chat")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"你好\"}"))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(503);
+        assertThat(JSON.readTree(result.getResponse().getContentAsString()).path("code").asText())
+                .isEqualTo("tenant.catalog.unavailable");
+        assertThat(result.getResponse().getHeader("Retry-After")).isNull();
+        verify(rateLimit, never()).tryAcquire(anyString(), anyString(), anyString());
+        verify(fallback, never()).escalateRateLimited(anyString(), anyString(), anyString());
+        verify(agent, never()).run(any(), any(), any());
     }
 }

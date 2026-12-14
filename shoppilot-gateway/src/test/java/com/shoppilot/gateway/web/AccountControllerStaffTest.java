@@ -89,11 +89,16 @@ class AccountControllerStaffTest {
     }
 
     @Test
-    @DisplayName("POST /auth/accounts：ADMIN 建坐席 → 201 + 邀请码，actor 具名")
+    @DisplayName("POST /auth/accounts：ADMIN 建坐席 → 201 透传真实形状的邀请码，actor 具名")
     void createStaff() throws Exception {
+        // 下游形状按 biz-mock TenantAdminController.createStaff 现在实际返回的键构造（AC6）：
+        // accountId/tenantId/username/role/displayName/active/pendingActivation/code/expiresAt。
         when(admin.createStaff(eq("T001"), any(), anyString()))
                 .thenReturn(new TenantAdminClient.Result(201,
-                        JSON.readTree("{\"username\":\"agent2\",\"activation\":{\"code\":\"fixture-code\"}}"),
+                        JSON.readTree("{\"accountId\":\"U-agent2\",\"tenantId\":\"T001\",\"username\":\"agent2\","
+                                + "\"role\":\"AGENT\",\"displayName\":\"新坐席\",\"active\":true,"
+                                + "\"pendingActivation\":true,\"code\":\"fixture-code\","
+                                + "\"expiresAt\":\"2026-12-21T00:00:00Z\"}"),
                         "ok", null, null));
 
         MvcResult result = mvc().perform(post("/auth/accounts")
@@ -103,6 +108,10 @@ class AccountControllerStaffTest {
                 .andReturn();
 
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        JsonNode body = JSON.readTree(result.getResponse().getContentAsString());
+        assertThat(body.path("accountId").asText()).isEqualTo("U-agent2");
+        assertThat(body.path("code").asText()).isEqualTo("fixture-code");
+        assertThat(body.path("expiresAt").asText()).isNotBlank();
         verify(admin).createStaff(eq("T001"), any(), eq("admin1"));
     }
 
