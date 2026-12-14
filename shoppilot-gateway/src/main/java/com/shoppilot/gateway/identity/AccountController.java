@@ -43,6 +43,9 @@ public class AccountController {
     private final JwtService jwtService;
     private final ApiErrorWriter errors;
     private final RefreshCookie refreshCookie;
+    /** B15-SP：员工/激活走租户目录写客户端；可为 null（旧测试构造缝）。 */
+    @Autowired(required = false)
+    private com.shoppilot.gateway.tenant.TenantAdminClient tenantAdmin;
 
     @Autowired(required = false)
     private LoginIpRateLimiter loginRateLimiter;
@@ -262,6 +265,79 @@ public class AccountController {
     }
 
     /**
+     * 一次性邀请码激活（B15-SP / D3）：持有人设置自己的口令，不自动签发会话。
+     *
+     * <p>码错/过期/已用分别 400/410；弱口令 400 且码不消费。actor = 账号 username。
+     */
+    @PostMapping("/activate")
+    public ResponseEntity<?> activate(@RequestBody com.shoppilot.tool.identity.AccountActivationRequest request) {
+        com.shoppilot.gateway.tenant.TenantAdminClient.Result result = tenantAdmin.activate(request);
+        if (result.ok()) {
+            return ResponseEntity.ok(result.body());
+        }
+        if (result.status() == 0) {
+            return errors.entity(HttpStatus.BAD_GATEWAY.value(), ApiError.DOWNSTREAM_UNREACHABLE, result.message());
+        }
+        HttpStatus status = result.status() == 410 ? HttpStatus.GONE : HttpStatus.BAD_REQUEST;
+        return errors.entity(status.value(), result.code() == null ? ApiError.INVALID_REQUEST : result.code(),
+                result.message());
+    }
+
+    /** 员工列表（B15-SP / D3）：租户 ADMIN 只看本租户 AGENT/ADMIN，无哈希/邀请码。 */
+    @GetMapping("/accounts")
+    public ResponseEntity<?> staff(@RequestHeader(value = "Authorization", required = false) String header) {
+        ResponseEntity<?> denied = requireAdmin(header);
+        if (denied != null) return denied;
+        var identity = jwtService.verify(header.substring(7).trim(), "staff").orElseThrow();
+        com.shoppilot.gateway.tenant.TenantAdminClient.Result result = tenantAdmin.staff(identity.tenantId());
+        if (result.ok()) {
+            return ResponseEntity.ok(result.body());
+        }
+        if (result.status() == 0) {
+            return errors.entity(HttpStatus.BAD_GATEWAY.value(), ApiError.DOWNSTREAM_UNREACHABLE, result.message());
+        }
+        return errors.entity(result.status(), ApiError.INVALID_REQUEST, result.message());
+    }
+
+    /** 建坐席（B15-SP / D3）：租户 ADMIN 只能建 AGENT，返回一次性邀请码。 */
+    @PostMapping("/accounts")
+    public ResponseEntity<?> createStaff(@RequestHeader(value = "Authorization", required = false) String header,
+                                         @RequestBody com.shoppilot.tool.identity.StaffAccountCreateRequest request) {
+        ResponseEntity<?> denied = requireAdmin(header);
+        if (denied != null) return denied;
+        var identity = jwtService.verify(header.substring(7).trim(), "staff").orElseThrow();
+        com.shoppilot.gateway.tenant.TenantAdminClient.Result result = tenantAdmin.createStaff(identity.tenantId(), request,
+                identity.actor());
+        if (result.ok()) {
+            return ResponseEntity.status(HttpStatus.CREATED).body(result.body());
+        }
+        if (result.status() == 0) {
+            return errors.entity(HttpStatus.BAD_GATEWAY.value(), ApiError.DOWNSTREAM_UNREACHABLE, result.message());
+        }
+        HttpStatus status = result.status() == 409 ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST;
+        return errors.entity(status.value(), result.code() == null ? ApiError.INVALID_REQUEST : result.code(),
+                result.message());
+    }
+
+    /** 重发邀请码：旧码立即失效。 */
+    @PostMapping("/accounts/{accountId}/activation")
+    public ResponseEntity<?> reissueActivation(
+            @RequestHeader(value = "Authorization", required = false) String header,
+            @PathVariable String accountId) {
+        ResponseEntity<?> denied = requireAdmin(header);
+        if (denied != null) return denied;
+        var identity = jwtService.verify(header.substring(7).trim(), "staff").orElseThrow();
+        com.shoppilot.gateway.tenant.TenantAdminClient.Result result = tenantAdmin.reissue(identity.tenantId(), accountId, identity.actor());
+        if (result.ok()) {
+            return ResponseEntity.ok(result.body());
+        }
+        if (result.status() == 0) {
+            return errors.entity(HttpStatus.BAD_GATEWAY.value(), ApiError.DOWNSTREAM_UNREACHABLE, result.message());
+        }
+        return errors.entity(result.status(), ApiError.INVALID_REQUEST, result.message());
+    }
+
+    /**
      * 回读当前身份与能力。
      *
      * <p>round56 起它回答的是「服务端现在认为我是谁」：有账号 id 时回读 biz-mock 的最新角色与
@@ -295,7 +371,13 @@ public class AccountController {
                     body.put("customerId", identity.customerId());
                     body.put("accountId", identity.accountId());
                     body.put("role", identity.role().name());
-                    body.put("capabilities", Capabilities.of(identity.role()));
+                    // B15-SP：员工页能力只在 /auth/me 投影给 ADMIN（登录响应与 Capabilities.of
+                    // 既有形状不改，既有断言零改动）。STAFF 是前端投影，不进 JWT。
+                    java.util.List<String> capabilities = new java.util.ArrayList<>(Capabilities.of(identity.role()));
+                    if (identity.role() == com.shoppilot.tool.identity.UserRole.ADMIN) {
+                        capabilities.add(Capabilities.STAFF);
+                    }
+                    body.put("capabilities", capabilities);
                     return ResponseEntity.ok(body);
                 })
                 .orElseGet(() -> errors.entity(HttpStatus.UNAUTHORIZED.value(), ApiError.UNAUTHORIZED,

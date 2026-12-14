@@ -15,6 +15,8 @@ export type WorkspaceView =
   | 'conversations'
   | 'knowledge'
   | 'operations'
+  | 'staff'
+  | 'activation'
 
 /** 队列头部的状态筛选；与后端的状态无关，是纯前端过滤。 */
 export type StatusFilter = 'ALL' | 'OPEN' | 'ASSIGNED' | 'OVERDUE'

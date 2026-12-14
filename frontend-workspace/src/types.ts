@@ -39,3 +39,20 @@ export const SOURCE_LABEL: Record<string, string> = {
   REFUND_APPROVAL: '退款审批',
   CHANNEL_RECEIPT: '渠道回执',
 }
+
+/** B15-SP / D3：员工账号与一次性激活票（与网关 /auth/accounts 对齐）。 */
+export interface StaffAccount {
+  id: string
+  tenantId: string
+  username: string
+  role: string
+  displayName: string | null
+  active: boolean
+  pendingActivation: boolean
+}
+
+export interface ActivationTicket {
+  username: string
+  code: string
+  expiresAt: string
+}

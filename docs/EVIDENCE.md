@@ -984,3 +984,234 @@ ADR [`0092`](adr/0092-knowledge-publish-immediate.md) 覆盖 ADR 0078 Decision 2
   v1.0.1 的 6 个机械对齐测试文件（owner 已追认）见上一节。
 - `CONTEXT.md` 的 `知识飞轮` 词条保留 v1.0.1 时的 `_Avoid_` 删除（「发布即生效」已作为功能名）；
   其余术语未动。
+
+## 2026-12-14 B15-SP 票 248：平台入驻、租户目录单写源与一次性邀请码（ADR 0093）
+
+> 契约 [`plans/b15-sp-platform-onboarding.md`](../plans/b15-sp-platform-onboarding.md)
+> v1.0.5 冻结（owner 2026-12-14 裁决 D1–D4，v1.0.5 补 §4.6 三个控制器落点与 §11 修订行）；
+> ADR [`0093`](adr/0093-platform-onboarding-and-tenant-catalog.md)；
+> 票 [`248-b15-sp-platform-onboarding`](../.scratch/shoppilot-mvp/issues/248-b15-sp-platform-onboarding.md)
+> 状态 `implemented`。下表登记**证据形态/落点与复跑命令**；实测读数绑定 HEAD
+> `ca0e8fc9ddf62e131754d7ca0816933011b024e5`，见下文「修复轮实测记录」；第三轮 Verifier 判
+> AC12/§6.7（演示脚本 AC7 入口覆盖不足）FAIL 后，仅在 `scripts/verify-platform-onboarding.ps1`
+> 补齐四入口停服断言，读数见「第三轮返工实测记录」（HEAD `30c6de3`）；第四轮 Verifier 判
+> AC12 仍缺「真实停服重启后的下一次聊天成功」，脚本补 `bizmock-recovery-chat-after-restart`
+> 并按 §9.3 逐项自检，读数见「第四轮返工实测记录」（HEAD `1a13c18`）。独立 Verifier 首轮判
+> AC6/AC7 FAIL 的两条阻断项已在本轮返工，最终裁定仍以 Verifier 亲自重跑为准。
+
+**新增证据面 / 归属**
+
+| 证据面 | 产物落点（既有/约定） | 状态 |
+| --- | --- | --- |
+| V16 双 Flyway 迁移 | `shoppilot-biz-mock/src/main/resources/db/migration/V16__platform_onboarding_and_tenant_catalog.sql` 与 `db/migration-postgresql/` 同版本；`SchemaMigrationTest`（只加新表/列断言）、`PostgresMigrationParityTest`（版本集合一致） | JVM 通过（全量 `verify`，见下表） |
+| biz-mock JVM 测试 | `PlatformOperatorServiceTest`、`PlatformAuditServiceTest`、`PlatformAuthControllerTest`、`TenantCatalogServiceTest`、`TenantAdminControllerTest`、`AccountActivationServiceTest`、`IdentityAccountAdminTest`、`IdentitySeedIsolationTest`、`PlatformOnboardingIntegrationTest`、`AuditTenantLifecycleTest`（详见契约 §4.5） | JVM 通过（10 类定向 + 全量） |
+| gateway JVM 测试 | `PlatformContextTest`、`JwtServicePlatformTest`、`PlatformAuthControllerTest`、`AuthFilterPlatformTest`、`PlatformAuthInterceptorTest`、`PlatformTenantControllerTest`、`PlatformOperatorControllerTest`、`StoreCatalogControllerTest`、`AccountControllerActivationTest`、`AccountControllerStaffTest`、`ChatAdmissionTenantStatusTest`、`PlatformOnboardingHttpTest`、`TenantCatalogClientTest`、`StoreProfileServiceCatalogTest`、`TenantDomainRegistryCatalogTest`、`RateLimitServiceCatalogTest`、`StaticEntryExemptionTest`、`IdentityArchitectureTest`（详见契约 §4.7） | JVM 通过（18 类定向 + 全量）；本轮只增断言，既有断言未改/未删 |
+| 前端测试/构建 | `frontend-workspace` 的 `npm ci` / `npm run typecheck` / `npm test` / `npm run build`；产物 `static/workspace/**` | 全绿（workspace 15 files / 97 tests；buyer 10 files / 102 tests）；`static/**` 无字节变化 |
+| 演示脚本 | `scripts/verify-platform-onboarding.ps1`（3 分钟正常 + 失败路径 + JSON/MD 证据）；证据目录约定 `eval/results/platform-onboarding-<stamp>/`（`summary.json`、`report.md`、`commands.log`），Verifier 独立裁定落 `eval/results/platform-onboarding-verify-<stamp>/verdict.md` | 活体 EXIT 0：**42 PASS / 0 FAIL / 0 SKIP**，38.76 s；证据 `eval/results/platform-onboarding-20261214-165848/`（第四轮返工后：四入口停服 + 真实重启后聊天成功） |
+
+**D2 fail-closed 可用性取舍（owner 2026-12-14 裁决 D2 已接受，不是待确认项，不得改回静态 fail-open）**
+
+- 平台建店/改状态/重发邀请码：biz-mock 不可达 → **502 `downstream.unreachable`**，DB 零新增，不写文件/本地缓存。
+- 公共店铺目录 `GET /api/v1/support/store-catalog`：不可达 → **502**，首页错误态、**不显示 T001–T004 硬编码卡**。
+- 店铺资料 `GET /api/v1/support/store-profile`：不可达 → **502**；`DRAFT`/`DISABLED` → 404。
+- 新买家会话准入 `ChatAdmission.check`：目录不可达 → **503 `tenant.catalog.unavailable`**，不建会话/工单（owner D2 **明确接受的可用性取舍**）。
+- 租户限流配额：目录不可达 → **默认 QPS 回退**，明确记录为**降载例外**，不构成「该店 ACTIVE」的授权证据。
+- 平台列表/平台审计：不可达 → 502 + 错误文案。恢复后下一次请求应成功，无超 TTL 负缓存。
+
+**5 秒 TTL 边界**：目录缓存 `shoppilot.tenant-catalog.ttl-seconds: 5`（写后本实例主动失效，跨实例 ≤5s 可见）；
+operator `status`/`passwordVersion` 检查短 TTL ≤5s（停用/改密后旧平台令牌最多 5 秒仍可用）；
+平台令牌 15 分钟、无 refresh。单实例本机栈为实测口径，多实例强一致**不在本轮**、只声明 ≤TTL。
+
+**复跑命令（契约 §6 原文，全部在仓库根执行；Windows PowerShell 7，Linux/CI 等价用 `bash ./mvnw`）**
+
+```powershell
+# §6.1 基线与工作区
+git rev-parse HEAD
+git status --short
+git diff --check
+
+# §6.2 全量 JVM
+.\mvnw.cmd -B -ntp verify
+
+# §6.3 定向测试（D1-B 重算）
+.\mvnw.cmd -B -ntp -pl shoppilot-biz-mock -am test "-Dtest=PlatformOperatorServiceTest,PlatformAuditServiceTest,PlatformAuthControllerTest,TenantCatalogServiceTest,TenantAdminControllerTest,AccountActivationServiceTest,IdentityAccountAdminTest,IdentitySeedIsolationTest,PlatformOnboardingIntegrationTest,AuditTenantLifecycleTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+.\mvnw.cmd -B -ntp -pl shoppilot-gateway -am test "-Dtest=PlatformContextTest,JwtServicePlatformTest,PlatformAuthControllerTest,AuthFilterPlatformTest,PlatformAuthInterceptorTest,PlatformTenantControllerTest,PlatformOperatorControllerTest,StoreCatalogControllerTest,AccountControllerActivationTest,AccountControllerStaffTest,ChatAdmissionTenantStatusTest,PlatformOnboardingHttpTest,TenantCatalogClientTest,StoreProfileServiceCatalogTest,TenantDomainRegistryCatalogTest,RateLimitServiceCatalogTest,StaticEntryExemptionTest,IdentityArchitectureTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+
+# §6.4 文档真值 / 链接 / 覆盖率
+python scripts/gen_status.py --check
+python scripts/verify_doc_truth.py
+python scripts/check_coverage.py
+python scripts/check_doc_links.py
+python scripts/verify_onepager.py
+
+# §6.5 前端（frontend-workspace；frontend-buyer 亦在契约内）
+cd frontend-workspace
+npm ci
+npm run typecheck
+npm test
+npm run build
+cd ..\frontend-buyer
+npm ci
+npm run typecheck
+npm test
+npm run build
+
+# §6.6 PowerShell 语法
+pwsh -NoProfile -File scripts/check-ps-syntax.ps1
+
+# §6.7 演示脚本（栈已起）
+pwsh -NoProfile -File scripts/verify-platform-onboarding.ps1
+
+# §6.8 卫生
+git diff --check
+git status --short
+```
+
+
+## 修复轮实测记录（2026-12-14，绑定 HEAD `ca0e8fc9ddf62e131754d7ca0816933011b024e5`）
+
+> 契约 v1.0.5 原文提交（`plans/b15-sp-platform-onboarding.md`，只含 §4.6 三控制器落点与 §11 v1.0.5 修订行）。
+> 以下数字绑定该 HEAD 与同一时点的 `git status --short`；实现方自测日志不构成验收证据，Verifier 须独立重跑。
+> 本机既有未提交改动（非本票引入，按裁决保留、不提交、不回滚）：` M .mvn/wrapper/maven-wrapper.properties`、` M mvnw.cmd`；
+> 其余为证据目录（`eval/results/platform-onboarding-*`）。
+
+| 命令（契约 §6 原文） | 结果 |
+| --- | --- |
+| `git rev-parse HEAD` | `ca0e8fc9ddf62e131754d7ca0816933011b024e5`（分支 `b15-sp`） |
+| `git status --short` | 仅 `M .mvn/wrapper/maven-wrapper.properties`、`M mvnw.cmd`（本机既有，未提交）+ `?? eval/results/platform-onboarding-*/`（证据目录） |
+| `git diff --check` | EXIT 0（无空白错误输出） |
+| `.\mvnw.cmd -B -ntp verify` | **BUILD SUCCESS**；四模块 `22 + 155 + 863 + 51 = 1091` tests / 190 suites，0 failures / 0 errors / 0 skipped |
+| 定向 biz-mock（10 类） | EXIT 0；`Tests run: 27, Failures: 0, Errors: 0, Skipped: 0`（10 个测试类全部实际执行） |
+| 定向 gateway（18 类） | EXIT 0；`Tests run: 94, Failures: 0, Errors: 0, Skipped: 0`（较上轮 90 tests 只增 4 个 HTTP 级断言，既有断言未改未删） |
+| `python scripts/gen_status.py`（生成） | `docs/STATUS.md` 重算为 1091/190；`--check` EXIT 0 |
+| `python scripts/verify_doc_truth.py` | EXIT 0：`文档真值 OK：1091 tests / 190 suites；README badge、复现段、CI 段、TUNING_PLAN、STATUS 与产物一致` |
+| `python scripts/check_coverage.py` | EXIT 0：`COVERAGE OK modules=4`（tool-api 46.72% / biz-mock 84.22% / gateway 71.88% / ticket 78.24%；门槛零改动） |
+| `python scripts/check_doc_links.py` | EXIT 0：`DOC LINKS OK files=131 local_links=301` |
+| `python scripts/verify_onepager.py` | EXIT 0：`ONEPAGER GATE OK failures=0` |
+| `frontend-workspace`: `npm ci` / `typecheck` / `test` / `build` | 全绿；15 files / 97 tests；`static/workspace/**` 字节未变 |
+| `frontend-buyer`: `npm ci` / `typecheck` / `test` / `build` | 全绿；10 files / 102 tests；`static/buyer/**` 字节未变 |
+| `.tools/pwsh/pwsh.exe -NoProfile -File scripts/check-ps-syntax.ps1` | EXIT 0：`SYNTAX CHECK DONE files=44 errors=0`（本机 PATH 无 `pwsh`，用仓库 gitignored 便携 PowerShell 7.4.6，与 Verifier 同法） |
+| `.tools/pwsh/pwsh.exe -NoProfile -File scripts/verify-platform-onboarding.ps1` | EXIT 0；**37.98 s**（目标 ≤3 分钟）；**35 PASS / 0 FAIL / 0 SKIP**。证据：`eval/results/platform-onboarding-20261214-144723/{summary.json,report.md,commands.log}`（内部明细 `results.json`/`requests.json`/`audit-events.json`）。含 `bizmock-down-chat-503` 实测 PASS：**HTTP 503** 且响应体含 `tenant.catalog.unavailable`（`requests.json`：`Status=503`、`BodyKeys=[code,message,traceId]`）。栈 = 共享 infra（PG/Qdrant/ES/sidecar 全程不动）+ 本验 gateway:8082 / biz-mock:8091；`bizmock-restart` PASS。 |
+| 证据脱敏检查 | `report.md`/`summary.json`/`results.json`/`requests.json`/`audit-events.json`/`commands.log` 写盘前统一经 `Redact`；复扫无 JWT、无 `.env` 口令值、无 43 字符邀请码形状、无内部令牌。平台口令与演示新口令只存在于进程内存/临时 env。 |
+
+**AC7 修复前后对照（目录不可达时的新买家聊天）**
+
+| | 修复前 | 修复后 |
+| --- | --- | --- |
+| `POST /api/v1/support/chat` | **429 空体**（把 `tenant.catalog.unavailable` 当限流降级），§6.7 只能记 SKIP | **503** + `{"code":"tenant.catalog.unavailable","message":…,"traceId":…}`（ADR 0028 错误体；无 `Retry-After`、不建会话/工单） |
+| `GET /api/v1/support/chat/stream` | catalog 拒绝时 `guard.decision()` 为 null → **NPE** | 先判 `catalogRejected()` → 503、complete emitter，不触碰 `decision.dimension()` |
+| `tenant.not_active` / 纯限流 | 429（前者无 `Retry-After`，后者有） | **不变**：前者 429 原样，纯限流 429 + `Retry-After` |
+| `/channel/*`、`/widget/*` | 目录不可达混同限流 429 | 与 chat 同一映射：`tenant.catalog.unavailable` → 503 + code；纯限流 429 原样 |
+| 覆盖 | 仅 JVM 服务级 | JVM HTTP 级（`ChatAdmissionTenantStatusTest` 8 tests 含 3 个真实 `ChatController`/MockMvc 断言；`PlatformOnboardingHttpTest` 3 tests 含 503 断言）+ **活体 §6.7 实测 503** |
+
+**AC6 修复前后对照（建员工 201 响应）**
+
+| | 修复前 | 修复后 |
+| --- | --- | --- |
+| `POST /api/v1/identity/accounts`（biz-mock） | 201 只有账户视图，**无邀请码**；演示须再调平台重发接口拿码（多一次写、旧码作废） | 201 = `accountId, tenantId, username, role, displayName, active, pendingActivation, code, expiresAt`；`code` 为 32 字节 `SecureRandom` → Base64URL，DB 只存 SHA-256，TTL 7 天，单次使用 |
+| 网关 `POST /auth/accounts` | 同上，无码透传 | 原样透传 201（含 `code`/`expiresAt`）；`GET /auth/accounts` 列表**不含** code/hash |
+| 覆盖 | 服务级只有视图断言 | `IdentityAccountAdminTest`（返回码 → 激活成功）、`PlatformOnboardingIntegrationTest`（真实 HTTP 201 含码 + 用码激活 200）、`AccountControllerStaffTest`（网关 201 透传、列表无码）+ 活体 §6.7 直接使用创建返回码激活，重发绕行已删除 |
+
+**未达成 / 保留实测值的限制（交 Verifier 按契约裁定）**
+1. §6.7 停服窗口在第三轮返工后覆盖 chat / chat-stream / Channel(webhook,email) / Widget 四入口，均实测 503 + code（不再有 SKIP，见下节）；`/platform` 静态页、首页动态店铺卡、控制台去硬编码由 JVM/前端测试与静态检查覆盖，浏览器人工观察不在脚本内。
+2. 跨实例 5s 传播未做多实例活体；TTL 边界（目录/operator 状态/pv）由单测与文档记录。
+3. 契约 §3.2「DB 无记录 → 静态回退 T001–T004」与 AC8「DB 唯一写源」存在口径张力：`StoreProfileService.find()` / `TenantDomainRegistry.resolve()` 在目录可达但无记录时返回 empty/`UNKNOWN`，只在目录不可达时静态回退。V16 已把 T001–T004 回填进 DB，二者在正常运行下收敛；保留实测值，交 Verifier 按 AC8 裁定。
+4. 历史证据目录（含首轮 `eval/results/platform-onboarding-20261214-093744/` 的 34 PASS / 1 SKIP 与 429 实测、第二轮 `144723` 的 35 PASS，以及第三轮 Verifier 的 `verify-20261214-153110/`）按规则原样保留、未移动未删除，其读数只代表各自时点状态。
+
+## 第三轮返工实测记录（AC12/§6.7 AC7 入口覆盖，绑定 HEAD `30c6de389bd30dc43ab0174b211f91e5e640a7f6`）
+
+> 背景：第三轮独立 Verifier（`eval/results/platform-onboarding-verify-20261214-153110/verdict.md`）
+> 判唯一阻断项为「演示脚本 AC7 失败路径只测了 1/4 入口」，产品行为本身四入口活体均为 503。
+> 本轮**只改演示脚本与其证据**：未改产品源码、测试与契约（`git diff` 仅
+> `scripts/verify-platform-onboarding.ps1`，+71/−10）。
+
+**脚本变更（`scripts/verify-platform-onboarding.ps1`）**
+
+| 入口 | 请求 | 断言 |
+| --- | --- | --- |
+| 同步聊天 | `POST /api/v1/support/chat`（买家 JWT） | 503 + `tenant.catalog.unavailable`；**无** `X-Fallback-Ticket`、**无** `Retry-After` |
+| SSE | `POST /api/v1/support/chat/stream`（买家 JWT，`{query}`） | 503；空体；无 `NullPointerException`/`Internal Server Error`/500 痕迹 |
+| Channel webhook | `POST /api/v1/support/webhook/webhook`（买家 JWT，`{query:'你好'}`） | 503 + `tenant.catalog.unavailable` |
+| Channel email | `POST /api/v1/support/email`（买家 JWT，`{body:'你好'}`） | 503 + `tenant.catalog.unavailable` |
+| Widget | `POST /api/v1/widget/chat`（`X-Widget-Key`，`{visitorId,message}`） | 503 + `tenant.catalog.unavailable` |
+| Widget 零副作用 | `GET /api/v1/widget/chat/{visitorId}`（同一 key） | 200 + `status=EMPTY` + `messages` 为空；`visitorId` 每次运行唯一，避免读到旧会话 |
+
+渠道身份沿用仓库既有约定（`scripts/verify-channel.ps1`：租户 JWT + JSON 体），未臆造请求头；widget key 解析顺序
+`SHOPPILOT_WIDGET_KEY` 环境变量 → 仓库 `.env` → `application.yml` 默认 `demo-widget-key`（映射 T001/C001）。
+停服窗口内买家令牌缺失或 biz-mock 无监听一律记 **FAIL**，不再写 SKIP。
+
+**实测（活体，HEAD `30c6de3`，栈 = 共享 infra 不动 + gateway:8082 / biz-mock:8091）**
+
+| 命令 | 结果 |
+| --- | --- |
+| `.tools/pwsh/pwsh.exe -NoProfile -File scripts/check-ps-syntax.ps1` | EXIT 0：`SYNTAX CHECK DONE files=44 errors=0` |
+| `.tools/pwsh/pwsh.exe -NoProfile -File scripts/verify-platform-onboarding.ps1` | EXIT 0；**37.93 s**；**40 PASS / 0 FAIL / 0 SKIP**；证据 `eval/results/platform-onboarding-20261214-154412/`（`summary.json`：`head=30c6de3…`、`tenantId=T009522`、`counts={pass:40,fail:0,skip:0}`、`durationSeconds=37.87`） |
+| `git diff --check` / `git status --short` | EXIT 0 / 仅本机既有的 `mvnw.cmd`、`.mvn/wrapper/maven-wrapper.properties` 与未跟踪历史证据目录 |
+
+**四入口实测状态码与理由码（`requests.json`）**
+
+| 步骤 | 状态 | 响应体键 |
+| --- | --- | --- |
+| `bizmock-down-chat` | 503 | `code, message, traceId` |
+| `bizmock-down-chat-stream` | 503 | 空体（SSE 拒绝） |
+| `bizmock-down-webhook` | 503 | `code, message, traceId` |
+| `bizmock-down-email` | 503 | `code, message, traceId` |
+| `bizmock-down-widget` | 503 | `code, message, traceId` |
+| `bizmock-down-widget-history` | 200 | `messages, status`（EMPTY） |
+
+恢复后 `bizmock-restart` PASS（HTTP 200），停服前后既有步骤全部保留；`staff-create` 仍直接使用 201 返回码激活。
+证据脱敏复扫：无 JWT、无 `.env` 口令值、无 43 字符邀请码形状、无内部令牌。
+
+## 第四轮返工实测记录（真实停服重启后聊天成功 + §9.3 自检，绑定 HEAD `1a13c180293d82c4233cfaab8348d22ea4cd5558`）
+
+> 背景：第四轮独立 Verifier（`eval/results/platform-onboarding-verify-20261214-164439/verdict.md` §4.2）
+> 判唯一阻断项为「真实停 biz-mock 并重启后只有 health 200，缺下一次聊天成功断言」；
+> `bizmock-recovery-next-write` 是 seam 之后、真实停服之前的平台建店 201，不能替代。
+> 产品恢复行为已被 Verifier 独立实测为 200（T001 新买家，answer 90 字符）。本轮**只改演示脚本与证据**，
+> 未改产品源码、测试与契约（`git diff` 仅 `scripts/verify-platform-onboarding.ps1`，+56/−12）。
+
+**脚本变更**
+
+| 变更 | 内容 |
+| --- | --- |
+| **新增** `bizmock-recovery-chat-after-restart` | 重启 health 200 后先等 T001 重新出现在公共目录（≤6 s，防 health 早于 seed 的竞态），再按脚本既有方式在 **T001** 注册新买家拿 JWT，`POST /api/v1/support/chat`：断言 **200**、`answer` 非空、不含 `tenant.catalog.unavailable`、无 `X-Fallback-Ticket`（无降级工单）；任一不满足记 FAIL |
+| **新增** `disabled-chat-429` | §9.3-7「聊天按矩阵拒绝」：DISABLED 租户聊天 → **429**（`tenant.not_active`），且不是目录 503；买家注册前移到停用之前以取得令牌 |
+| **加强** `admin-me-capabilities` | 旧断言把 `STAFF` 匹配了两次、从未验证 `TENANTS`；改为逐项解析：`role=ADMIN` 且 capabilities 同时含 `STAFF`、`TENANTS` |
+| **加强** `tenant-create` | 除 201 + `activation.code` 外，显式断言 `status=DRAFT`（§9.2-3） |
+| 边界登记 | 真实重启后 H2 内存库清空、演示租户消失，恢复聊天以 T001 新买家验证，已写入 `summary.json` 的 boundaries |
+
+**实测（活体，HEAD `1a13c18`，栈 = 共享 infra 不动 + gateway:8082 / biz-mock:8091）**
+
+| 命令 | 结果 |
+| --- | --- |
+| `.tools/pwsh/pwsh.exe -NoProfile -File scripts/check-ps-syntax.ps1` | EXIT 0：`SYNTAX CHECK DONE files=44 errors=0` |
+| `.tools/pwsh/pwsh.exe -NoProfile -File scripts/verify-platform-onboarding.ps1` | EXIT 0；**38.81 s**；**42 PASS / 0 FAIL / 0 SKIP**；证据 `eval/results/platform-onboarding-20261214-165848/`（`summary.json`：`head=1a13c18…`、`tenantId=T083883`、`counts={pass:42,fail:0,skip:0}`、`durationSeconds=38.76`） |
+| `git diff --check` / `git status --short` | EXIT 0 / 仅本机既有的 `mvnw.cmd`、`.mvn/wrapper/maven-wrapper.properties` 与未跟踪历史证据目录 |
+
+**恢复后聊天实测（`requests.json` / `results.json`）**
+
+| 请求 | 状态 |
+| --- | --- |
+| `POST /auth/register`（T001 新买家，重启后） | 200（令牌只留内存） |
+| `POST /api/v1/support/chat`（同一令牌） | **200**；`answer` 非空 **45 字符**；无 `tenant.catalog.unavailable`；无 `X-Fallback-Ticket` |
+| 步骤 `bizmock-recovery-chat-after-restart` | **PASS**（`AtSeconds=38.72`） |
+
+**§9.2/§9.3 契约步骤 → 脚本步骤 → 断言对照（本轮自检）**
+
+| 契约步骤 | 脚本步骤名 | 断言 |
+| --- | --- | --- |
+| §9.2-1 bootstrap + 平台登录 | `bootstrap`、`platform-login` | 201 或 409（一次性语义）；200 且 JWT `scope=PLATFORM`、无 `tid`/`cid` |
+| §9.2-2 身份边界 | `identity-boundary-anon-401`、`identity-boundary-ops-token`、`identity-boundary-platform-to-ops-401`、`identity-boundary-tenant-admin-401` | 无令牌/ops token/平台令牌调租户 ops/租户 ADMIN 调平台建店 → 401（ops 403 亦接受） |
+| §9.2-3 建店 DRAFT + 首管理员 + 目录 | `tenant-create`、`duplicate-tenant-409`、`catalog-excludes-draft` | 201 + `activation.code` + `status=DRAFT`；重复 409；公共目录不含该店 |
+| §9.2-4 弱口令/激活/登录/me | `weak-password-400`、`first-admin-activate`、`tenant-admin-login`、`admin-me-capabilities` | 400；200；200；`role=ADMIN` 且 capabilities 含 `STAFF`+`TENANTS`（本轮加强）；员工页浏览器观察在 §9.5 边界外 |
+| §9.2-5 启用与即时可见 | `tenant-enable`、`catalog-visible-within-5s`、`store-profile-db-name` | 200；≤5 s 且目录含该店（实测 1 s 级）；资料名称来自 DB |
+| §9.2-6 建坐席 | `staff-create`、`staff-activate`、`staff-login`、`staff-me-no-staff`、`staff-list-403` | 201 + `code`/`expiresAt`；激活/登录 200；`role=AGENT` 且无 `STAFF`；员工列表 403 |
+| §9.3-7 停用/恢复 | `tenant-disable`、`disabled-catalog-excludes`、`disabled-profile-404`、`disabled-chat-429`、`tenant-re-enable` | 200；目录不含；资料 404；聊天 429 且非目录 503（本轮新增）；再启用 200 |
+| §9.3-8 biz-mock 不可达 | `bizmock-unreachable-write-502`、`bizmock-unreachable-zero-side-effects`、`bizmock-recovery-next-write`（seam）、`bizmock-down-catalog-502`、`bizmock-down-profile-502`、`bizmock-down-chat-503`、`bizmock-down-chat-stream-503`、`bizmock-down-webhook-503`、`bizmock-down-email-503`、`bizmock-down-widget-503`、`bizmock-down-widget-empty`、`bizmock-restart`、**`bizmock-recovery-chat-after-restart`** | 502；平台列表零新增；seam 后 201；目录/资料 502；四入口 503 + `tenant.catalog.unavailable`（SSE 空体无 NPE）；widget 历史 EMPTY；health 200；**重启后聊天 200 + 非空 answer**（本轮新增） |
+| §9.3-9 双账本审计 | `platform-audit-ledger`、`tenant-audit-ledger` | 平台/租户账本事件齐全、actor 具名、`authenticated=true`、detail 无码/口令/令牌 |
+
+> 仍不在脚本内（§9.5 已登记）：浏览器首页/员工页人工观察（替代：前端单测 + 静态入口断言 + HTTP 读数）；
+> 多实例 ≤5 s 传播只声明不证明；DISABLED 的 5 s 窗口以停服后 6 s 取稳态读数。
+
+> Verifier 必须亲自重跑以上命令，以运行时 `git rev-parse HEAD` + `git status --short` 绑定证据；
+> 实现方贴的日志与自评不构成证据。脚本缺环境变量时 exit 2 并点名变量，口令/令牌/邀请码不写入日志。

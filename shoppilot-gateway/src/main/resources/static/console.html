@@ -300,7 +300,7 @@
 </aside>
 <script>
 const $ = (id) => document.getElementById(id);
-const state = { token: '', tenant: 'T001', customer: 'C001', conv: crypto.randomUUID(), busy: false,
+const state = { token: '', tenant: '', customer: 'C001', conv: crypto.randomUUID(), busy: false,
   // 坐席令牌（只读退款队列用）：内存一份，刷新即失效——调试台不做持久登录态
   staffToken: '', staffUser: '',
   // 故障摘要只说「已经生效」的状态，不说滑块上还没提交的草稿。
@@ -368,21 +368,14 @@ async function api(method, path, body, withAuth = true, tokenOverride = '') {
 
 // ---- 身份 ----
 async function loadTenants() {
-  const fallback = [{ tenantId: 'T001', name: '星选生活旗舰店' }, { tenantId: 'T002', name: '鲜果驿站' },
-    { tenantId: 'T003', name: '云裳服饰旗舰店' }, { tenantId: 'T004', name: '云栖酒店' }];
-  // 票 221 后 /ops/** 统一要求坐席/管理员或运维凭证。开页时手里只有买家令牌，
-  // 再打这一枪就是一条稳定 403（浏览器控制台红字会污染「页面无失败请求」断言）。
-  // 没有可用的身份时直接渲染兜底清单；坐席登录成功后会再拉一次真实清单。
-  if (!state.staffToken && !$('opsToken').value.trim()) {
-    $('tenant').innerHTML = fallback.map((t) =>
-      `<option value="${t.tenantId}">${t.tenantId} · ${t.name}</option>`).join('');
-    return;
-  }
-  const res = await api('GET', '/api/v1/support/ops/tenants', null, true, state.staffToken);
-  const list = Array.isArray(res.body) && res.body.length ? res.body : fallback;
+  // B15-SP：店铺清单只有平台目录一个写源，不再写死 T001–T004。
+  // 公共目录匿名可读；读不到就留空并提示，不拿过期清单冒充现状。
+  const res = await api('GET', '/api/v1/support/store-catalog', null, false);
+  const list = res.status === 200 && Array.isArray(res.body) ? res.body : [];
   const current = $('tenant').value;
-  $('tenant').innerHTML = list.map((t) =>
-    `<option value="${t.tenantId}">${t.tenantId} · ${t.name}</option>`).join('');
+  $('tenant').innerHTML = list.length
+    ? list.map((t) => `<option value="${t.tenantId}">${t.tenantId} · ${t.name}</option>`).join('')
+    : '<option value="">（目录不可达，无可选店铺）</option>';
   if (current && list.some((t) => t.tenantId === current)) $('tenant').value = current;
 }
 
@@ -390,6 +383,7 @@ async function login() {
   // 下拉可能还没被代理数据填上（首次签发就发生在拉取店铺清单之前），此时用默认值而不是空串：
   // 空 tenantId 签出来的 token 会让整条链路以"无租户"身份跑下去，症状是流式端点悄悄不出 done 帧。
   const tenant = $('tenant').value || state.tenant;
+  if (!tenant) { $('claims').textContent = '请先选择店铺（目录不可达时无法签发租户令牌）'; return; }
   const customer = $('customer').value.trim() || 'C001';
   const res = await api('POST', '/auth/mock-token', { tenantId: tenant, customerId: customer }, false);
   if (res.status !== 200) { $('claims').textContent = '签发失败 ' + res.status; return; }

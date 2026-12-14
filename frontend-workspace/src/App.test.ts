@@ -707,3 +707,12 @@ describe('修订发布/驳回先二次确认（B13）', () => {
     expect(source).toContain('RevisionConfirmDialog')
   })
 })
+
+describe('B15-SP 员工视图接线（只加断言）', () => {
+  it('模板包含 StaffView / ActivateAccountView 且按 staff 能力绘制', () => {
+    const source = String((App as unknown as { ssrRender?: unknown }).ssrRender)
+    expect(source).toContain('StaffView')
+    expect(source).toContain('ActivateAccountView')
+    expect(source).toMatch(/view === ["']staff["']/)
+  })
+})

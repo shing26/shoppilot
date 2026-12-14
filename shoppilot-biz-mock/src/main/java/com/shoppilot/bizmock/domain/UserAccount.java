@@ -83,6 +83,24 @@ public class UserAccount {
     @Column(name = "last_failed_at")
     private Instant lastFailedAt;
 
+    // ---- B15-SP / D3：一次性邀请激活 ----
+    /** 是否等待持有人用一次性邀请码设置口令。 */
+    @Column(name = "pending_activation", nullable = false)
+    private boolean pendingActivation;
+
+    /** 邀请码的 SHA-256 hex；明文不落库。激活成功后清空。 */
+    @Column(name = "activation_token_hash", length = 64)
+    private String activationTokenHash;
+
+    @Column(name = "activation_expires_at")
+    private Instant activationExpiresAt;
+
+    @Column(name = "activation_issued_at")
+    private Instant activationIssuedAt;
+
+    @Column(name = "activation_used_at")
+    private Instant activationUsedAt;
+
     protected UserAccount() {
     }
 
@@ -193,5 +211,52 @@ public class UserAccount {
 
     public Instant getLastFailedAt() {
         return lastFailedAt;
+    }
+
+    /** 挂上一次性邀请码（明文绝不入库，只留哈希与 TTL）。重发会覆盖旧哈希。 */
+    public void issueActivation(String tokenHash, Instant expiresAt, Instant now) {
+        this.pendingActivation = true;
+        this.activationTokenHash = tokenHash;
+        this.activationIssuedAt = now;
+        this.activationExpiresAt = expiresAt;
+        this.activationUsedAt = null;
+    }
+
+    /**
+     * 用邀请码设置口令并激活；返回 false 表示码不对或已过期（调用方据此回 400/410，码不消费）。
+     */
+    public boolean activate(String presentedHash, String newPasswordHash, Instant now) {
+        if (!pendingActivation || activationTokenHash == null || activationUsedAt != null
+                || activationExpiresAt == null || !activationExpiresAt.isAfter(now)
+                || !activationTokenHash.equals(presentedHash)) {
+            return false;
+        }
+        this.passwordHash = newPasswordHash;
+        this.passwordVersion += 1;
+        this.pendingActivation = false;
+        this.activationTokenHash = null;
+        this.activationUsedAt = now;
+        clearFailures();
+        return true;
+    }
+
+    public boolean pendingActivation() {
+        return pendingActivation;
+    }
+
+    public String getActivationTokenHash() {
+        return activationTokenHash;
+    }
+
+    public Instant getActivationExpiresAt() {
+        return activationExpiresAt;
+    }
+
+    public Instant getActivationIssuedAt() {
+        return activationIssuedAt;
+    }
+
+    public Instant getActivationUsedAt() {
+        return activationUsedAt;
     }
 }

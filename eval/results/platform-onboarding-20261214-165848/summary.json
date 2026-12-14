@@ -1,0 +1,346 @@
+{
+  "head": "1a13c180293d82c4233cfaab8348d22ea4cd5558",
+  "tenantId": "T083883",
+  "durationSeconds": 38.76,
+  "counts": {
+    "pass": 42,
+    "fail": 0,
+    "skip": 0
+  },
+  "results": [
+    {
+      "Step": "bootstrap",
+      "Status": "PASS",
+      "Detail": "HTTP 201（409=已初始化，一次性语义）",
+      "AtSeconds": 0.48
+    },
+    {
+      "Step": "platform-login",
+      "Status": "PASS",
+      "Detail": "HTTP 200；scope=PLATFORM 且无 tid/cid；令牌只留内存",
+      "AtSeconds": 0.57
+    },
+    {
+      "Step": "identity-boundary-anon-401",
+      "Status": "PASS",
+      "Detail": "HTTP 401",
+      "AtSeconds": 0.58
+    },
+    {
+      "Step": "identity-boundary-ops-token",
+      "Status": "PASS",
+      "Detail": "HTTP 401",
+      "AtSeconds": 0.59
+    },
+    {
+      "Step": "identity-boundary-platform-to-ops-401",
+      "Status": "PASS",
+      "Detail": "HTTP 401",
+      "AtSeconds": 0.6
+    },
+    {
+      "Step": "tenant-create",
+      "Status": "PASS",
+      "Detail": "HTTP 201；status=DRAFT；邀请码只留内存",
+      "AtSeconds": 0.74
+    },
+    {
+      "Step": "duplicate-tenant-409",
+      "Status": "PASS",
+      "Detail": "HTTP 409",
+      "AtSeconds": 0.75
+    },
+    {
+      "Step": "catalog-excludes-draft",
+      "Status": "PASS",
+      "Detail": "HTTP 200；DRAFT 不在目录",
+      "AtSeconds": 0.77
+    },
+    {
+      "Step": "weak-password-400",
+      "Status": "PASS",
+      "Detail": "HTTP 400；弱口令被拒",
+      "AtSeconds": 0.78
+    },
+    {
+      "Step": "first-admin-activate",
+      "Status": "PASS",
+      "Detail": "HTTP 200；首管理员已设密",
+      "AtSeconds": 0.87
+    },
+    {
+      "Step": "tenant-admin-login",
+      "Status": "PASS",
+      "Detail": "HTTP 200",
+      "AtSeconds": 0.95
+    },
+    {
+      "Step": "identity-boundary-tenant-admin-401",
+      "Status": "PASS",
+      "Detail": "HTTP 401",
+      "AtSeconds": 0.96
+    },
+    {
+      "Step": "admin-me-capabilities",
+      "Status": "PASS",
+      "Detail": "role=ADMIN；capabilities 含 STAFF/TENANTS",
+      "AtSeconds": 0.97
+    },
+    {
+      "Step": "tenant-enable",
+      "Status": "PASS",
+      "Detail": "HTTP 200",
+      "AtSeconds": 0.99
+    },
+    {
+      "Step": "catalog-visible-within-5s",
+      "Status": "PASS",
+      "Detail": "HTTP 200；耗时 1 s",
+      "AtSeconds": 1.0
+    },
+    {
+      "Step": "store-profile-db-name",
+      "Status": "PASS",
+      "Detail": "HTTP 200；name 来自 DB",
+      "AtSeconds": 1.04
+    },
+    {
+      "Step": "staff-create",
+      "Status": "PASS",
+      "Detail": "HTTP 201；邀请码只留内存；expiresAt=2026-12-21T08:58:49.576534100Z",
+      "AtSeconds": 1.11
+    },
+    {
+      "Step": "staff-activate",
+      "Status": "PASS",
+      "Detail": "HTTP 200",
+      "AtSeconds": 1.18
+    },
+    {
+      "Step": "staff-login",
+      "Status": "PASS",
+      "Detail": "HTTP 200",
+      "AtSeconds": 1.26
+    },
+    {
+      "Step": "staff-me-no-staff",
+      "Status": "PASS",
+      "Detail": "role=AGENT；capabilities 不含 STAFF",
+      "AtSeconds": 1.28
+    },
+    {
+      "Step": "staff-list-403",
+      "Status": "PASS",
+      "Detail": "HTTP 403",
+      "AtSeconds": 1.28
+    },
+    {
+      "Step": "platform-audit-ledger",
+      "Status": "PASS",
+      "Detail": "具名 actor + authenticated=true；detail 无码/口令/令牌",
+      "AtSeconds": 1.32
+    },
+    {
+      "Step": "tenant-audit-ledger",
+      "Status": "PASS",
+      "Detail": "内部 token + 租户上下文；具名 + authenticated=true；detail 无敏感值",
+      "AtSeconds": 1.38
+    },
+    {
+      "Step": "buyer-register",
+      "Status": "PASS",
+      "Detail": "HTTP 200；买家令牌只留内存",
+      "AtSeconds": 1.46
+    },
+    {
+      "Step": "tenant-disable",
+      "Status": "PASS",
+      "Detail": "HTTP 200",
+      "AtSeconds": 1.49
+    },
+    {
+      "Step": "disabled-catalog-excludes",
+      "Status": "PASS",
+      "Detail": "HTTP 200；DISABLED 不在目录",
+      "AtSeconds": 7.51
+    },
+    {
+      "Step": "disabled-profile-404",
+      "Status": "PASS",
+      "Detail": "HTTP 404",
+      "AtSeconds": 7.53
+    },
+    {
+      "Step": "disabled-chat-429",
+      "Status": "PASS",
+      "Detail": "HTTP 429（tenant.not_active；非目录 503）",
+      "AtSeconds": 7.53
+    },
+    {
+      "Step": "tenant-re-enable",
+      "Status": "PASS",
+      "Detail": "HTTP 200；恢复 ACTIVE",
+      "AtSeconds": 7.56
+    },
+    {
+      "Step": "bizmock-unreachable-write-502",
+      "Status": "PASS",
+      "Detail": "HTTP 502（seam）；无新增租户",
+      "AtSeconds": 7.64
+    },
+    {
+      "Step": "bizmock-unreachable-zero-side-effects",
+      "Status": "PASS",
+      "Detail": "平台列表无误建租户",
+      "AtSeconds": 7.65
+    },
+    {
+      "Step": "bizmock-recovery-next-write",
+      "Status": "PASS",
+      "Detail": "HTTP 201；恢复后下一次成功",
+      "AtSeconds": 7.74
+    },
+    {
+      "Step": "bizmock-down-catalog-502",
+      "Status": "PASS",
+      "Detail": "HTTP 502",
+      "AtSeconds": 16.43
+    },
+    {
+      "Step": "bizmock-down-profile-502",
+      "Status": "PASS",
+      "Detail": "HTTP 502",
+      "AtSeconds": 16.44
+    },
+    {
+      "Step": "bizmock-down-chat-503",
+      "Status": "PASS",
+      "Detail": "HTTP 503；含 tenant.catalog.unavailable；无 X-Fallback-Ticket/Retry-After",
+      "AtSeconds": 16.46
+    },
+    {
+      "Step": "bizmock-down-chat-stream-503",
+      "Status": "PASS",
+      "Detail": "HTTP 503；SSE 空体；无 NPE/无 500",
+      "AtSeconds": 16.47
+    },
+    {
+      "Step": "bizmock-down-webhook-503",
+      "Status": "PASS",
+      "Detail": "HTTP 503；响应体含 tenant.catalog.unavailable",
+      "AtSeconds": 16.48
+    },
+    {
+      "Step": "bizmock-down-email-503",
+      "Status": "PASS",
+      "Detail": "HTTP 503；响应体含 tenant.catalog.unavailable",
+      "AtSeconds": 16.5
+    },
+    {
+      "Step": "bizmock-down-widget-503",
+      "Status": "PASS",
+      "Detail": "HTTP 503；响应体含 tenant.catalog.unavailable（visitor=demo-visitor-T083883）",
+      "AtSeconds": 16.5
+    },
+    {
+      "Step": "bizmock-down-widget-empty",
+      "Status": "PASS",
+      "Detail": "HTTP 200；status=EMPTY；零会话/零消息",
+      "AtSeconds": 16.51
+    },
+    {
+      "Step": "bizmock-restart",
+      "Status": "PASS",
+      "Detail": "HTTP 200；演示进程已恢复",
+      "AtSeconds": 38.26
+    },
+    {
+      "Step": "bizmock-recovery-chat-after-restart",
+      "Status": "PASS",
+      "Detail": "HTTP 200；answer 非空（45 字符）；无 tenant.catalog.unavailable/降级工单",
+      "AtSeconds": 38.72
+    }
+  ],
+  "auditEvents": [
+    {
+      "Ledger": "platform",
+      "Action": "PLATFORM_TENANT_ACTIVATED",
+      "Actor": "verifyop",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "platform",
+      "Action": "PLATFORM_TENANT_CREATED",
+      "Actor": "verifyop",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "platform",
+      "Action": "PLATFORM_LOGIN_SUCCEEDED",
+      "Actor": "verifyop",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "platform",
+      "Action": "PLATFORM_OPERATOR_BOOTSTRAPPED",
+      "Actor": "verifyop",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "tenant",
+      "Action": "identity.login.succeeded",
+      "Actor": "agent-T083883",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "tenant",
+      "Action": "IDENTITY_ACCOUNT_ACTIVATED",
+      "Actor": "agent-T083883",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "tenant",
+      "Action": "IDENTITY_ACCOUNT_CREATED",
+      "Actor": "admin-T083883",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "tenant",
+      "Action": "TENANT_ACTIVATED",
+      "Actor": "verifyop",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "tenant",
+      "Action": "identity.login.succeeded",
+      "Actor": "admin-T083883",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "tenant",
+      "Action": "IDENTITY_ACCOUNT_ACTIVATED",
+      "Actor": "admin-T083883",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "tenant",
+      "Action": "IDENTITY_ACCOUNT_CREATED",
+      "Actor": "verifyop",
+      "Authenticated": true
+    },
+    {
+      "Ledger": "tenant",
+      "Action": "TENANT_CREATED",
+      "Actor": "verifyop",
+      "Authenticated": true
+    }
+  ],
+  "boundaries": [
+    "单实例 + 本机栈；多实例只声明 ≤TTL。",
+    "平台令牌无 refresh（15 分钟过期重登）；真实邮件/短信投递、平台账号自助注册/审计大屏、多店铺、SP-CH、租户删除不在本轮。",
+    "唯一租户号，不手工 SQL 清理；失败路径无法执行时显式 skip，不写成 pass。",
+    "浏览器首页/员工页人工观察不在脚本内；替代验证：JS 单测 + 静态入口断言 + 目录/资料 HTTP 读数。",
+    "biz-mock 真实停服导致平台进程缓存尚未过期时的 5s 窗口由 JVM 测试覆盖；脚本停服后等待 >5s 取稳态读数。",
+    "真实停服重启后 H2 内存库被清空（演示租户随之消失），「恢复后下一次聊天成功」以 T001 新买家注册后实测。"
+  ]
+}

@@ -22,6 +22,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { view: 'quality', label: '编排质量', capability: 'quality', group: 'insight' },
   { view: 'channels', label: '渠道连接', capability: 'channels', group: 'insight' },
   { view: 'operations', label: '运营', capability: 'operations', group: 'ops' },
+  { view: 'staff', label: '员工与坐席', capability: 'staff', group: 'ops' },
 ]
 
 const AGENT_CAPABILITIES: readonly Capability[] = [
@@ -39,7 +40,7 @@ const ADMIN_CAPABILITIES: readonly Capability[] = [
   'tenants',
 ]
 
-const KNOWN_CAPABILITIES: readonly Capability[] = ADMIN_CAPABILITIES
+const KNOWN_CAPABILITIES: readonly Capability[] = [...ADMIN_CAPABILITIES, 'staff']
 
 export function hasCapability(
   capabilities: readonly string[] | undefined | null,

@@ -1,5 +1,6 @@
 package com.shoppilot.gateway.web;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shoppilot.gateway.agent.AgentResult;
 import com.shoppilot.gateway.agent.AgentStateMachine;
 import com.shoppilot.gateway.agent.EventSink;
@@ -42,6 +43,8 @@ public class ChannelController {
     private final EmailReceiptWriter receiptWriter;
     private final WebhookAdapter webhookAdapter;
     private final EmailAdapter emailAdapter;
+    /** 目录不可达的错误体沿用 ADR 0028 的唯一形状；writer 无状态，从本地 mapper 构造。 */
+    private final ApiErrorWriter errors = new ApiErrorWriter(new ObjectMapper());
 
     public ChannelController(AgentStateMachine agent, ChatAdmission admission, FeedbackService feedbackService,
                              EmailReceiptWriter receiptWriter, WebhookAdapter webhookAdapter,
@@ -56,9 +59,9 @@ public class ChannelController {
 
     /** app / miniapp / webhook 三个标签共用 webhook 形态（通用 HTTP JSON 入口，无流式）。 */
     @PostMapping("/webhook/{channel}")
-    public ResponseEntity<ChannelResponse> webhook(@PathVariable String channel,
-                                                   @RequestBody Map<String, Object> body,
-                                                   HttpServletRequest request) {
+    public ResponseEntity<?> webhook(@PathVariable String channel,
+                                     @RequestBody Map<String, Object> body,
+                                     HttpServletRequest request) {
         Channel tag = Channel.fromPath(channel);
         if (tag == null || tag == Channel.WEB || tag == Channel.EMAIL) {
             return ResponseEntity.badRequest().body(ChannelResponse.rejected(channel, "渠道仅支持 app / miniapp / webhook"));
@@ -68,13 +71,13 @@ public class ChannelController {
 
     /** 邮件渠道：全链路 + 回执工单（ADR 0035；判据「email 全链路落工单」）。 */
     @PostMapping("/email")
-    public ResponseEntity<ChannelResponse> email(@RequestBody Map<String, Object> body,
-                                                 HttpServletRequest request) {
+    public ResponseEntity<?> email(@RequestBody Map<String, Object> body,
+                                   HttpServletRequest request) {
         return handle(Channel.EMAIL, emailAdapter, body, request, true);
     }
 
-    private ResponseEntity<ChannelResponse> handle(Channel tag, ChannelAdapter adapter, Map<String, Object> body,
-                                                   HttpServletRequest request, boolean receipt) {
+    private ResponseEntity<?> handle(Channel tag, ChannelAdapter adapter, Map<String, Object> body,
+                                     HttpServletRequest request, boolean receipt) {
         ChannelContext.set(tag);
         try {
             ChannelAdapter.NormalizedChat inbound;
@@ -98,6 +101,11 @@ public class ChannelController {
             }
             ChatAdmission.Guard guard = admission.check(request, inbound.query());
             if (!guard.allowed()) {
+                // AC7：目录不可达与限流语义不同，503 + 理由码；不建会话/工单、无 Retry-After。
+                if (ChatAdmission.CATALOG_UNAVAILABLE.equals(guard.catalogRejection())) {
+                    return errors.entity(HttpStatus.SERVICE_UNAVAILABLE.value(),
+                            ChatAdmission.CATALOG_UNAVAILABLE, "店铺目录暂时不可用，请稍后再试");
+                }
                 // 与同步端点同语义的 429，回包体带渠道与工单号；Retry-After 供调用方退避
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         .header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, guard.retryAfterMs() / 1000)))

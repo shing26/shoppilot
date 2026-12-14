@@ -49,6 +49,18 @@ public class RateLimitService {
     private final Map<String, Long> appliedRates = new ConcurrentHashMap<>();
     private final Map<String, Counter> rejections = new ConcurrentHashMap<>();
 
+    /**
+     * B15-SP / D2-A：店铺配额改从唯一写源的目录读（5s TTL，写后失效）。
+     * 可选注入：既有测试直接 new 本类时不注入，行为与旧版逐字一致；
+     * 目录不可达时保留默认 QPS 回退（明确记录的降载例外，不是「该店 ACTIVE」的授权证据）。
+     */
+    private com.shoppilot.gateway.tenant.TenantCatalogClient catalog;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCatalog(com.shoppilot.gateway.tenant.TenantCatalogClient catalog) {
+        this.catalog = catalog;
+    }
+
     public RateLimitService(RedissonClient redisson, HttpClient http, ObjectMapper mapper,
                             GatewayProperties properties, MeterRegistry registry) {
         this.redisson = redisson;
@@ -153,6 +165,17 @@ public class RateLimitService {
     }
 
     private long fetchTenantQuota(String tenantId) {
+        // D2-A：生产路径优先走 5s 目录（与店铺存在性/资料同一写源）；目录不可达回默认 QPS（降载例外）。
+        if (catalog != null) {
+            try {
+                return catalog.any(tenantId)
+                        .map(t -> (long) t.rateLimitQps())
+                        .orElse(config.defaultTenantQps());
+            } catch (RuntimeException unavailable) {
+                log.debug("店铺目录不可达，配额用默认回退（降载例外）: {}", tenantId);
+                return config.defaultTenantQps();
+            }
+        }
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(bizMockBase + "/api/admin/tenants"))
                     .timeout(Duration.ofSeconds(2))

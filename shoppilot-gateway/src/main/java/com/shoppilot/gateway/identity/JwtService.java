@@ -116,6 +116,10 @@ public class JwtService {
             if (type != null && !"access".equals(type)) {
                 return Optional.empty();
             }
+            // B15-SP：平台令牌带 scope=PLATFORM，租户验签必须显式拒绝，防两类令牌被交叉接受。
+            if ("PLATFORM".equals(claims.get("scope", String.class))) {
+                return Optional.empty();
+            }
             String tenantId = claims.get("tid", String.class);
             String customerId = claims.get("cid", String.class);
             if (tenantId == null || tenantId.isBlank()) {
@@ -145,6 +149,56 @@ public class JwtService {
             // 认不出来的角色按最低权限解释，而不是拒签：令牌是本服务自己签的，
             // 出现这种值只可能是手工构造，而手工构造的人已经有签名密钥了。
             return UserRole.BUYER;
+        }
+    }
+
+    // ---- B15-SP / ADR 0093：平台令牌分轨（与租户令牌不可互换，同一签名密钥，不新增依赖） ----
+
+    /** 平台令牌：15 分钟 access，scope=PLATFORM，无 tid/cid；过期重新登录，无 refresh。 */
+    public String issuePlatform(String operatorId, String username, int passwordVersion) {
+        return issuePlatform(operatorId, username, passwordVersion, ttl);
+    }
+
+    /** 测试缝：签发指定有效期的平台令牌，用于验证过期即拒。 */
+    public String issuePlatform(String operatorId, String username, int passwordVersion, Duration lifetime) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .subject(operatorId)
+                .claim("typ", "access")
+                .claim("scope", "PLATFORM")
+                .claim("sub", operatorId)
+                .claim("usr", username)
+                .claim("pv", passwordVersion)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(lifetime)))
+                .signWith(key)
+                .compact();
+    }
+
+    /** 平台验签：只认 scope=PLATFORM 且带 sub/usr 的令牌；租户令牌（无 scope）显式拒绝。 */
+    public Optional<PlatformContext.Identity> verifyPlatform(String token, String conversationId) {
+        try {
+            Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            String type = claims.get("typ", String.class);
+            if (type != null && !"access".equals(type)) {
+                return Optional.empty();
+            }
+            if (!"PLATFORM".equals(claims.get("scope", String.class))) {
+                return Optional.empty();
+            }
+            String operatorId = claims.get("sub", String.class);
+            String username = claims.get("usr", String.class);
+            if (operatorId == null || operatorId.isBlank() || username == null || username.isBlank()) {
+                return Optional.empty();
+            }
+            // 平台令牌绝不能夹带租户坐标：一旦出现就是签发侧被污染，直接拒收。
+            if (claims.get("tid", String.class) != null || claims.get("cid", String.class) != null) {
+                return Optional.empty();
+            }
+            int pv = claims.get("pv", Integer.class) == null ? 0 : claims.get("pv", Integer.class);
+            return Optional.of(new PlatformContext.Identity(operatorId, username, conversationId, pv));
+        } catch (JwtException | IllegalArgumentException malformedOrExpired) {
+            return Optional.empty();
         }
     }
 

@@ -1,0 +1,549 @@
+[
+  {
+    "Step": "bootstrap",
+    "Method": "POST",
+    "Path": "/auth/platform-bootstrap",
+    "Status": 201,
+    "BodyKeys": [
+      "id",
+      "username",
+      "displayName",
+      "status",
+      "passwordVersion",
+      "createdAt",
+      "updatedAt"
+    ],
+    "AtSeconds": 0.33
+  },
+  {
+    "Step": "platform-login",
+    "Method": "POST",
+    "Path": "/auth/platform/login",
+    "Status": 200,
+    "BodyKeys": [
+      "token",
+      "operatorId",
+      "username",
+      "scope",
+      "expiresInSeconds"
+    ],
+    "AtSeconds": 0.49
+  },
+  {
+    "Step": "identity-boundary-anon",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants",
+    "Status": 401,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 0.58
+  },
+  {
+    "Step": "identity-boundary-ops-token",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants",
+    "Status": 401,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 0.59
+  },
+  {
+    "Step": "identity-boundary-platform-to-ops",
+    "Method": "GET",
+    "Path": "/api/v1/support/ops/tenants",
+    "Status": 401,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 0.59
+  },
+  {
+    "Step": "tenant-create",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants",
+    "Status": 201,
+    "BodyKeys": [
+      "tenantId",
+      "name",
+      "domain",
+      "status",
+      "rateLimitQps",
+      "business",
+      "guarantees",
+      "updatedAt",
+      "activation"
+    ],
+    "AtSeconds": 0.6
+  },
+  {
+    "Step": "duplicate-tenant",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants",
+    "Status": 409,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 0.76
+  },
+  {
+    "Step": "catalog-before-enable",
+    "Method": "GET",
+    "Path": "/api/v1/support/store-catalog",
+    "Status": 200,
+    "BodyKeys": [
+      "Length",
+      "LongLength",
+      "Rank",
+      "SyncRoot",
+      "IsReadOnly",
+      "IsFixedSize",
+      "IsSynchronized",
+      "Count"
+    ],
+    "AtSeconds": 0.77
+  },
+  {
+    "Step": "weak-password-400",
+    "Method": "POST",
+    "Path": "/auth/activate",
+    "Status": 400,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 0.79
+  },
+  {
+    "Step": "first-admin-activate",
+    "Method": "POST",
+    "Path": "/auth/activate",
+    "Status": 200,
+    "BodyKeys": [
+      "accountId",
+      "tenantId",
+      "username",
+      "role",
+      "displayName",
+      "active",
+      "pendingActivation"
+    ],
+    "AtSeconds": 0.81
+  },
+  {
+    "Step": "tenant-admin-login",
+    "Method": "POST",
+    "Path": "/auth/login",
+    "Status": 200,
+    "BodyKeys": [
+      "token",
+      "accountId",
+      "username",
+      "tenantId",
+      "customerId",
+      "role",
+      "capabilities",
+      "displayName",
+      "expiresInSeconds",
+      "refreshExpiresInSeconds"
+    ],
+    "AtSeconds": 0.89
+  },
+  {
+    "Step": "identity-boundary-tenant-admin",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants",
+    "Status": 401,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 0.99
+  },
+  {
+    "Step": "admin-me",
+    "Method": "GET",
+    "Path": "/auth/me",
+    "Status": 200,
+    "BodyKeys": [
+      "tenantId",
+      "customerId",
+      "accountId",
+      "role",
+      "capabilities"
+    ],
+    "AtSeconds": 1.0
+  },
+  {
+    "Step": "tenant-enable",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants/T009522/status",
+    "Status": 200,
+    "BodyKeys": [
+      "tenantId",
+      "name",
+      "domain",
+      "status",
+      "rateLimitQps",
+      "business",
+      "guarantees",
+      "updatedAt",
+      "activation"
+    ],
+    "AtSeconds": 1.01
+  },
+  {
+    "Step": "catalog-visible-poll",
+    "Method": "GET",
+    "Path": "/api/v1/support/store-catalog",
+    "Status": 200,
+    "BodyKeys": [
+      "Length",
+      "LongLength",
+      "Rank",
+      "SyncRoot",
+      "IsReadOnly",
+      "IsFixedSize",
+      "IsSynchronized",
+      "Count"
+    ],
+    "AtSeconds": 1.03
+  },
+  {
+    "Step": "store-profile-db-name",
+    "Method": "GET",
+    "Path": "/api/v1/support/store-profile",
+    "Status": 200,
+    "BodyKeys": [
+      "tenantId",
+      "name",
+      "business",
+      "guarantees"
+    ],
+    "AtSeconds": 1.04
+  },
+  {
+    "Step": "staff-create",
+    "Method": "POST",
+    "Path": "/auth/accounts",
+    "Status": 201,
+    "BodyKeys": [
+      "accountId",
+      "tenantId",
+      "username",
+      "role",
+      "displayName",
+      "active",
+      "pendingActivation",
+      "code",
+      "expiresAt"
+    ],
+    "AtSeconds": 1.06
+  },
+  {
+    "Step": "staff-activate",
+    "Method": "POST",
+    "Path": "/auth/activate",
+    "Status": 200,
+    "BodyKeys": [
+      "accountId",
+      "tenantId",
+      "username",
+      "role",
+      "displayName",
+      "active",
+      "pendingActivation"
+    ],
+    "AtSeconds": 1.13
+  },
+  {
+    "Step": "staff-login",
+    "Method": "POST",
+    "Path": "/auth/login",
+    "Status": 200,
+    "BodyKeys": [
+      "token",
+      "accountId",
+      "username",
+      "tenantId",
+      "customerId",
+      "role",
+      "capabilities",
+      "displayName",
+      "expiresInSeconds",
+      "refreshExpiresInSeconds"
+    ],
+    "AtSeconds": 1.21
+  },
+  {
+    "Step": "staff-me",
+    "Method": "GET",
+    "Path": "/auth/me",
+    "Status": 200,
+    "BodyKeys": [
+      "tenantId",
+      "customerId",
+      "accountId",
+      "role",
+      "capabilities"
+    ],
+    "AtSeconds": 1.3
+  },
+  {
+    "Step": "staff-list-403",
+    "Method": "GET",
+    "Path": "/auth/accounts",
+    "Status": 403,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 1.31
+  },
+  {
+    "Step": "platform-audit",
+    "Method": "GET",
+    "Path": "/api/v1/support/platform/audit?limit=50",
+    "Status": 200,
+    "BodyKeys": [
+      "Length",
+      "LongLength",
+      "Rank",
+      "SyncRoot",
+      "IsReadOnly",
+      "IsFixedSize",
+      "IsSynchronized",
+      "Count"
+    ],
+    "AtSeconds": 1.32
+  },
+  {
+    "Step": "tenant-disable",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants/T009522/status",
+    "Status": 200,
+    "BodyKeys": [
+      "tenantId",
+      "name",
+      "domain",
+      "status",
+      "rateLimitQps",
+      "business",
+      "guarantees",
+      "updatedAt",
+      "activation"
+    ],
+    "AtSeconds": 1.41
+  },
+  {
+    "Step": "disabled-catalog",
+    "Method": "GET",
+    "Path": "/api/v1/support/store-catalog",
+    "Status": 200,
+    "BodyKeys": [
+      "Length",
+      "LongLength",
+      "Rank",
+      "SyncRoot",
+      "IsReadOnly",
+      "IsFixedSize",
+      "IsSynchronized",
+      "Count"
+    ],
+    "AtSeconds": 7.43
+  },
+  {
+    "Step": "disabled-profile",
+    "Method": "GET",
+    "Path": "/api/v1/support/store-profile",
+    "Status": 404,
+    "BodyKeys": null,
+    "AtSeconds": 7.45
+  },
+  {
+    "Step": "tenant-re-enable",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants/T009522/status",
+    "Status": 200,
+    "BodyKeys": [
+      "tenantId",
+      "name",
+      "domain",
+      "status",
+      "rateLimitQps",
+      "business",
+      "guarantees",
+      "updatedAt",
+      "activation"
+    ],
+    "AtSeconds": 7.46
+  },
+  {
+    "Step": "buyer-register",
+    "Method": "POST",
+    "Path": "/auth/register",
+    "Status": 200,
+    "BodyKeys": [
+      "token",
+      "accountId",
+      "username",
+      "tenantId",
+      "customerId",
+      "role",
+      "capabilities",
+      "displayName",
+      "expiresInSeconds",
+      "refreshExpiresInSeconds"
+    ],
+    "AtSeconds": 7.49
+  },
+  {
+    "Step": "bizmock-unreachable-write",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants/fail",
+    "Status": 502,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 7.57
+  },
+  {
+    "Step": "zero-side-effects-list",
+    "Method": "GET",
+    "Path": "/api/v1/support/platform/tenants",
+    "Status": 200,
+    "BodyKeys": [
+      "Length",
+      "LongLength",
+      "Rank",
+      "SyncRoot",
+      "IsReadOnly",
+      "IsFixedSize",
+      "IsSynchronized",
+      "Count"
+    ],
+    "AtSeconds": 7.65
+  },
+  {
+    "Step": "bizmock-recovery-write",
+    "Method": "POST",
+    "Path": "/api/v1/support/platform/tenants",
+    "Status": 201,
+    "BodyKeys": [
+      "tenantId",
+      "name",
+      "domain",
+      "status",
+      "rateLimitQps",
+      "business",
+      "guarantees",
+      "updatedAt",
+      "activation"
+    ],
+    "AtSeconds": 7.66
+  },
+  {
+    "Step": "bizmock-down-catalog",
+    "Method": "GET",
+    "Path": "/api/v1/support/store-catalog",
+    "Status": 502,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 16.33
+  },
+  {
+    "Step": "bizmock-down-profile",
+    "Method": "GET",
+    "Path": "/api/v1/support/store-profile",
+    "Status": 502,
+    "BodyKeys": [
+      "message",
+      "code"
+    ],
+    "AtSeconds": 16.35
+  },
+  {
+    "Step": "bizmock-down-chat",
+    "Method": "POST",
+    "Path": "/api/v1/support/chat",
+    "Status": 503,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 16.36
+  },
+  {
+    "Step": "bizmock-down-chat-stream",
+    "Method": "POST",
+    "Path": "/api/v1/support/chat/stream",
+    "Status": 503,
+    "BodyKeys": null,
+    "AtSeconds": 16.39
+  },
+  {
+    "Step": "bizmock-down-webhook",
+    "Method": "POST",
+    "Path": "/api/v1/support/webhook/webhook",
+    "Status": 503,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 16.4
+  },
+  {
+    "Step": "bizmock-down-email",
+    "Method": "POST",
+    "Path": "/api/v1/support/email",
+    "Status": 503,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 16.41
+  },
+  {
+    "Step": "bizmock-down-widget",
+    "Method": "POST",
+    "Path": "/api/v1/widget/chat",
+    "Status": 503,
+    "BodyKeys": [
+      "code",
+      "message",
+      "traceId"
+    ],
+    "AtSeconds": 16.42
+  },
+  {
+    "Step": "bizmock-down-widget-history",
+    "Method": "GET",
+    "Path": "/api/v1/widget/chat/demo-visitor-T009522",
+    "Status": 200,
+    "BodyKeys": [
+      "messages",
+      "status"
+    ],
+    "AtSeconds": 16.43
+  }
+]

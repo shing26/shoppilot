@@ -37,4 +37,19 @@ public final class AuditActions {
 
     /** 没有真人操作时的操作人占位值。与「匿名」区别开：它说明是系统动作，不是缺了操作人。 */
     public static final String SYSTEM_ACTOR = "system";
+
+    // ---- B15-SP / ADR 0093 平台开通链：只加常量，既有值一字不动 ----
+    public static final String PLATFORM_OPERATOR_BOOTSTRAPPED = "PLATFORM_OPERATOR_BOOTSTRAPPED";
+    public static final String PLATFORM_LOGIN_SUCCEEDED = "PLATFORM_LOGIN_SUCCEEDED";
+    public static final String PLATFORM_OPERATOR_STATUS_CHANGED = "PLATFORM_OPERATOR_STATUS_CHANGED";
+    public static final String PLATFORM_OPERATOR_PASSWORD_CHANGED = "PLATFORM_OPERATOR_PASSWORD_CHANGED";
+    public static final String PLATFORM_TENANT_CREATED = "PLATFORM_TENANT_CREATED";
+    public static final String PLATFORM_TENANT_ACTIVATED = "PLATFORM_TENANT_ACTIVATED";
+    public static final String PLATFORM_TENANT_DISABLED = "PLATFORM_TENANT_DISABLED";
+    public static final String TENANT_CREATED = "TENANT_CREATED";
+    public static final String TENANT_ACTIVATED = "TENANT_ACTIVATED";
+    public static final String TENANT_DISABLED = "TENANT_DISABLED";
+    public static final String IDENTITY_ACCOUNT_CREATED = "IDENTITY_ACCOUNT_CREATED";
+    public static final String IDENTITY_ACCOUNT_ACTIVATED = "IDENTITY_ACCOUNT_ACTIVATED";
+    public static final String IDENTITY_ACCOUNT_ACTIVATION_REISSUED = "IDENTITY_ACCOUNT_ACTIVATION_REISSUED";
 }

@@ -36,4 +36,12 @@ class IdentityArchitectureTest {
             .should().dependOnClassesThat().haveFullyQualifiedName("com.shoppilot.gateway.cache.L1Cache")
             .orShould().dependOnClassesThat().haveFullyQualifiedName("com.shoppilot.gateway.cache.L2SemanticCache")
             .because("缓存读写必须经 CacheService，否则准入判定会被绕过");
+
+    /** B15-SP / ADR 0093 / AC13：平台身份与租户身份同族，只能经 PlatformContext 流动。 */
+    @ArchTest
+    static final ArchRule platformIdentityOnlyThroughPlatformContext = noClasses()
+            .that().resideOutsideOfPackages("com.shoppilot.gateway.identity..", "com.shoppilot.gateway.web..")
+            .should().dependOnClassesThat().haveFullyQualifiedName(
+                    "com.shoppilot.gateway.identity.PlatformContext")
+            .because("平台身份只属于 identity/web 包：业务侧不得绕过 PlatformContext 自行取平台身份");
 }

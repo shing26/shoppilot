@@ -42,6 +42,14 @@ class StaticEntryExemptionTest {
     }
 
     @Test
+    @DisplayName("B15-SP：平台入口与公共店铺目录匿名放行")
+    void platformEntryAndPublicCatalogAreExempt() throws Exception {
+        assertThat(exempted("/platform/")).isTrue();
+        assertThat(exempted("/platform/index.html")).isTrue();
+        assertThat(exempted("/api/v1/support/store-catalog")).isTrue();
+    }
+
+    @Test
     @DisplayName("登录面与健康检查放行")
     void authAndHealthAreExempt() throws Exception {
         assertThat(exempted("/auth/login")).isTrue();

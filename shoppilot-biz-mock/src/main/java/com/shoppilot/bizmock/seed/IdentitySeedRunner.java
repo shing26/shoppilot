@@ -41,6 +41,12 @@ public class IdentitySeedRunner implements ApplicationRunner {
     /** 演示买家的业务主体，与 SeedRunner 的 {@code DEMO_CUSTOMER} 同值。 */
     private static final String DEMO_BUYER_SUBJECT = "C001";
 
+    /**
+     * B15-SP / ADR 0093 R5：只对演示白名单播种共享演示账号。
+     * T004（酒店）与平台新建租户不获得共享 buyer/agent/admin 账号，否则首管理员与具名审计失真。
+     */
+    private static final java.util.Set<String> DEMO_TENANTS = java.util.Set.of("T001", "T002", "T003");
+
     private final TenantRepository tenants;
     private final IdentityService identity;
     private final TransactionTemplate transactionTemplate;
@@ -63,7 +69,8 @@ public class IdentitySeedRunner implements ApplicationRunner {
         }
         int created = 0;
         try {
-            List<String> tenantIds = tenants.findAll().stream().map(t -> t.getId()).sorted().toList();
+            List<String> tenantIds = tenants.findAll().stream().map(t -> t.getId())
+                    .filter(DEMO_TENANTS::contains).sorted().toList();
             for (String tenantId : tenantIds) {
                 TenantContextHolder.set(tenantId, null);
                 created += seedOneTenant(tenantId) ? 3 : 0;

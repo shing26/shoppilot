@@ -85,3 +85,42 @@ python scripts/demo.py --prebuilt
 - 容器档一键体验买家/坐席：`SHOPPILOT_IDENTITY_DEMO_LOGIN_ENABLED=true`；只在网关端口绑 `127.0.0.1` 的演示栈使用，生产保持 false。
 - 网关与中间件端口只发布到宿主回环；不要改成 0.0.0.0 对外。
 - 资金动作（退款放行/驳回）只接受已验签坐席账号。
+
+## 7. 平台入驻入口（B15-SP / 票 248 / ADR 0093）
+
+平台运营者与店铺/租户分域：平台是运营方，**不是租户**，平台账号不是第四个 `UserRole`。
+平台页、平台令牌与租户令牌分轨，调错路径即 401。
+
+**入口**
+
+| 入口 | 用途 |
+| --- | --- |
+| `/platform/`（及 `/platform`） | 平台页静态入口，匿名可加载；页内是**平台账号登录表单**（operator 用户名 + 口令），不是 ops token 输入框。令牌只放内存 |
+| `POST /auth/platform-bootstrap` | **一次性**建首个具名平台账号：仅在 `platform_operators` 表为空时可用，带 `X-Ops-Token` 头，口令由调用方提供；表非空后恒 409。ops token **不得**用于任何平台业务写 |
+| `POST /auth/platform/login` | 平台账号用户名 + 口令换平台令牌（`scope=PLATFORM`、无 `tid`/`cid`） |
+| `/api/v1/support/platform/**` | 平台业务端点（列店/建店/启停/重发邀请码/审计），只认平台令牌；租户 JWT 与 ops token 调这里即 401/403 |
+
+**环境变量**（从 shell 或 `.env` 读取；**不要把真实口令/令牌写进仓库或文档**）
+
+- `SHOPPILOT_OPS_TOKEN`：仅用于一次性 bootstrap 的 `X-Ops-Token`。
+- `SHOPPILOT_PLATFORM_USER`：首个平台 operator 的用户名。
+- `SHOPPILOT_PLATFORM_PASSWORD`：该 operator 的登录口令（调用方提供，BCrypt 入库，仓库无默认口令）。
+- `SHOPPILOT_DEMO_NEW_PASSWORD`：演示用首管理员/坐席通过一次性邀请码设置的新口令。
+
+**平台令牌生命周期**：15 分钟 access，过期重新登录，**没有 refresh**；网关每请求经
+`PlatformOperatorClient` 校验 operator `status=ACTIVE` 且令牌 `pv` 等于服务端 `password_version`，
+状态/版本短 TTL 缓存 ≤5 秒——所以**停用或改密后旧令牌最多 5 秒仍可用**，这不是瞬时吊销。
+
+**目录可见性与 fail-closed**：建店默认 `DRAFT`，置 `ACTIVE` 后首页/公共目录同实例立刻可见、跨实例
+≤5 秒。biz-mock 不可达时：平台写/公共目录/店铺资料均 502，新买家会话 503 `tenant.catalog.unavailable`，
+限流走默认 QPS 回退（降载例外，不是「该店 ACTIVE」的授权证据）。这是 ADR 0093 / owner D2 已接受的取舍，
+不要改回静态 fail-open。
+
+**验证脚本**（栈已起时）：
+
+```powershell
+pwsh -NoProfile -File scripts/verify-platform-onboarding.ps1
+```
+
+脚本从上述环境变量取值，缺变量 exit 2 并点名；证据落 `eval/results/platform-onboarding-<stamp>/`。
+PowerShell 语法检查用 `pwsh -NoProfile -File scripts/check-ps-syntax.ps1`（本机 PATH 无 pwsh 时用仓库内便携 7）。
