@@ -1,0 +1,74 @@
+[
+  {
+    "Ledger": "platform",
+    "Action": "PLATFORM_TENANT_ACTIVATED",
+    "Actor": "verifyop",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "platform",
+    "Action": "PLATFORM_TENANT_CREATED",
+    "Actor": "verifyop",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "platform",
+    "Action": "PLATFORM_LOGIN_SUCCEEDED",
+    "Actor": "verifyop",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "platform",
+    "Action": "PLATFORM_OPERATOR_BOOTSTRAPPED",
+    "Actor": "verifyop",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "tenant",
+    "Action": "identity.login.succeeded",
+    "Actor": "agent-T083883",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "tenant",
+    "Action": "IDENTITY_ACCOUNT_ACTIVATED",
+    "Actor": "agent-T083883",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "tenant",
+    "Action": "IDENTITY_ACCOUNT_CREATED",
+    "Actor": "admin-T083883",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "tenant",
+    "Action": "TENANT_ACTIVATED",
+    "Actor": "verifyop",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "tenant",
+    "Action": "identity.login.succeeded",
+    "Actor": "admin-T083883",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "tenant",
+    "Action": "IDENTITY_ACCOUNT_ACTIVATED",
+    "Actor": "admin-T083883",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "tenant",
+    "Action": "IDENTITY_ACCOUNT_CREATED",
+    "Actor": "verifyop",
+    "Authenticated": true
+  },
+  {
+    "Ledger": "tenant",
+    "Action": "TENANT_CREATED",
+    "Actor": "verifyop",
+    "Authenticated": true
+  }
+]
