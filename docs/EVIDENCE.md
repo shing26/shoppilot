@@ -1075,16 +1075,16 @@ git status --short
 | `python scripts/verify_doc_truth.py` | EXIT 0：`文档真值 OK：1078 tests / 189 suites；README badge、复现段、CI 段、TUNING_PLAN、STATUS 与产物一致` |
 | `python scripts/check_doc_links.py` | EXIT 0：`DOC LINKS OK files=131 local_links=301` |
 | `python scripts/verify_onepager.py` | EXIT 0：`ONEPAGER GATE OK failures=0` |
-| `python scripts/check_coverage.py` | 实现轮最后一轮：**FAIL**（tool-api LINE 39.00% < 40.00% 门槛）；补测进行中，见下方未达成 |
+| `python scripts/check_coverage.py` | EXIT 0：`COVERAGE OK modules=4`（`PlatformOnboardingDtoTest` 补测后 tool-api LINE 46.72% ≥ 40.00% 门槛；门槛零改动） |
 | `frontend-workspace`: `npm ci` / `typecheck` / `test -- --run` / `build` | 全绿；15 files / 97 tests；`static/workspace/**` 重新生成并提交 |
 | `frontend-buyer`: `npm ci` / `typecheck` / `test -- --run` / `build` | 全绿；10 files / 102 tests；`static/buyer/**` 字节未变 |
-| `pwsh -NoProfile -File scripts/check-ps-syntax.ps1` | **SKIP_ENV**：本机无 `pwsh`（PowerShell 7），只有 Windows PowerShell 5.1；5.1 按 ANSI 解析 UTF-8 脚本，既有 40+ 脚本报 146 条假语法错。新增 `scripts/verify-platform-onboarding.ps1` 单独经 5.1 `Parser::ParseFile` 校验 **SYNTAX OK**（文件带 UTF-8 BOM）；该脚本本身未改动。 |
-| `pwsh -NoProfile -File scripts/verify-platform-onboarding.ps1` | **SKIP_ENV**：本机无 `pwsh`，且未配置 `SHOPPILOT_OPS_TOKEN` / `SHOPPILOT_PLATFORM_USER` / `SHOPPILOT_PLATFORM_PASSWORD`；脚本按设计 exit 2 点名缺少的变量，不伪造活体读数。需在栈已起且凭证齐备的环境由 Verifier 重跑。 |
+| `.tools/pwsh/pwsh.exe -NoProfile -File scripts/check-ps-syntax.ps1` | EXIT 0：`SYNTAX CHECK DONE files=44 errors=0`。本机 PATH 无 `pwsh`，使用仓库 gitignored 便携 PowerShell 7.4.6（`.tools/pwsh/pwsh.exe`），与 Verifier 同法。 |
+| `.tools/pwsh/pwsh.exe -NoProfile -File scripts/verify-platform-onboarding.ps1` | EXIT 0；**35.99 s**（契约目标 ≤3 分钟）；**34 PASS / 0 FAIL / 1 SKIP**。栈 = 共享 infra（PG/Qdrant/ES/sidecar 全程不动）+ 本验 gateway:8082 / biz-mock:8091；私有平台账号口令只存在于内存/临时 env。证据：`eval/results/platform-onboarding-20261214-093744/{summary.json,report.md,commands.log}`（含 `results.json`/`requests.json`/`audit-events.json` 内部明细）。唯一 SKIP：新买家聊天目录不可达在本栈返回 **HTTP 429**（网关把 `tenant.catalog.unavailable` 映射为限流降级），非契约 §3.3 写的 503；保留 429 实测值，503 判据由 `ChatAdmissionTenantStatusTest` JVM 断言覆盖，不伪造读数。 |
 | `git diff --check` | 无输出（仅 `.mvn/wrapper/maven-wrapper.properties` 的既有 CRLF 警告，属本票外既有改动，保留不提交） |
 
-**未达成 / 待 Verifier 裁定**：
-1. `check_coverage.py` 的 tool-api LINE 门槛：新增 DTO 记录把覆盖率从基线 41.56% 拉到 39.00%；补测进行中，不得调低门槛。
-2. 活体 3 分钟演示未跑（无 `pwsh` / 凭证）；`/platform` 静态页、首页动态店铺卡、控制台去硬编码仅经 JVM/前端测试与静态检查覆盖。
+**未达成 / 待 Verifier 裁定（独立 Verifier 首轮 FAIL 后的实现方返工登记）**：
+1. 首轮 Verifier 判 §6.7 exit 1：租户号 13 字符违反 `^T[0-9]{3,6}$`、§9 覆盖缺口、证据文件名不符。返工后脚本生成 `T`+6 位唯一号、覆盖 §9 全部可在本机栈执行的步骤、输出 `summary.json`/`report.md`/`commands.log`；本轮自测 exit 0（34/0/1，35.99 s）。最终裁定仍以独立 Verifier 重跑为准。
+2. 新买家聊天 503：本栈 HTTP 429（详见上表 SKIP），契约 §3.3/AC7 的 503 仅由 JVM 断言覆盖；`/platform` 静态页、首页动态店铺卡、控制台去硬编码经 JVM/前端测试与静态检查覆盖，浏览器人工观察不在脚本内。
 3. 跨实例 5s 传播未做多实例活体；TTL 边界（目录/operator 状态/pv）由单测与文档记录。
 4. 契约 §3.2「DB 无记录 → 静态回退 T001–T004」与 AC8「DB 唯一写源」存在口径张力：`StoreProfileService.find()` / `TenantDomainRegistry.resolve()` 在目录可达但无记录时返回 empty/`UNKNOWN`，只在目录不可达时静态回退。V16 已把 T001–T004 回填进 DB，二者在正常运行下收敛；该取舍保留实测值，交 Verifier 按 AC8 裁定。
 

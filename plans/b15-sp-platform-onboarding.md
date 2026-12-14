@@ -342,6 +342,7 @@
 - `shoppilot-tool-api/src/main/java/com/shoppilot/tool/identity/StaffAccountView.java`（新）
 - `shoppilot-tool-api/src/main/java/com/shoppilot/tool/identity/ActivationTicket.java`（新）
 - `shoppilot-tool-api/src/main/java/com/shoppilot/tool/audit/AuditActions.java`（只加常量，不改既有值）
+- `shoppilot-tool-api/src/test/java/com/shoppilot/tool/PlatformOnboardingDtoTest.java`（新；DTO 覆盖率回归补测）
 
 > **不改** `UserRole.java`：平台运营者是 `scope=PLATFORM` 的独立身份类型，不是第四个角色；员工仍是 `AGENT`，首管理员仍是 `ADMIN`。
 
@@ -361,7 +362,10 @@
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/PlatformAuditService.java`（新）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/TenantCatalogService.java`（新）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/AccountActivationService.java`（新）
+- `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/TenantWriteService.java`（新；`@Transactional` 独立 bean，供门面在绑定租户上下文后调用，见 §11 v1.0.1）
+- `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/AccountActivationWriteService.java`（新；同上，激活/重发写事务 bean）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/IdentityService.java`
+- `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/tenant/ActorContext.java`（新；具名 actor 上下文，未知或未认证回退为 `Actor.SYSTEM`，平台审计据此拒绝）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/audit/AuditService.java`（只加显式租户重载）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/PlatformAuthController.java`（新：`/api/platform/auth/login`、`/api/platform-bootstrap`、`/api/platform/operators/me`、`/status`、`/password`、`/audit`）
 - `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/TenantAdminController.java`（新：`/api/admin/tenants/catalog` 及平台写内部端点）
@@ -771,7 +775,8 @@ D1–D4 不再拍板；以下只是**实现层执行细节**，不改变裁决�
 | --- | --- | --- | --- |
 | 2026-12-14 | 草案 v0.1 | 只读勘察；复核 B14 四条 caveat；D1–D4 候选/推荐（待裁决）；AC1–AC12；§1–§9 | 任务书；HEAD `0d9790c` 实测 |
 | 2026-12-14 | **v1.0（冻结）** | 按 owner 书面裁决收敛：D1 改为**平台账号/平台令牌/平台审计 authenticated=true**（否决 D1-A，禁止 `X-Platform-Operator` 自报），D2/D3/D4 按 D2-A/D3-A/D4-A 冻结；确认「一次性邀请」= 一次性邀请码；§3.3 fail-closed 矩阵标注 owner D2 已接受 503/502；新增 `platform_operators`/`platform_audit_event`、V16 双迁移、平台登录/分轨验签/生命周期、ADR 0093/票 248 编号核实；§4/§6/§7 按 D1-B 重算；AC 增至 **13**；§10 由「待裁决问题」改为「执行细节」 | owner 2026-12-14 裁决（item 202 / `e3186`）；HEAD `fcab2f3` 实测；ADR/tracker/迁移编号核实 |
-
-| 2026-12-14 | v1.0.2（文档门禁路径补登） | §4.1 追加 `docs/TUNING_PLAN.md`（仅同步 `verify_doc_truth.py` 校验的两处 JVM 读数）；§6.4 的 `verify_doc_truth.py` 对该文件有硬锚点，不加路径就无法在实现轮做到全绿。原因：README / STATUS 已同步 1078/189，但 TUNING_PLAN 仍写 967/163，门禁红。影响：只改数字，不改判据、阈值、分母或历史归因。 | `scripts/verify_doc_truth.py` 实测；契约 §6.4 要求文档门禁 exit 0。 |
 | 2026-12-14 | v1.0.1（实现轮路径补登） | §4.3 追加 `service/TenantWriteService.java`（新）与 `service/AccountActivationWriteService.java`（新）；二者把 `@Transactional` 拆到独立 bean，让调用方在事务开启前绑定目标租户的 Hibernate 会话。原因：Hibernate `CurrentTenantIdentifierResolver` 在事务开启时固定 session tenant，在事务方法体内 `TenantContextHolder.set(targetTenant)` 已太晚，`@TenantId` 行会误写 PLATFORM 会话并抛 `assigned tenant id differs from current tenant id`。影响：仅新增两个内部落笔 bean；§4.3 原有 `TenantCatalogService` / `AccountActivationService` 改为非事务门面，对外 API、AC、审计口径与 fail-closed 矩阵均不变。 | 实现轮实测：`TenantCatalogServiceTest` / `AccountActivationServiceTest` 在拆分前 7 个 DataIntegrityViolation；拆分后全绿。 |
+| 2026-12-14 | v1.0.2（文档门禁路径补登） | §4.1 追加 `docs/TUNING_PLAN.md`（仅同步 `verify_doc_truth.py` 校验的两处 JVM 读数）；§6.4 的 `verify_doc_truth.py` 对该文件有硬锚点，不加路径就无法在实现轮做到全绿。原因：README / STATUS 已同步 1078/189，但 TUNING_PLAN 仍写 967/163，门禁红。影响：只改数字，不改判据、阈值、分母或历史归因。 | `scripts/verify_doc_truth.py` 实测；契约 §6.4 要求文档门禁 exit 0。 |
+| 2026-12-14 | v1.0.3（新增文件登记补漏） | §4.3 追加 `tenant/ActorContext.java`（新），§4.2 追加 `src/test/java/com/shoppilot/tool/PlatformOnboardingDtoTest.java`（新）。原因：独立 Verifier 核对 `git diff origin/main...HEAD --name-status` 发现两文件已实现但 §4 清单与修订记录均未出现（121 路径中 119 命中）。影响：仅路径登记；不改变 AC、判据、阈值、分母或任何语义。 | Verifier verdict §路径合规；两文件已在 HEAD 实现并经 §6.2/§6.4 全绿。 |
+| 2026-12-14 | v1.0.4（登记正文同步） | 在 §4.3 正文补登 v1.0.1 修订行声称已追加、但正文实际遗漏的 `service/TenantWriteService.java` 与 `service/AccountActivationWriteService.java`。原因：v1.0.1 修订行与 §4.3 正文不一致，Verifier 判为登记不完整。影响：仅同步登记正文；无语义、AC、判据、阈值或分母变化。 | Verifier verdict §路径合规；HEAD 已含两文件，§6.2/§6.3 全绿。 |
 > 冻结后任何口径/路径/AC 变更都必须追加一行，写明原因与影响；不得静默改写。本轮只提交本文件，不实现产品代码、不 push、不开 PR。
