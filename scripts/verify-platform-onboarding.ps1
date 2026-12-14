@@ -25,6 +25,12 @@ $newPassword      = $env:SHOPPILOT_DEMO_NEW_PASSWORD
 $internalToken    = $env:SHOPPILOT_INTERNAL_TOKEN
 if (-not $internalToken) { $internalToken = $env:SHOPPILOT_BIZMOCK_INTERNAL_TOKEN }
 
+# Widget 公开 key（票 184）：与网关同源——环境变量 → 仓库 .env → application.yml 的默认值。
+# 默认 key 映射 T001/C001；演示若用 SHOPPILOT_WIDGET_KEY 覆盖，这里必须读到同一个值，否则会 401。
+. (Join-Path $PSScriptRoot 'lib-launch.ps1')
+$widgetKey = Get-ShoppilotCredential -Root (Split-Path -Parent $PSScriptRoot) -Name 'SHOPPILOT_WIDGET_KEY'
+if (-not $widgetKey) { $widgetKey = 'demo-widget-key' }
+
 if (-not $EvidenceDir) { $EvidenceDir = Join-Path $PSScriptRoot "../eval/results/platform-onboarding-$(Get-Date -Format yyyyMMdd-HHmmss)" }
 New-Item -ItemType Directory -Force -Path $EvidenceDir | Out-Null
 $commands = [System.Collections.Generic.List[string]]::new()
@@ -62,10 +68,15 @@ function Invoke-Step([string]$method, [string]$path, [object]$body, [hashtable]$
         UseBasicParsing = $true; SkipHttpErrorCheck = $true }
     if ($null -ne $json) { $params.Body = [System.Text.Encoding]::UTF8.GetBytes($json); $params.ContentType = 'application/json; charset=utf-8' }
     $commands.Add("$method $path  (t=$start s, name=$name)")
+    $respHeaders = @{}
     try {
         $res = Invoke-WebRequest @params
         $code = [int]$res.StatusCode
         $raw = if ($res.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($res.Content) } else { [string]$res.Content }
+        # 响应头也要留证：AC7 要求目录不可达时 /chat 无 X-Fallback-Ticket、无 Retry-After。
+        if ($res.Headers) {
+            foreach ($k in $res.Headers.Keys) { $respHeaders[$k] = (@($res.Headers[$k]) -join ',') }
+        }
     } catch {
         $resp = $_.Exception.Response
         $code = if ($resp) { [int]$resp.StatusCode } else { 0 }
@@ -84,11 +95,16 @@ function Invoke-Step([string]$method, [string]$path, [object]$body, [hashtable]$
     try { $parsed = $raw | ConvertFrom-Json } catch {}
     $keys = if ($parsed) { @($parsed.PSObject.Properties.Name) } else { @() }
     $requests.Add([PSCustomObject]@{ Step = $name; Method = $method; Path = $path; Status = $code; BodyKeys = $keys; AtSeconds = $start })
-    return [PSCustomObject]@{ Status = $code; Body = $parsed; Raw = $raw }
+    return [PSCustomObject]@{ Status = $code; Body = $parsed; Raw = $raw; Headers = $respHeaders }
 }
 
 function Body-Text([object]$r) { if ($r.Body) { return ($r.Body | ConvertTo-Json -Compress -Depth 6) } else { return '' } }
 function Has-Text([object]$r, [string]$needle) { return ((Body-Text $r) -match [regex]::Escape($needle)) }
+function Has-Header([object]$r, [string]$name) {
+    if (-not $r.Headers) { return $false }
+    foreach ($k in $r.Headers.Keys) { if ($k -ieq $name) { return $true } }
+    return $false
+}
 
 function Decode-Jwt([string]$token) {
     try {
@@ -313,6 +329,8 @@ if ($code) {
 
     # 真实停 biz-mock 目录/资料/聊天 502/503：本栈的 biz-mock 只用于本演示，可以安全停/起；
     # 但网关进程内缓存 TTL 5s，需在停服后等 >5s。
+    # AC7 要求逐个入口验证同一条 fail-closed：chat / chat-stream / Channel(webhook,email) / Widget。
+    # 任一项不满足即 FAIL——停服窗口里不再有 SKIP，也不把 429/其它状态写成通过。
     $stopped = $false
     $bizPid = @(Get-NetTCPConnection -LocalPort ([uri]$BizMockUrl).Port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
     if ($bizPid.Count -gt 0) {
@@ -325,16 +343,59 @@ if ($code) {
         $downProfile = Invoke-Step 'GET' '/api/v1/support/store-profile' $null @{ Authorization = "Bearer $tenantJwt" } 'bizmock-down-profile'
         if ($downProfile.Status -eq 502) { Record 'bizmock-down-profile-502' 'PASS' 'HTTP 502' }
         else { Record 'bizmock-down-profile-502' 'FAIL' "HTTP $($downProfile.Status)" }
-        # 新买家聊天：目录不可达 → 503 且响应体含 tenant.catalog.unavailable（AC7）。
-        # 唯一允许的 SKIP 是「买家令牌没拿到」这种前置不可用；429/其他状态一律 FAIL，不再用 SKIP 掩盖缺陷。
-        if ($buyer -and $buyer.Body.token) {
-            $chatDown = Invoke-Step 'POST' '/api/v1/support/chat' @{ query = '你好'; idempotencyToken = "demo-$tenantId" } @{ Authorization = "Bearer $($buyer.Body.token)" } 'bizmock-down-chat'
-            if ($chatDown.Status -eq 503 -and (Has-Text $chatDown 'tenant.catalog.unavailable')) {
-                Record 'bizmock-down-chat-503' 'PASS' 'HTTP 503；响应体含 tenant.catalog.unavailable'
-            } else { Record 'bizmock-down-chat-503' 'FAIL' "HTTP $($chatDown.Status) body=$(Body-Text $chatDown)" }
-        } else { Record 'bizmock-down-chat-503' 'SKIP' '买家令牌不可用，未执行（前置失败，非产品通过）' }
+
+        $buyerToken = if ($buyer -and $buyer.Body.token) { [string]$buyer.Body.token } else { $null }
+        $buyerHeaders = if ($buyerToken) { @{ Authorization = "Bearer $buyerToken" } } else { @{} }
+        # 每次运行用唯一 visitorId：历史为空才证明本次请求零会话，而不是读到了旧数据。
+        $visitorId = "demo-visitor-$tenantId"
+        $widgetHeaders = @{ 'X-Widget-Key' = $widgetKey }
+
+        # 入口 1/4 同步聊天：503 + tenant.catalog.unavailable，且无降级工单头、无 Retry-After（不是限流降级）。
+        $chatDown = Invoke-Step 'POST' '/api/v1/support/chat' @{ query = '你好'; idempotencyToken = "demo-$tenantId" } $buyerHeaders 'bizmock-down-chat'
+        $chatNoTicket = -not (Has-Header $chatDown 'X-Fallback-Ticket')
+        $chatNoRetry = -not (Has-Header $chatDown 'Retry-After')
+        if ($buyerToken -and $chatDown.Status -eq 503 -and (Has-Text $chatDown 'tenant.catalog.unavailable') -and $chatNoTicket -and $chatNoRetry) {
+            Record 'bizmock-down-chat-503' 'PASS' 'HTTP 503；含 tenant.catalog.unavailable；无 X-Fallback-Ticket/Retry-After'
+        } else { Record 'bizmock-down-chat-503' 'FAIL' "HTTP $($chatDown.Status)；no-ticket=$chatNoTicket no-retry=$chatNoRetry body=$(Body-Text $chatDown)" }
+
+        # 入口 2/4 SSE：拒绝发生在任何帧之前 → 503 + 空体，不允许 500/NPE 痕迹。
+        $streamDown = Invoke-Step 'POST' '/api/v1/support/chat/stream' @{ query = '你好' } $buyerHeaders 'bizmock-down-chat-stream'
+        $streamRaw = if ($streamDown.Raw) { [string]$streamDown.Raw } else { '' }
+        $streamClean = ($streamRaw.Trim().Length -eq 0) -and ($streamRaw -notmatch 'NullPointerException|Internal Server Error|"status"\s*:\s*500')
+        if ($buyerToken -and $streamDown.Status -eq 503 -and $streamClean) {
+            Record 'bizmock-down-chat-stream-503' 'PASS' 'HTTP 503；SSE 空体；无 NPE/无 500'
+        } else {
+            $preview = if ($streamRaw.Length -gt 200) { $streamRaw.Substring(0, 200) } else { $streamRaw }
+            Record 'bizmock-down-chat-stream-503' 'FAIL' "HTTP $($streamDown.Status)；empty=$($streamRaw.Trim().Length -eq 0) body=$preview"
+        }
+
+        # 入口 3/4 Channel webhook：租户身份沿用仓库渠道约定（买家 JWT），载荷 {query}。
+        $hookDown = Invoke-Step 'POST' '/api/v1/support/webhook/webhook' @{ query = '你好' } $buyerHeaders 'bizmock-down-webhook'
+        if ($buyerToken -and $hookDown.Status -eq 503 -and (Has-Text $hookDown 'tenant.catalog.unavailable')) {
+            Record 'bizmock-down-webhook-503' 'PASS' 'HTTP 503；响应体含 tenant.catalog.unavailable'
+        } else { Record 'bizmock-down-webhook-503' 'FAIL' "HTTP $($hookDown.Status) body=$(Body-Text $hookDown)" }
+
+        # 入口 3/4 Channel email：载荷 {body}（EmailAdapter 的必填字段）。
+        $emailDown = Invoke-Step 'POST' '/api/v1/support/email' @{ body = '你好' } $buyerHeaders 'bizmock-down-email'
+        if ($buyerToken -and $emailDown.Status -eq 503 -and (Has-Text $emailDown 'tenant.catalog.unavailable')) {
+            Record 'bizmock-down-email-503' 'PASS' 'HTTP 503；响应体含 tenant.catalog.unavailable'
+        } else { Record 'bizmock-down-email-503' 'FAIL' "HTTP $($emailDown.Status) body=$(Body-Text $emailDown)" }
+
+        # 入口 4/4 Widget：公开 key 换 T001 身份；503 后历史仍应为 EMPTY（零会话/零消息）。
+        $widgetDown = Invoke-Step 'POST' '/api/v1/widget/chat' @{ visitorId = $visitorId; message = '你好' } $widgetHeaders 'bizmock-down-widget'
+        if ($widgetDown.Status -eq 503 -and (Has-Text $widgetDown 'tenant.catalog.unavailable')) {
+            Record 'bizmock-down-widget-503' 'PASS' "HTTP 503；响应体含 tenant.catalog.unavailable（visitor=$visitorId）"
+        } else { Record 'bizmock-down-widget-503' 'FAIL' "HTTP $($widgetDown.Status) body=$(Body-Text $widgetDown)" }
+        $widgetHistory = Invoke-Step 'GET' "/api/v1/widget/chat/$visitorId" $null $widgetHeaders 'bizmock-down-widget-history'
+        $widgetMessages = if ($widgetHistory.Body -and $null -ne $widgetHistory.Body.messages) { @($widgetHistory.Body.messages) } else { @() }
+        $widgetStatus = if ($widgetHistory.Body) { [string]$widgetHistory.Body.status } else { '' }
+        if ($widgetHistory.Status -eq 200 -and $widgetStatus -eq 'EMPTY' -and $widgetMessages.Count -eq 0) {
+            Record 'bizmock-down-widget-empty' 'PASS' 'HTTP 200；status=EMPTY；零会话/零消息'
+        } else {
+            Record 'bizmock-down-widget-empty' 'FAIL' "HTTP $($widgetHistory.Status)；status=$widgetStatus；messages=$($widgetMessages.Count)"
+        }
     } else {
-        Record 'bizmock-down-matrix' 'SKIP' "端口 $(([uri]$BizMockUrl).Port) 无监听进程，不能做真实停服；替代验证：/tenants/fail seam + JVM ChatAdmissionTenantStatusTest"
+        Record 'bizmock-down-matrix' 'FAIL' "端口 $(([uri]$BizMockUrl).Port) 无监听进程，AC7 四入口停服矩阵无法执行（不是通过；替代验证：/tenants/fail seam + JVM ChatAdmissionTenantStatusTest）"
     }
     if ($stopped) {
         # 恢复 biz-mock：仅重启刚才停掉的演示进程；不碰共享 infra。
