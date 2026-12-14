@@ -161,7 +161,7 @@ $createBody = @{
 $create = Invoke-Step 'POST' '/api/v1/support/platform/tenants' $createBody $auth 'tenant-create'
 $code = $null
 $adminUser = "admin-$tenantId"
-if ($create.Status -eq 201 -and $create.Body.activation.code) {
+if ($create.Status -eq 201 -and $create.Body.activation.code -and $create.Body.status -eq 'DRAFT') {
     $code = $create.Body.activation.code
     $adminUser = if ($create.Body.activation.username) { $create.Body.activation.username } else { $adminUser }
     Record 'tenant-create' 'PASS' "HTTP 201；status=$($create.Body.status)；邀请码只留内存"
@@ -206,9 +206,13 @@ if ($code) {
     } else { Record 'tenant-admin-login' 'FAIL' "HTTP $($adminLogin.Status)" }
 
     $me = Invoke-Step 'GET' '/auth/me' $null @{ Authorization = "Bearer $tenantJwt" } 'admin-me'
-    if ($me.Status -eq 200 -and (Body-Text $me) -match 'ADMIN' -and (Body-Text $me) -match 'STAFF' -and (Body-Text $me) -match 'STAFF') {
+    # §9.2-4 明确要求 ADMIN / STAFF / TENANTS 三者都在；旧断言把 STAFF 匹配了两次，
+    # 等于从没验证过 TENANTS——改成逐项解析 capabilities，缺任何一项都 FAIL。
+    $adminCaps = if ($me.Body -and $null -ne $me.Body.capabilities) { @($me.Body.capabilities) } else { @() }
+    $adminRole = if ($me.Body) { [string]$me.Body.role } else { '' }
+    if ($me.Status -eq 200 -and $adminRole -eq 'ADMIN' -and ($adminCaps -contains 'STAFF') -and ($adminCaps -contains 'TENANTS')) {
         Record 'admin-me-capabilities' 'PASS' 'role=ADMIN；capabilities 含 STAFF/TENANTS'
-    } else { Record 'admin-me-capabilities' 'FAIL' "HTTP $($me.Status) body=$(Body-Text $me)" }
+    } else { Record 'admin-me-capabilities' 'FAIL' "HTTP $($me.Status) role=$adminRole caps=$($adminCaps -join ',')" }
 
     # 6. §9.2-5 启用 + 目录可见耗时 + 店铺资料返回 DB 名称。
     $enableAt = Elapsed
@@ -289,6 +293,15 @@ if ($code) {
     } else {
         Record 'dual-ledger-audit' 'SKIP' '缺少 SHOPPILOT_INTERNAL_TOKEN，无法直连 biz-mock 租户账本；平台账本已由平台令牌验证'
     }
+    # 买家令牌必须在 biz-mock 仍可达时注册/登录；停服后注册会 502。
+    # 放在停用之前：§9.3-7 的「聊天按矩阵拒绝」也需要一个已存在的买家令牌。
+    $buyer = Invoke-Step 'POST' '/auth/register' @{
+        tenantId = $tenantId; username = "buyer-$tenantId"; password = $newPassword; displayName = '演示买家'
+    } @{} 'buyer-register'
+    if ($buyer.Status -eq 200 -and $buyer.Body.token) {
+        Record 'buyer-register' 'PASS' 'HTTP 200；买家令牌只留内存'
+    } else { Record 'buyer-register' 'FAIL' "HTTP $($buyer.Status)" }
+
     # 8. §9.3-7 DISABLED ≤5s 拒绝矩阵 + 恢复。
     $disable = Invoke-Step 'POST' "/api/v1/support/platform/tenants/$tenantId/status" @{ status = 'DISABLED' } $auth 'tenant-disable'
     if ($disable.Status -eq 200) { Record 'tenant-disable' 'PASS' 'HTTP 200' } else { Record 'tenant-disable' 'FAIL' "HTTP $($disable.Status)" }
@@ -299,17 +312,16 @@ if ($code) {
     $disabledProfile = Invoke-Step 'GET' '/api/v1/support/store-profile' $null @{ Authorization = "Bearer $tenantJwt" } 'disabled-profile'
     if ($disabledProfile.Status -eq 404) { Record 'disabled-profile-404' 'PASS' 'HTTP 404' }
     else { Record 'disabled-profile-404' 'FAIL' "HTTP $($disabledProfile.Status)" }
+    # §9.3-7「聊天按矩阵拒绝」：DISABLED 走 tenant.not_active → 429；这不是 AC7 的目录 503。
+    $buyerTokenForDisabled = if ($buyer -and $buyer.Body.token) { [string]$buyer.Body.token } else { $null }
+    $disabledHeaders = if ($buyerTokenForDisabled) { @{ Authorization = "Bearer $buyerTokenForDisabled" } } else { @{} }
+    $disabledChat = Invoke-Step 'POST' '/api/v1/support/chat' @{ query = '你好'; idempotencyToken = "disabled-$tenantId" } $disabledHeaders 'disabled-chat'
+    if ($buyerTokenForDisabled -and $disabledChat.Status -eq 429 -and -not (Has-Text $disabledChat 'tenant.catalog.unavailable')) {
+        Record 'disabled-chat-429' 'PASS' 'HTTP 429（tenant.not_active；非目录 503）'
+    } else { Record 'disabled-chat-429' 'FAIL' "HTTP $($disabledChat.Status) body=$(Body-Text $disabledChat)" }
     $reEnable = Invoke-Step 'POST' "/api/v1/support/platform/tenants/$tenantId/status" @{ status = 'ACTIVE' } $auth 'tenant-re-enable'
     if ($reEnable.Status -eq 200) { Record 'tenant-re-enable' 'PASS' 'HTTP 200；恢复 ACTIVE' }
     else { Record 'tenant-re-enable' 'FAIL' "HTTP $($reEnable.Status)" }
-
-    # 买家令牌必须在 biz-mock 仍可达时注册/登录；停服后注册会 502。
-    $buyer = Invoke-Step 'POST' '/auth/register' @{
-        tenantId = $tenantId; username = "buyer-$tenantId"; password = $newPassword; displayName = '演示买家'
-    } @{} 'buyer-register'
-    if ($buyer.Status -eq 200 -and $buyer.Body.token) {
-        Record 'buyer-register' 'PASS' 'HTTP 200；买家令牌只留内存'
-    } else { Record 'buyer-register' 'FAIL' "HTTP $($buyer.Status)" }
 
     # 9. §9.3-8 biz-mock 不可达：写 502（seam，零副作用）+ 公共目录 502 + 买家聊天 503；恢复后下一次成功。
     # seam 端点由网关内部直接返回 502，不需要停共享 biz-mock；真实停服路径在本机由下方显式 SKIP 给出替代验证点。
@@ -411,6 +423,37 @@ if ($code) {
         }
         Record 'bizmock-restart' $(if ($ready) { 'PASS' } else { 'FAIL' }) $(if ($ready) { 'HTTP 200；演示进程已恢复' } else { '40×500ms 内未恢复' })
         $commands.Add('restart: pwsh -NoProfile -File scripts/start-bizmock.ps1')
+
+        # §9.3-8「恢复后下一次成功」：health 200 只说明进程活了，还要证明业务真的恢复。
+        # 重启后 H2 内存库被清空（演示租户已不存在），因此按脚本现有方式在 T001 重新注册买家拿 JWT，
+        # 再打一次真实聊天：200 + 非空 answer + 不含 tenant.catalog.unavailable + 无降级工单头。
+        # 先等 T001 重新出现在公共目录，避免 health 比 seed 先就绪的竞态（每次请求都进 requests.json 留证）。
+        $recoverCatalogReady = $false
+        for ($i = 0; $i -lt 12; $i++) {
+            $recoverCat = Invoke-Step 'GET' '/api/v1/support/store-catalog' $null @{} 'bizmock-recovery-catalog-poll'
+            if ($recoverCat.Status -eq 200 -and (Has-Text $recoverCat 'T001')) { $recoverCatalogReady = $true; break }
+            Start-Sleep -Milliseconds 500
+        }
+        $recoverUser = "recover-$tenantId"
+        $recoverReg = Invoke-Step 'POST' '/auth/register' @{
+            tenantId = 'T001'; username = $recoverUser; password = $newPassword; displayName = '恢复验证买家'
+        } @{} 'bizmock-recovery-buyer'
+        $recoverChat = $null
+        if ($recoverReg.Status -eq 200 -and $recoverReg.Body.token) {
+            $recoverChat = Invoke-Step 'POST' '/api/v1/support/chat' @{
+                query = '你好'; idempotencyToken = "recover-$tenantId"
+            } @{ Authorization = "Bearer $($recoverReg.Body.token)" } 'bizmock-recovery-chat'
+        }
+        $recoverAnswer = if ($recoverChat -and $recoverChat.Body -and $recoverChat.Body.answer) { [string]$recoverChat.Body.answer } else { '' }
+        $recoverNoCode = if ($recoverChat) { -not (Has-Text $recoverChat 'tenant.catalog.unavailable') } else { $false }
+        $recoverNoTicket = if ($recoverChat) { -not (Has-Header $recoverChat 'X-Fallback-Ticket') } else { $false }
+        if ($ready -and $recoverCatalogReady -and $recoverChat -and $recoverChat.Status -eq 200 -and
+            $recoverAnswer.Trim().Length -gt 0 -and $recoverNoCode -and $recoverNoTicket) {
+            Record 'bizmock-recovery-chat-after-restart' 'PASS' "HTTP 200；answer 非空（$($recoverAnswer.Length) 字符）；无 tenant.catalog.unavailable/降级工单"
+        } else {
+            $recoverChatStatus = if ($recoverChat) { $recoverChat.Status } else { 'n/a' }
+            Record 'bizmock-recovery-chat-after-restart' 'FAIL' "catalogReady=$recoverCatalogReady register HTTP $($recoverReg.Status)；chat HTTP $recoverChatStatus；answerLen=$($recoverAnswer.Length)；noCode=$recoverNoCode noTicket=$recoverNoTicket"
+        }
     }
 
 
@@ -446,7 +489,8 @@ $summary = [ordered]@{
         '平台令牌无 refresh（15 分钟过期重登）；真实邮件/短信投递、平台账号自助注册/审计大屏、多店铺、SP-CH、租户删除不在本轮。',
         '唯一租户号，不手工 SQL 清理；失败路径无法执行时显式 skip，不写成 pass。',
         '浏览器首页/员工页人工观察不在脚本内；替代验证：JS 单测 + 静态入口断言 + 目录/资料 HTTP 读数。',
-        'biz-mock 真实停服导致平台进程缓存尚未过期时的 5s 窗口由 JVM 测试覆盖；脚本停服后等待 >5s 取稳态读数。'
+        'biz-mock 真实停服导致平台进程缓存尚未过期时的 5s 窗口由 JVM 测试覆盖；脚本停服后等待 >5s 取稳态读数。',
+        '真实停服重启后 H2 内存库被清空（演示租户随之消失），「恢复后下一次聊天成功」以 T001 新买家注册后实测。'
     )
 }
 Redact ($summary | ConvertTo-Json -Depth 8) | Out-File -Encoding utf8 (Join-Path $EvidenceDir 'summary.json')
