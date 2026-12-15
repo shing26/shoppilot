@@ -1215,3 +1215,67 @@ git status --short
 
 > Verifier 必须亲自重跑以上命令，以运行时 `git rev-parse HEAD` + `git status --short` 绑定证据；
 > 实现方贴的日志与自评不构成证据。脚本缺环境变量时 exit 2 并点名变量，口令/令牌/邀请码不写入日志。
+
+## 2026-12-15 B17-SP 票 249：平台审计查询页（SP-5）与租户生命周期 UI（SP-6，ADR 0094）
+
+> 契约 [`plans/b17-sp-audit-tenant.md`](../plans/b17-sp-audit-tenant.md) v1.0 冻结（owner 2026-12-15 裁决
+> D10-1~D10-5 全取推荐，item 207 事件 e3333/e3346）；ADR [`0094`](adr/0094-platform-console-audit-and-tenant-ui.md)；
+> 票 [`249-b17-sp-audit-tenant-console`](../.scratch/shoppilot-mvp/issues/249-b17-sp-audit-tenant-console.md)
+> 状态 `implemented`。本条目只登记 B17-SP 证据，不移动/改写既有历史证据。
+
+**HEAD 与提交链（实现方自证，Verifier 须独立重跑）**
+
+- 基线：`origin/main` = `a4fb143f0a95d66475181f1b88c05472f661e95f`（B15 PR #29 之后）。
+- 冻结契约提交：`18381851d67d287b5b1178c93270e708a8bb3967`（仅 `plans/b17-sp-audit-tenant.md`）。
+- ADR / 票提交：`335a6cf33fafe6bdeb8e10e66124ea0243832fe6`（ADR 0094 + 票 249）。
+- SP-5 后端与测试提交：`b488606e32372d09647336c2c905801ceef3ea96`。
+- SP-6 控制台 UI 与静态测试提交：`faa842858d395286ba7d45718a672755b0448933`（实现代码/测试 HEAD）。
+- 本证据/文档提交位于 `faa8428` 之上，仅追加 `docs/`、tracker/契约 §11 与
+  `scripts/verify-platform-console.mjs`，不改代码或测试。代码/测试 HEAD `faa8428` 提交后
+  `git status --short` 为空；最终提交后仍以运行时 `git rev-parse HEAD` + `git status --short` 绑定。
+
+**验证命令与读数（2026-12-15，Windows Git Bash / 仓库根；代码/测试 HEAD `faa8428`）**
+
+| 命令（契约 §6） | 结果 |
+| --- | --- |
+| `.\mvnw.cmd -B -ntp verify` | **BUILD SUCCESS**，4 分 17 秒；四模块 `22 + 159 + 871 + 51 = 1103` tests / 191 suites，0 failures / 0 errors / 0 skipped |
+| 定向 gateway（§6.3 原文 7 类） | **BUILD SUCCESS**，19.3 s；`Tests run: 39, Failures: 0, Errors: 0, Skipped: 0`（`PlatformConsoleStaticTest`、`PlatformOperatorControllerTest`、`PlatformTenantControllerTest`、`StaticEntryExemptionTest`、`PlatformOnboardingHttpTest`、`AuthFilterPlatformTest`、`PlatformAuthInterceptorTest`） |
+| 定向 biz-mock（§6.3 原文 4 类） | **BUILD SUCCESS**，49.9 s；`Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`（`PlatformAuditServiceTest`、`PlatformAuthControllerTest`、`AuditTenantLifecycleTest`、`TenantCatalogServiceTest`） |
+| `node --check shoppilot-gateway/src/main/resources/static/platform/app.js` | EXIT 0 |
+| `node --check scripts/verify-platform-console.mjs` | EXIT 0 |
+| `python scripts/gen_status.py --check` | EXIT 0：`STATUS ok`；`docs/STATUS.md` 自动生成块为 **1103 tests / 191 suites** |
+| `python scripts/verify_doc_truth.py` | EXIT 0：`文档真值 OK：1103 tests / 191 suites；README badge、复现段、CI 段、TUNING_PLAN、STATUS 与产物一致` |
+| `python scripts/check_coverage.py` | EXIT 0：`COVERAGE OK modules=4`（tool-api 46.72% / biz-mock 84.74% / gateway 71.73% / ticket 78.24%；门槛零改动） |
+| `python scripts/check_doc_links.py` | EXIT 0：`DOC LINKS OK files=132 local_links=310` |
+| `python scripts/verify_onepager.py` | EXIT 0：`ONEPAGER GATE OK failures=0` |
+| `git diff --check` | EXIT 0（无空白错误） |
+| `node scripts/verify-platform-console.mjs`（缺前置） | **EXIT 2**（预期）：`缺少 SHOPPILOT_PLATFORM_USER：请在环境变量或 .env 里提供平台账号后再跑。`；未打印任何口令/令牌/邀请码 |
+
+**AC 对照（实现方自检；AC14 为 SKIP 而非 PASS）**
+
+| AC | 落点 / 自检结果 |
+| --- | --- |
+| AC1 基线与工作区 | 基线 `a4fb143`；代码/测试提交后工作树干净；冻结契约单独提交 `1838185` |
+| AC2 控制台壳与内存令牌 | `PlatformConsoleStaticTest` 读 `index.html`/`app.js`/`platform.css`，断言登录/控制台壳、模块闭包令牌、无 `localStorage/sessionStorage/document.cookie`/无 `window` 暴露、无 URL 令牌；`app.js` 无自动重试/原生 alert |
+| AC3 401 统一回登录 | `app.js` 401 处理器清空状态、隐藏控制台、显示固定「平台会话已失效，请重新登录」、不自动重试；活体 route 401 分支已在脚本内实现，但本机未跑（AC14 SKIP） |
+| AC4 SP-5 默认查询与渲染 | 默认 `limit=50`；表格七列、`actorAuthenticated` 已认证/未认证徽标、空态/错态文案经静态测试断言；组合过滤单测见 AC5；活体断言未跑 |
+| AC5 组合过滤与 objectId | `PlatformAuditServiceTest` 三新增用例：action/operator/objectId AND + `occurredAt desc` + limit 1..200 夹取；`PlatformOperatorControllerTest` 新增组合参数透传与 objectId 502；`PlatformAuthControllerTest` 新增 objectId 透传；定向 16/39 tests 全绿 |
+| AC6 审计错误与诚实性 | 审计 502 保留旧数据并显示错误条/重试；页面文案「当前账本」「最近 N 条」，静态测试断言无「全量/永久/实时监控」 |
+| AC7 租户列表 | 列表渲染全部状态、中文徽标、空态「暂无租户」/错误态经静态测试断言；502/401 分支在脚本内，未跑活体 |
+| AC8 建店与一次性邀请码 | 表单字段/前端校验、201 一次性面板「只显示一次，关闭后无法再次查看」、关闭清空 DOM/内存；静态测试断言无持久化关键字 |
+| AC9 建店失败分支 | 错误显示服务端 `message`（无则 HTTP 状态）、保留输入、不插入乐观行；脚本含重复 409 分支；活体未跑 |
+| AC10 状态动作与二次确认 | 仅 DRAFT→ACTIVE / ACTIVE→DISABLED / DISABLED→ACTIVE；停用二次确认含「停用后首页/买家端不再可见」，取消不发请求；静态测试断言无删除/改名/重发文案 |
+| AC11 安全与秘密 | 全部服务端数据用 `textContent`/DOM 创建，无 `innerHTML`；无 `X-Ops-Token`/`X-Platform-Operator`/`X-Actor` 注入；只 `Authorization: Bearer`；无真实令牌/口令/邀请码入库 |
+| AC12 静态入口与边界回归 | `StaticEntryExemptionTest` 新增 `/platform/app.js`、`/platform/platform.css`（既有断言未改）；`PlatformOnboardingHttpTest`/`AuthFilterPlatformTest`/`PlatformAuthInterceptorTest` 在定向 39 tests 中全绿 |
+| AC13 全量回归与文档真值 | `mvnw verify` 1103/191 全绿；`gen_status --check`、`verify_doc_truth`、`check_coverage`、`check_doc_links`、`verify_onepager` 全 exit 0；新增测试全在 §4.4 路径 |
+| AC14 活体平台控制台冒烟 | **SKIP（未运行活体）**：脚本 `scripts/verify-platform-console.mjs` 已实现并通过 `node --check`；本机缺 `.tools/node_modules/playwright`、缺 `.env`、`SHOPPILOT_PLATFORM_USER`/`PASSWORD` 未设置、gateway:8082 与 biz-mock:8091 均未启动，脚本按契约 exit 2 并点名 `SHOPPILOT_PLATFORM_USER`。**不记 PASS**；需在有栈与凭证环境由 Verifier/需求方执行 |
+| AC15 证据与交接 | 本条目、票 249 `Status`/`Handoff notes`、`docs/CODE_MAP.md` 平台控制台/审计过滤/租户 UI 落点已更新；契约 §11 记录实现与编辑性勘误；既有历史证据未移动 |
+
+**未达成 / 限制（照登）**
+
+1. **活体浏览器冒烟未执行（AC14 SKIP）**：`PlatformConsoleStaticTest` 只证明静态源码关键字与结构，不证明真实浏览器行为；需在网关 + biz-mock + 平台账号 + Playwright 可用的环境执行 §6.7。
+2. **PostgreSQL 上的空参数类型推断未活体验证**：`PlatformAuditEventRowRepository.search` 使用 `(:param is null or ...)`，H2/javax 持久化测试通过；PostgreSQL 方言下是否需显式 JDBC 类型需在活体 PG 栈复核。
+3. **无时间范围/分页/对象索引**：按 D10-2 只做 AND 过滤与 `limit` 1..200；`object_id` 无新增索引，演示规模可接受，后续按真实查询量评估。
+4. **5 秒缓存沿用 B15**：operator 状态/passwordVersion 与租户目录仍为 ≤5s TTL；UI 写后重拉列表不声明跨实例强一致，不缩短 TTL。
+5. **无重发邀请码**：按 D10-3 明确不做，后续票需先设计平台按租户列账号端点与平台账本事件。
+6. **契约编辑性勘误**：§4.1 与 §7 第 5 条「D10-1 选 B / 未选 B 时新建 ADR 0094」与 §10 D10-1（A=新建、B=不新建）互反；实现按 owner 裁决 D10-1=A 与冻结状态行新建 ADR 0094，冻结正文未改，已在 §11 留痕待协调方确认。

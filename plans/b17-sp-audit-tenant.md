@@ -641,6 +641,7 @@ git status --short
 | --- | --- | --- | --- |
 | 2026-12-15 | v1 草案 | 只读勘察基线 `a4fb143`：实测 1091 tests / 190 suites；确认平台页只有登录框；定义 SP-5 审计查询页与 SP-6 租户生命周期 UI 的最小纵切；列出 12 条 AC、窄 Allowed paths、验证命令与 5 个 owner 决策问题；未实现、未提交、未 push | item 207 / 协调方 B17-SP 勘察任务；B15 契约 v1.0.5；ADR 0093 |
 | 2026-12-15 | v1.0（冻结） | owner 裁决 D10-1=A、D10-2=A、D10-3=A、D10-4=A、D10-5=A（item 207 事件 e3333），全部取推荐：新建 ADR 0094 记录 owner 政策覆盖；审计查询加 objectId AND 组合；SP-6 不含重发邀请码；页面用无构建静态 ES module；状态转换只在前端约束。状态行改为已冻结，实现方开工 | owner 书面答复 item 207 |
+| 2026-12-15 | v1.1（实现记录） | 按 v1.0 与 owner D10-1=A 实现 SP-5（action + operator + objectId AND 过滤，只读平台账本当前最近 ≤200 条，无时间范围/分页）与 SP-6（租户 list/create/activate/disable，不含重发邀请码，状态约束只在前端），新增 ADR 0094、票 249、静态控制台与冒烟脚本；本地全量 JVM **1103 tests / 191 suites**、定向测试、`node --check` 与文档五门禁通过；活体 `verify-platform-console.mjs` 因本机缺栈/凭证/Playwright 按 exit 2 记 SKIP（不冒充 PASS）；未改 §7 禁面与既有断言。**编辑性勘误留痕**：§4.1 与 §7 第 5 条写「仅当/未选 B 时新建 ADR 0094」，与 §10 D10-1 的 A=新建、B=不新建互反；实现按冻结状态行与 owner 裁决 D10-1=A 新建 ADR 0094，冻结正文未改，待协调方确认是否在后续文档修订中纠正措辞 | owner item 207 裁决；实现轮收尾（AC13/AC15） |
 
 ---
 

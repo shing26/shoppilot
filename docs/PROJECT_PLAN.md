@@ -44,6 +44,17 @@
 > 测试数/覆盖率/活体读数待真跑后登记 [`docs/EVIDENCE.md`](EVIDENCE.md)，此处不预写数值。
 > 边界：单实例 + ≤5s TTL，多实例强一致未证；平台令牌 15 分钟无 refresh。
 
+> **当前方向更新（2026-12-15，B17-SP）**：平台化第三条增量落地——**票 249
+> （[`issues/249-b17-sp-audit-tenant-console.md`](../.scratch/shoppilot-mvp/issues/249-b17-sp-audit-tenant-console.md)）
+> 状态 `implemented`**，契约 [`plans/b17-sp-audit-tenant.md`](../plans/b17-sp-audit-tenant.md) **v1.0 冻结**
+> （owner 2026-12-15 裁决 D10-1~D10-5 全取推荐，item 207 事件 e3333/e3346），按 ADR 0033 先例新建
+> [`ADR 0094`](adr/0094-platform-console-audit-and-tenant-ui.md) 记录政策覆盖，不改既有 ADR 结论。
+> 交付面：SP-5 平台审计查询页（action + operator + objectId AND 过滤，只读平台账本当前最近 ≤200 条，
+> 不做时间范围/分页）+ SP-6 租户生命周期 UI（列表/建店/启用/停用；一次性邀请码只显示一次；
+> 不含重发邀请码；状态约束只在前端）；无构建静态 ES module，平台令牌仅模块内存。
+> 本地 §6 全量 JVM **1103 tests / 191 suites** 与文档五门禁已通过；活体 Playwright 冒烟在本机因缺
+> 栈/凭证/Playwright 按 exit 2 记 SKIP（不冒充 PASS），独立 Verifier 待复核，PR 待开不合并。
+
 **Execution status (2026-09-17):** Task 1-7 已落地；本地 JVM verify 为 `3 + 12 + 206 = 221` 全绿，`verify_eval_judge` 为 `40/40`，收口审计 `PASS 93 / FAIL 0 / SKIP 2`（共 95 项）。CI run `35104751284` 成功后，tag `v1.0.0` 已指向 release commit `7f4334c` 并完成冻结公告。独立 cold-read 已判 `PASS as a three-minute introduction`；Task 6 八站路线、站点课程与证据速查卡已落地，Task 8 的 portfolio / interview 门禁已核对。
 
 > **换代指针（2026-09-28）**：**本计划已执行完毕，本文的 baseline 与上面的 Execution status 都是 2026-09-17 的历史落点，不要再当现状读。** 冻结之后 round17 – round22 六轮重开（全部走**所有者显式政策覆盖**，见 `RELEASE.md` 的 Freeze policy 第 4 条与各轮 ADR），当前状态以 [`DELIVERY.md`](../DELIVERY.md)、[`RELEASE.md`](../RELEASE.md) 与 tracker `.scratch/shoppilot-mvp/README.md` 为准。本文件保留的是**交付方向与八站路线**——那部分仍然有效。
