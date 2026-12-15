@@ -3,86 +3,216 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>平台运营 · 建店入口</title>
-<style>
-  :root {
-    --paper: #f5f2ec; --panel: #fffdf9; --ink: #1e211f; --ink-2: #555a56;
-    --ink-3: #687069; --line: rgba(30,33,31,.14); --accent: #146b55;
-    --accent-ink: #0f5543; --accent-soft: #e6f0eb; --warn: #9a4f27; --r: 12px;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100dvh; background: var(--paper); color: var(--ink);
-    font: 15px/1.65 system-ui, -apple-system, "Noto Sans SC", sans-serif; display: grid; place-items: center; padding: 24px; }
-  main { width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--line);
-    border-radius: var(--r); padding: 28px; box-shadow: 0 8px 28px rgba(30,33,31,.06); }
-  h1 { margin: 0 0 4px; font-size: 20px; }
-  .sub { color: var(--ink-3); margin: 0 0 22px; font-size: 13px; }
-  label { display: block; font-size: 12px; font-weight: 650; color: var(--ink-2); margin: 14px 0 5px; }
-  input { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
-    font: inherit; background: #fff; }
-  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  button { width: 100%; margin-top: 20px; padding: 10px; border: 0; border-radius: 8px;
-    background: var(--accent); color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
-  button:disabled { opacity: .55; cursor: wait; }
-  .msg { margin-top: 14px; font-size: 13px; min-height: 1.4em; }
-  .msg.err { color: var(--warn); }
-  .msg.ok { color: var(--accent-ink); }
-  .hint { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line);
-    font-size: 12px; color: var(--ink-3); }
-  code { font-family: ui-monospace, Consolas, monospace; }
+<title>平台运营控制台</title>
+<link rel="stylesheet" href="/platform/platform.css">
 </head>
 <body>
-<main>
-  <h1>平台运营登录</h1>
-  <p class="sub">用平台账号登录，进入建店与租户管理。这里不接收运维令牌。</p>
-  <form id="login-form" autocomplete="on">
-    <label for="username">平台账号</label>
-    <input id="username" name="username" type="text" autocomplete="username" required>
-    <label for="password">口令</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required>
-    <button id="submit" type="submit">登录</button>
-  </form>
-  <div class="msg" id="msg" role="status" aria-live="polite"></div>
-  <div class="hint">浏览器只在内存里保存本次会话的平台令牌，不写入 localStorage / Cookie；关闭页面即丢弃。</div>
+<main id="app">
+  <section id="login-view" class="card login-card" aria-labelledby="login-title">
+    <h1 id="login-title">平台运营登录</h1>
+    <p class="sub">用平台账号登录，进入租户与审计控制台。这里不接收运维令牌。</p>
+    <form id="login-form" autocomplete="on">
+      <label for="login-username">平台账号</label>
+      <input id="login-username" name="username" type="text" autocomplete="username" required>
+      <label for="login-password">口令</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <button id="login-submit" type="submit">登录</button>
+    </form>
+    <div class="msg" id="login-msg" role="status" aria-live="polite"></div>
+    <p class="hint">浏览器只在内存里保存本次会话的平台令牌；关闭或刷新页面即回到登录。</p>
+  </section>
+
+  <section id="console-view" class="console" hidden aria-label="平台运营控制台">
+    <header class="console-header">
+      <div>
+        <h1>平台运营控制台</h1>
+        <p class="sub">租户生命周期与平台审计账本</p>
+      </div>
+      <div class="operator-box">
+        <span class="operator-label">当前平台账号</span>
+        <strong id="operator-name"></strong>
+        <button id="logout-button" type="button" class="ghost">退出登录</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="控制台页签">
+      <button id="tab-tenants" type="button" role="tab" aria-selected="true" aria-controls="tenants-panel">租户</button>
+      <button id="tab-audit" type="button" role="tab" aria-selected="false" aria-controls="audit-panel">审计</button>
+    </nav>
+
+    <section id="tenants-panel" class="panel" role="tabpanel" aria-labelledby="tab-tenants">
+      <div class="panel-head">
+        <div>
+          <h2>租户列表</h2>
+          <p class="hint">租户号按升序排列；状态只通过下列动作切换。</p>
+        </div>
+      </div>
+
+      <div id="tenants-error" class="alert" role="alert" hidden>
+        <span id="tenants-error-text"></span>
+        <button id="tenants-retry" type="button" class="ghost">重试</button>
+      </div>
+      <div id="tenants-status" class="msg" role="status" aria-live="polite"></div>
+
+      <details id="create-tenant-box" class="create-box" open>
+        <summary>新建租户</summary>
+        <form id="create-tenant-form" novalidate>
+          <div class="field-grid">
+            <div>
+              <label for="tenant-id">租户号</label>
+              <input id="tenant-id" name="tenantId" type="text" placeholder="例如 T901" required>
+              <small>形如 T + 3~6 位数字</small>
+            </div>
+            <div>
+              <label for="tenant-name">店名</label>
+              <input id="tenant-name" name="name" type="text" maxlength="64" required>
+              <small>1~64 个字符</small>
+            </div>
+            <div>
+              <label for="tenant-domain">行业域</label>
+              <select id="tenant-domain" name="domain" required>
+                <option value="ECOMMERCE">电商（ECOMMERCE）</option>
+                <option value="HOTEL">酒店（HOTEL）</option>
+              </select>
+            </div>
+            <div>
+              <label for="tenant-qps">QPS 配额</label>
+              <input id="tenant-qps" name="rateLimitQps" type="number" min="1" max="10000" step="1" value="50" required>
+              <small>1~10000 的整数</small>
+            </div>
+            <div>
+              <label for="tenant-admin-username">首管理员用户名</label>
+              <input id="tenant-admin-username" name="adminUsername" type="text" maxlength="64" required>
+              <small>1~64 个字符</small>
+            </div>
+            <div>
+              <label for="tenant-admin-display-name">首管理员展示名</label>
+              <input id="tenant-admin-display-name" name="adminDisplayName" type="text" maxlength="64">
+              <small>可留空，默认使用用户名</small>
+            </div>
+          </div>
+          <button id="create-tenant-submit" type="submit">创建租户</button>
+        </form>
+        <div id="create-tenant-msg" class="msg" role="status" aria-live="polite"></div>
+      </details>
+
+      <section id="invite-panel" class="invite-box" hidden aria-labelledby="invite-title">
+        <h3 id="invite-title">首管理员一次性邀请码</h3>
+        <p class="warn-line">只显示一次，关闭后无法再次查看。</p>
+        <dl class="invite-fields">
+          <div><dt>首管理员用户名</dt><dd id="invite-username"></dd></div>
+          <div><dt>邀请码</dt><dd><code id="invite-code" class="invite-code"></code></dd></div>
+          <div><dt>过期时间</dt><dd id="invite-expires"></dd></div>
+        </dl>
+        <div class="invite-actions">
+          <button id="invite-copy" type="button" class="ghost">复制邀请码</button>
+          <button id="invite-dismiss" type="button">我已保存</button>
+        </div>
+        <div id="invite-msg" class="msg" role="status" aria-live="polite"></div>
+      </section>
+
+      <p id="tenants-empty" class="empty" hidden>暂无租户</p>
+      <div class="table-wrap">
+        <table id="tenants-table" aria-describedby="tenants-status">
+          <caption>租户列表</caption>
+          <thead>
+            <tr>
+              <th scope="col">租户号</th>
+              <th scope="col">店名</th>
+              <th scope="col">行业域</th>
+              <th scope="col">状态</th>
+              <th scope="col">QPS</th>
+              <th scope="col">更新时间</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="tenants-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="audit-panel" class="panel" role="tabpanel" aria-labelledby="tab-audit" hidden>
+      <div class="panel-head">
+        <div>
+          <h2 id="audit-heading">平台审计账本 · 最近 50 条</h2>
+          <p class="hint">当前账本（最多 200 条）；按发生时间倒序。</p>
+        </div>
+      </div>
+
+      <form id="audit-filter" class="filter-grid">
+        <div>
+          <label for="audit-action">动作</label>
+          <input id="audit-action" name="action" type="text" list="audit-actions" placeholder="精确匹配，可留空">
+          <datalist id="audit-actions">
+            <option value="PLATFORM_OPERATOR_BOOTSTRAPPED"></option>
+            <option value="PLATFORM_LOGIN_SUCCEEDED"></option>
+            <option value="PLATFORM_OPERATOR_STATUS_CHANGED"></option>
+            <option value="PLATFORM_OPERATOR_PASSWORD_CHANGED"></option>
+            <option value="PLATFORM_TENANT_CREATED"></option>
+            <option value="PLATFORM_TENANT_ACTIVATED"></option>
+            <option value="PLATFORM_TENANT_DISABLED"></option>
+          </datalist>
+        </div>
+        <div>
+          <label for="audit-operator">操作人</label>
+          <input id="audit-operator" name="operator" type="text" placeholder="精确匹配，可留空">
+        </div>
+        <div>
+          <label for="audit-object-id">对象 ID</label>
+          <input id="audit-object-id" name="objectId" type="text" placeholder="例如 T901 或 OP-1">
+        </div>
+        <div>
+          <label for="audit-limit">条数</label>
+          <select id="audit-limit" name="limit">
+            <option value="50" selected>50</option>
+            <option value="100">100</option>
+            <option value="200">200</option>
+          </select>
+        </div>
+        <div class="filter-actions">
+          <button id="audit-submit" type="submit">查询</button>
+          <button id="audit-reset" type="button" class="ghost">重置</button>
+        </div>
+      </form>
+
+      <div id="audit-error" class="alert" role="alert" hidden>
+        <span id="audit-error-text"></span>
+        <button id="audit-retry" type="button" class="ghost">重试</button>
+      </div>
+      <div id="audit-status" class="msg" role="status" aria-live="polite"></div>
+
+      <p id="audit-empty" class="empty" hidden>当前筛选下暂无审计事件</p>
+      <div class="table-wrap">
+        <table id="audit-table" aria-describedby="audit-status">
+          <caption>平台审计事件</caption>
+          <thead>
+            <tr>
+              <th scope="col">时间</th>
+              <th scope="col">动作</th>
+              <th scope="col">对象类型</th>
+              <th scope="col">对象 ID</th>
+              <th scope="col">操作人</th>
+              <th scope="col">认证</th>
+              <th scope="col">详情</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+
+  <div id="confirm-dialog" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <h2 id="confirm-title">确认停用租户</h2>
+      <p id="confirm-text"></p>
+      <div class="modal-actions">
+        <button id="confirm-cancel" type="button" class="ghost">取消</button>
+        <button id="confirm-ok" type="button" class="danger">确认停用</button>
+      </div>
+    </div>
+  </div>
 </main>
-<script>
-(function () {
-  const form = document.getElementById('login-form')
-  const msg = document.getElementById('msg')
-  const submit = document.getElementById('submit')
-  // 令牌只留在这个闭包变量里，绝不落盘。
-  let platformToken = null
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault()
-    msg.textContent = ''; msg.className = 'msg'
-    submit.disabled = true
-    try {
-      const res = await fetch('/auth/platform/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: document.getElementById('username').value.trim(),
-          password: document.getElementById('password').value
-        })
-      })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        msg.className = 'msg err'
-        msg.textContent = body.message ? ('登录失败：' + body.message) : ('登录失败（HTTP ' + res.status + '）')
-        return
-      }
-      platformToken = body.token
-      // 不在页面上回显令牌；只显示可进入的下一步。
-      msg.className = 'msg ok'
-      msg.textContent = '已登录：' + (body.username || '') + '。平台令牌已保存在本次会话内存中。'
-    } catch (err) {
-      msg.className = 'msg err'
-      msg.textContent = '无法连接网关，请稍后重试。'
-    } finally {
-      submit.disabled = false
-    }
-  })
-})()
-</script>
+<script type="module" src="/platform/app.js"></script>
 </body>
 </html>

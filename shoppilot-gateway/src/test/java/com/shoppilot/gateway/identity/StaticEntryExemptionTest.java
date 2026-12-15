@@ -46,6 +46,8 @@ class StaticEntryExemptionTest {
     void platformEntryAndPublicCatalogAreExempt() throws Exception {
         assertThat(exempted("/platform/")).isTrue();
         assertThat(exempted("/platform/index.html")).isTrue();
+        assertThat(exempted("/platform/app.js")).isTrue();
+        assertThat(exempted("/platform/platform.css")).isTrue();
         assertThat(exempted("/api/v1/support/store-catalog")).isTrue();
     }
 
