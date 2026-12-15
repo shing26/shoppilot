@@ -23,9 +23,10 @@ import java.util.function.UnaryOperator;
  * <p>两道人工门都在这里：附稿前置「反馈必须已复核完成」（ADR 0039「人工复核后才进知识库修订」
  * 的机器落点），发布/驳回是第二道显式动作。服务只做格式与状态守护，**不生成、不润色正文**。
  *
- * <p>B14-SP 把发布拆成两段：本服务把状态置 PUBLISHED + PENDING 后返回；网关发布编排服务持
- * `shoppilot:kb:publish:lock` 做单条双写 + 纪元推进，再经 {@link #markEffective}/{@link #markFailed}
- * 回报终态。两道人工门、DRAFT→PUBLISHED|REJECTED 单向、归属检查一字不动。
+ * <p>B14-SP（ADR 0092 v1.1）把发布拆成两段：本服务把状态置 PUBLISHED + PENDING 后返回；网关发布
+ * 编排服务持 `shoppilot:kb:publish:lock` 重建新纪元完整快照（文件语料 + 全部 PUBLISHED 修订，
+ * 含刚发布的这条）并推进纪元，再经 {@link #markEffective}/{@link #markFailed} 回报终态。
+ * 两道人工门、DRAFT→PUBLISHED|REJECTED 单向、归属检查一字不动。
  */
 @Service
 public class KnowledgeRevisionService {
@@ -92,7 +93,7 @@ public class KnowledgeRevisionService {
      *
      * <p>EFFECTIVE / PENDING 再发布属于重复提交，回 409 且不产生第二次 bump
      * （错误码见 {@link #ERROR_EFFECTIVE}/{@link #ERROR_IN_PROGRESS}）；REJECTED 仍是终态；
-     * FAILED 原稿只走 {@link #retry}。真正的双写 + bump 在网关侧完成。
+     * FAILED 原稿只走 {@link #retry}。真正的完整快照重建 + bump 在网关侧完成（ADR 0092 v1.1）。
      */
     @Transactional
     public RevisionView publish(String id, Actor reviewer) {
