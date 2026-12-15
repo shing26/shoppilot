@@ -274,7 +274,8 @@ public class KnowledgeRevisionService {
     private static RevisionView toView(PublishedRevisionRow row) {
         return new RevisionView(row.getId(), row.getTenantId(), row.getFeedbackId(), row.getTitle(),
                 row.getBody(), row.getIntent(), row.getDomain(), row.getScope(), "PUBLISHED",
-                row.getCreatedAt().toInstant(), null, null, null, null, null);
+                row.getCreatedAt().toInstant(), null, null,
+                row.getPublishState(), row.getPublishTargetEpoch(), null);
     }
 
     public record RevisionView(String id, String tenantId, String feedbackId, String title, String body,

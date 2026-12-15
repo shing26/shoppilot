@@ -130,10 +130,11 @@ class IngestRunnerPublishRaceTest {
                 "http://127.0.0.1:6333", "http://127.0.0.1:9200", "rules", "answer_cache",
                 "policy_rules", 10, 10, 5, 60));
         KnowledgeRevisionSource source = mock(KnowledgeRevisionSource.class);
-        when(source.fetchPublished()).thenReturn(List.of(new KnowledgeRevisionSource.Revision(
-                REVISION_ID, "T001", "fb-1", "生鲜破损理赔补充",
-                "## 破损理赔\n\n签收后 48 小时内拍照可申请全额理赔，本店按 48 小时受理，超出时限的按平台规则处理。",
-                "POLICY_FRESH", "ECOMMERCE", "SHOP")));
+        when(source.fetchPublished()).thenReturn(new KnowledgeRevisionSource.FetchResult(List.of(
+                new KnowledgeRevisionSource.Revision(
+                        REVISION_ID, "T001", "fb-1", "生鲜破损理赔补充",
+                        "## 破损理赔\n\n签收后 48 小时内拍照可申请全额理赔，本店按 48 小时受理，超出时限的按平台规则处理。",
+                        "POLICY_FRESH", "ECOMMERCE", "SHOP", "EFFECTIVE")), List.of()));
         KnowledgeSnapshotIngest snapshot = new KnowledgeSnapshotIngest(embedding, qdrant, es, properties, source);
         IngestRunner runner = new IngestRunner(kbEpoch, snapshot,
                 mock(org.springframework.context.ConfigurableApplicationContext.class), redisson);

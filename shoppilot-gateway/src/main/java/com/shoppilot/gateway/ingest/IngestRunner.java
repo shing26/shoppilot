@@ -89,14 +89,14 @@ public class IngestRunner implements ApplicationRunner {
     private void ingestLocked() throws Exception {
         long current = kbEpoch.current();
         long target = current + 1;
-        KnowledgeSnapshotIngest.Snapshot built = snapshot.build(target);
+        KnowledgeSnapshotIngest.Snapshot built = snapshot.build(target, null);
 
         long bumped = kbEpoch.bumpTo(target);
         if (bumped != target) {
             throw new IllegalStateException("纪元推进结果 " + bumped + " 与目标 " + target + " 不一致");
         }
-        log.info("统计 文档={} 修订={} 规则块={} scope分布={} 意图分布={} 旧纪元={} 新纪元={}",
-                built.docs(), built.revisions(), built.chunks(), built.scopeCounts(), built.intentCounts(),
-                current, bumped);
+        log.info("统计 文档={} 修订={} 跳过未生效修订={} {} 规则块={} scope分布={} 意图分布={} 旧纪元={} 新纪元={}",
+                built.docs(), built.revisions(), built.skippedRevisions().size(), built.skippedRevisions(),
+                built.chunks(), built.scopeCounts(), built.intentCounts(), current, bumped);
     }
 }
