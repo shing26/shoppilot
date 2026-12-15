@@ -60,9 +60,10 @@ public class KnowledgeSnapshotIngest implements KnowledgePublishService.Snapshot
         }
     }
 
-    /** 构建结果：计数供日志/证据，ruleId 集合供失败回滚。 */
+    /** 构建结果：计数供日志/证据，ruleId 集合供失败回滚，skippedRevisions 显式列出被跳过的未生效修订。 */
     public record Snapshot(int docs, int revisions, int chunks, List<String> ruleIds,
-                           Map<String, Integer> scopeCounts, Map<String, Integer> intentCounts) {
+                           Map<String, Integer> scopeCounts, Map<String, Integer> intentCounts,
+                           List<KnowledgeRevisionSource.SkippedRevision> skippedRevisions) {
     }
 
     /** 依赖探测，从 IngestRunner 原样迁入；发布与全量 ingest 共用同一份语义。 */
@@ -92,10 +93,21 @@ public class KnowledgeSnapshotIngest implements KnowledgePublishService.Snapshot
     }
 
     /**
+     * 全量 ingest 入口：没有在途修订，直接委托 {@link #build(long, KnowledgeRevisionSource.Revision)}。
+     */
+    public Snapshot build(long target) {
+        return build(target, null);
+    }
+
+    /**
      * 构建 target 纪元的完整快照并双写；不含 bump。修订拉取失败即中止，绝不降级成「只有文件语料」。
+     *
+     * <p>B19-SP / issue #28：只收录 source 筛选后的 EFFECTIVE + 历史 NULL 行；发布编排正在写的那条
+     * 修订由 {@code inFlight} 显式传入（此时它仍是 PENDING，会被 source 归入 skipped），按 id 去重合并，
+     * 并从 skipped 报告中移除，避免「在途修订被自己的过滤丢掉」和自相矛盾的跳过清单。
      */
     @Override
-    public Snapshot build(long target) {
+    public Snapshot build(long target, KnowledgeRevisionSource.Revision inFlight) {
         Path dir = Path.of(properties.ingest().dir()).toAbsolutePath();
         if (!Files.isDirectory(dir)) {
             throw new DependencyMissing("政策语料目录不存在：" + dir + "。请在仓库根目录执行，"
@@ -104,7 +116,16 @@ public class KnowledgeSnapshotIngest implements KnowledgePublishService.Snapshot
         probeDependenciesOrThrow();
 
         // 修订先拉：失败即中止（抛 IllegalStateException），绝不"文件语料照常入库、修订下次再说"。
-        List<KnowledgeRevisionSource.Revision> revisions = revisionSource.fetchPublished();
+        KnowledgeRevisionSource.FetchResult fetched = revisionSource.fetchPublished();
+        List<KnowledgeRevisionSource.Revision> revisions = new ArrayList<>(fetched.revisions());
+        List<KnowledgeRevisionSource.SkippedRevision> skipped = new ArrayList<>(fetched.skipped());
+        if (inFlight != null) {
+            skipped.removeIf(entry -> entry.id().equals(inFlight.id()));
+            boolean alreadyIncluded = revisions.stream().anyMatch(existing -> existing.id().equals(inFlight.id()));
+            if (!alreadyIncluded) {
+                revisions.add(inFlight);
+            }
+        }
 
         List<RuleChunk> chunks = new ArrayList<>();
         List<Path> docs = new ArrayList<>();
@@ -128,8 +149,8 @@ public class KnowledgeSnapshotIngest implements KnowledgePublishService.Snapshot
                             "scope", revision.scope(), "tenant_id", revision.tenantId()),
                     target));
         }
-        log.info("快照切分完成：文档 {} 篇，知识修订 {} 条，规则块 {} 块，目标纪元 {}",
-                docs.size(), revisions.size(), chunks.size(), target);
+        log.info("快照切分完成：文档 {} 篇，知识修订 {} 条（跳过未生效 {} 条：{}），规则块 {} 块，目标纪元 {}",
+                docs.size(), revisions.size(), skipped.size(), skipped, chunks.size(), target);
 
         Map<String, Integer> scopeCounts = new TreeMap<>();
         Map<String, Integer> intentCounts = new TreeMap<>();
@@ -164,7 +185,8 @@ public class KnowledgeSnapshotIngest implements KnowledgePublishService.Snapshot
             }
             throw partialFailure;
         }
-        return new Snapshot(docs.size(), revisions.size(), chunks.size(), ruleIds, scopeCounts, intentCounts);
+        return new Snapshot(docs.size(), revisions.size(), chunks.size(), ruleIds, scopeCounts, intentCounts,
+                List.copyOf(skipped));
     }
 
     /**

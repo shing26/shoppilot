@@ -23,6 +23,8 @@ public interface KnowledgeRevisionRepository extends JpaRepository<KnowledgeRevi
     @Query(value = """
             select id, tenant_id as "tenantId", feedback_id as "feedbackId", title, body,
                    intent, knowledge_domain as "domain", revision_scope as "scope",
+                   publish_state as "publishState",
+                   publish_target_epoch as "publishTargetEpoch",
                    created_at as "createdAt"
             from knowledge_revisions
             where status = :status
@@ -50,6 +52,11 @@ public interface KnowledgeRevisionRepository extends JpaRepository<KnowledgeRevi
         String getDomain();
 
         String getScope();
+
+        /** B19-SP / issue #28：管理端投影带出真实发布子状态，供网关 ingest 侧筛选。 */
+        String getPublishState();
+
+        Long getPublishTargetEpoch();
 
         OffsetDateTime getCreatedAt();
     }

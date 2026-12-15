@@ -1,5 +1,6 @@
 package com.shoppilot.gateway.knowledge;
 
+import com.shoppilot.gateway.ingest.KnowledgeRevisionSource;
 import com.shoppilot.gateway.ingest.KnowledgeSnapshotIngest;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
@@ -132,7 +133,9 @@ public class KnowledgePublishService {
         try {
             ensureHeld();
             // 构建过程中可能已写了部分 ES / Qdrant 块；即使 build() 抛错，catch 里也要按 target 回滚。
-            KnowledgeSnapshotIngest.Snapshot built = snapshot.build(target);
+            // B19-SP / issue #28：在途修订此刻仍是 PENDING（markEffective 在 bump 之后），
+            // 必须显式传入快照构建器，避免被 source 的 EFFECTIVE 筛选误丢。
+            KnowledgeSnapshotIngest.Snapshot built = snapshot.build(target, toRevision(revision));
             ruleIds = built.ruleIds();
 
             ensureHeld();
@@ -168,6 +171,12 @@ public class KnowledgePublishService {
         }
     }
 
+    private static KnowledgeRevisionSource.Revision toRevision(PublishStateClient.Revision revision) {
+        // feedbackId 不参与切块字段集（KnowledgeSnapshotIngest 只用 id/title/body/intent/domain/scope/tenantId）。
+        return new KnowledgeRevisionSource.Revision(revision.id(), revision.tenantId(), "", revision.title(),
+                revision.body(), revision.intent(), revision.domain(), revision.scope(), revision.publishState());
+    }
+
     private void ensureHeld() {
         // 租约过期后继续写会让「写块 ⇒ 纪元 == target」失效：每步前都核对仍持锁。
         RLock lock = redisson.getLock(LOCK_KEY);
@@ -183,7 +192,8 @@ public class KnowledgePublishService {
 
     /** 完整快照端口：生产由 {@link KnowledgeSnapshotIngest} 实现，测试用假实现模拟单路失败/回滚。 */
     public interface SnapshotPort {
-        KnowledgeSnapshotIngest.Snapshot build(long target);
+        /** 发布编排传入锁内已取到的在途修订（PENDING）；全量 ingest 不经此端口传 null。 */
+        KnowledgeSnapshotIngest.Snapshot build(long target, KnowledgeRevisionSource.Revision inFlight);
 
         void rollback(long target, List<String> ruleIds);
     }
