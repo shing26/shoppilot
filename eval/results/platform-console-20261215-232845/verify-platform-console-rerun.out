@@ -1,0 +1,38 @@
+PASS  匿名打开 /platform/ 只显示登录卡片
+PASS  平台账号登录成功进入控制台  — HTTP 200
+PASS  登录后租户列表已加载
+PASS  运行期不写 storage / cookie
+PASS  页面 URL 不含令牌或查询令牌
+PASS  令牌不挂全局 window.platformToken
+PASS  前端校验拦住非法租户号
+PASS  非法租户号未发出建店请求
+PASS  建店返回 201 且 status=DRAFT  — HTTP 201
+PASS  201 响应含首管理员邀请码与过期时间
+PASS  新租户以 DRAFT 出现在列表
+PASS  一次性邀请码面板显示用户名/邀请码/过期时间
+PASS  邀请码不在 storage / cookie / URL
+PASS  点击「我已保存」后 DOM 不再包含邀请码
+PASS  重复租户号命中 409 并显示服务端 message  — HTTP 409
+PASS  409 保留表单输入且列表行数不变
+PASS  DRAFT 行只有「启用」动作
+PASS  启用后行状态为 ACTIVE 且动作变为「停用」
+PASS  停用二次确认文案含买家端不可见
+PASS  取消二次确认不发状态请求且状态不变
+PASS  确认后租户变为 DISABLED 且动作变为「启用」
+PASS  DISABLED → ACTIVE 可再次启用
+PASS  状态写 502 显示平台服务不可达且保留原状态
+PASS  首次进入审计页签默认请求 limit=50  — limit=50
+PASS  首次审计 502 显示错误态 + 重试
+PASS  审计默认结果含 PLATFORM_LOGIN_SUCCEEDED 且为当前账号/已认证
+PASS  审计标题声明当前账本与最近条数
+PASS  组合过滤请求带 action+operator+objectId+limit
+PASS  组合过滤只返回该租户的 PLATFORM_TENANT_CREATED
+PASS  审计 502 时保留已有数据并显示错误条
+PASS  审计重试后错误条消失且数据仍在
+PASS  退出登录回登录卡片且 storage / cookie 为空
+PASS  平台 API 401 关闭控制台并显示会话失效
+PASS  401 后重新登录可恢复控制台令牌  — HTTP 200
+PASS  刷新页面回登录卡片（令牌只在内存）
+PASS  浏览器无未捕获异常
+
+平台控制台冒烟：PASS 36 / FAIL 0

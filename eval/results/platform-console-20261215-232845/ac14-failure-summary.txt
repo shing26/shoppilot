@@ -1,0 +1,9 @@
+HEAD=96c43b04543f7f9b278aa754a8bb230969b41dd7
+STATUS_BEGIN
+ M mvnw.cmd
+?? eval/results/platform-console-20261215-232845/
+STATUS_END
+COMMAND=node scripts/verify-platform-console.mjs
+EXIT=1
+FAIL_1=登录后租户列表已加载
+FAIL_2=脚本执行完成 (ABORTED: rowFor(...).count is not a function)

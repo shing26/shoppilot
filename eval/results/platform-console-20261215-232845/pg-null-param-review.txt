@@ -1,0 +1,15 @@
+=== PG NULL PARAMETER REVIEW (2026-12-15, bizmock_app @ 127.0.0.1:15432/bizmock) ===
+HEAD=96c43b04543f7f9b278aa754a8bb230969b41dd7
+PG=PostgreSQL 16.15 (Debian 16.15-1.pgdg12+2)
+JDBC driver=org.postgresql 42.7.14
+PROBE SQL: select action, actor, object_id from ac14_audit_probe where (? is null or action = ?) and (? is null or actor = ?) and (? is null or object_id = ?) order by occurred_at desc limit ?
+CONNECTED user=bizmock_app db=bizmock pg=16.15 (Debian 16.15-1.pgdg12+2)
+CASE setNull(Types.NULL) all filters:
+RESULT ERROR=42P18 ERROR: could not determine data type of parameter $1
+CASE setNull(Types.VARCHAR) all filters:
+RESULT rows=1
+CASE setString(null) all filters:
+RESULT rows=1
+LIVE ENDPOINT: GET http://127.0.0.1:8091/api/platform/audit?limit=50 (no action/operator/objectId params) -> HTTP 200 with PLATFORM_LOGIN_SUCCEEDED rows
+LIVE STACK NOTE: running biz-mock uses default H2 profile (no SPRING_PROFILES_ACTIVE=postgres); PG bizmock database has no platform_audit_event table (Flyway history at V10, V16 not applied).
+CONCLUSION: raw JDBC with Types.NULL on ':param is null' fails 42P18 (could not determine data type); Hibernate repository search passes nulls with explicit VARCHAR JDBC type and the live endpoint (H2) returns 200. PG-specific repository behavior cannot be fully proven without a postgres-profile biz-mock stack; no product code changed.
