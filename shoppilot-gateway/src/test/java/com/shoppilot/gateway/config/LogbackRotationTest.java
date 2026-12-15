@@ -167,7 +167,7 @@ class LogbackRotationTest {
             probe.info(BULKY_LINE);
         }
 
-        assertThat(rolledFiles("ingest-")).as("写过 1KB 阈值之后必须留下归档文件").isNotEmpty();
+        assertThat(awaitRolledFiles("ingest-")).as("写过 1KB 阈值之后必须留下归档文件").isNotEmpty();
     }
 
     @Test
@@ -275,9 +275,10 @@ class LogbackRotationTest {
         return file;
     }
 
-    /** 归档会先落成 .tmp 再压成 .gz，两种都算数。 */
-    private List<Path> rolledFiles(String prefix) throws Exception {
-        for (int attempt = 0; attempt < 60; attempt++) {
+    /** 归档会先落成 .tmp 再压成 .gz，两种都算数；最多等 5 秒，超时交回空列表让断言失败。 */
+    private List<Path> awaitRolledFiles(String prefix) throws Exception {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        do {
             try (Stream<Path> files = Files.list(dir)) {
                 List<Path> rolled = files.filter(path -> path.getFileName().toString().startsWith(prefix)).toList();
                 if (!rolled.isEmpty()) {
@@ -285,7 +286,7 @@ class LogbackRotationTest {
                 }
             }
             Thread.sleep(50);
-        }
+        } while (System.nanoTime() < deadline);
         return List.of();
     }
 }
