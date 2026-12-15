@@ -5,14 +5,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +39,9 @@ class KnowledgeRevisionTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     @Test
     @DisplayName("复核完成 → 附稿 DRAFT → 发布 PUBLISHED；ingest 拉取口带 tenantId 与 body")
@@ -118,7 +124,69 @@ class KnowledgeRevisionTest {
         assertThat(ids).contains(other);
     }
 
+    @Test
+    @DisplayName("B19-SP / AC1·D1：管理端拉取口投影真实 publishState/publishTargetEpoch（PENDING/FAILED/EFFECTIVE/历史 NULL）")
+    void adminProjectionCarriesRealPublishState() throws Exception {
+        String pendingRev = idOf(submit("C108", "kr-conv-10", "待生效条款",
+                "## 待生效\n正文。", "POLICY_RETURN", "ECOMMERCE", "SHOP"));
+        publish(pendingRev, "T001");
+
+        String failedRev = idOf(submit("C109", "kr-conv-11", "失败条款",
+                "## 失败\n正文。", "POLICY_RETURN", "ECOMMERCE", "SHOP"));
+        publish(failedRev, "T001");
+        assertThat(send("POST", "/api/knowledge/revisions/" + failedRev + "/failed", "T001", null,
+                JSON.writeValueAsString(new LinkedHashMap<String, Object>() {{
+                    put("targetEpoch", 5);
+                    put("kbEpoch", 4);
+                    put("error", "ES 索引失败（测试 seam）");
+                }})).statusCode()).isEqualTo(200);
+
+        String effectiveRev = idOf(submit("C110", "kr-conv-12", "已生效条款",
+                "## 已生效\n正文。", "POLICY_RETURN", "ECOMMERCE", "SHOP"));
+        publish(effectiveRev, "T001");
+        assertThat(send("POST", "/api/knowledge/revisions/" + effectiveRev + "/effective", "T001", null,
+                JSON.writeValueAsString(new LinkedHashMap<String, Object>() {{
+                    put("targetEpoch", 6);
+                    put("kbEpoch", 6);
+                }})).statusCode()).isEqualTo(200);
+
+        // V15 之前的历史行：status=PUBLISHED 且三个 publish_* 列均为 NULL，必须原样投影为 null。
+        String legacyId = "KR-legacy-" + System.nanoTime();
+        jdbc.update("""
+                insert into knowledge_revisions (id, tenant_id, feedback_id, title, body, intent,
+                    knowledge_domain, revision_scope, status, created_at)
+                values (?, 'T001', 'fb-legacy', '历史条款', '## 历史条款\\n正文。', 'POLICY_RETURN',
+                    'ECOMMERCE', 'SHOP', 'PUBLISHED', ?)
+                """, legacyId, OffsetDateTime.now());
+
+        JsonNode all = publishedForIngest();
+        JsonNode pending = rowFor(all, pendingRev);
+        assertThat(pending.path("publishState").asText()).isEqualTo("PENDING");
+        assertThat(pending.path("publishTargetEpoch").isNull()).isTrue();
+
+        JsonNode failed = rowFor(all, failedRev);
+        assertThat(failed.path("publishState").asText()).isEqualTo("FAILED");
+        assertThat(failed.path("publishTargetEpoch").asLong()).isEqualTo(5);
+
+        JsonNode effective = rowFor(all, effectiveRev);
+        assertThat(effective.path("publishState").asText()).isEqualTo("EFFECTIVE");
+        assertThat(effective.path("publishTargetEpoch").asLong()).isEqualTo(6);
+
+        JsonNode legacy = rowFor(all, legacyId);
+        assertThat(legacy.path("publishState").isNull()).isTrue();
+        assertThat(legacy.path("publishTargetEpoch").isNull()).isTrue();
+    }
+
     // ---- helpers -------------------------------------------------------------
+
+    private static JsonNode rowFor(JsonNode rows, String id) {
+        for (JsonNode row : rows) {
+            if (id.equals(row.path("id").asText())) {
+                return row;
+            }
+        }
+        throw new AssertionError("拉取口响应中没有 id=" + id + "，rows=" + rows);
+    }
 
     private String createAndReview(String customer, String conversation, String tenant, String tenantCustomer)
             throws Exception {

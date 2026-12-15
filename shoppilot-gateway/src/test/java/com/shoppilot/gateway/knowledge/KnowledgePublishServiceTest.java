@@ -1,6 +1,7 @@
 package com.shoppilot.gateway.knowledge;
 
 import com.shoppilot.gateway.identity.TenantContext;
+import com.shoppilot.gateway.ingest.KnowledgeRevisionSource;
 import com.shoppilot.gateway.ingest.KnowledgeSnapshotIngest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +94,7 @@ class KnowledgePublishServiceTest {
         assertThat(outcome.targetEpoch()).isEqualTo(5L);
         assertThat(outcome.kbEpoch()).isEqualTo(5L);
         assertThat(snapshot.buildTargets).containsExactly(5L);
+        assertThat(snapshot.inFlightIds).containsExactly(REVISION_ID);
         assertThat(outcome.ruleIds()).isEqualTo(snapshot.result.ruleIds());
         assertThat(snapshot.rollbackTargets).isEmpty();
         assertThat(kbEpoch.current()).isEqualTo(5L);
@@ -215,14 +217,17 @@ class KnowledgePublishServiceTest {
         boolean failQdrant;
         boolean failRollback;
         final List<Long> buildTargets = new ArrayList<>();
+        final List<String> inFlightIds = new ArrayList<>();
         final List<Long> rollbackTargets = new ArrayList<>();
         final List<List<String>> rollbackRuleIds = new ArrayList<>();
         final KnowledgeSnapshotIngest.Snapshot result = new KnowledgeSnapshotIngest.Snapshot(
-                37, 2, 96, List.of("rule-file", "rule-rev"), Map.of("SHOP", 96), Map.of("POLICY_FRESH", 96));
+                37, 2, 96, List.of("rule-file", "rule-rev"), Map.of("SHOP", 96), Map.of("POLICY_FRESH", 96),
+                List.of());
 
         @Override
-        public KnowledgeSnapshotIngest.Snapshot build(long target) {
+        public KnowledgeSnapshotIngest.Snapshot build(long target, KnowledgeRevisionSource.Revision inFlight) {
             buildTargets.add(target);
+            inFlightIds.add(inFlight == null ? null : inFlight.id());
             if (failBuild) {
                 rollback(target, result.ruleIds());
                 throw new IllegalStateException("ES 索引失败（测试 seam）");

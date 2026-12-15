@@ -167,6 +167,37 @@ class KnowledgeRevisionPublishStateTest {
     }
 
     @Test
+    @DisplayName("B19-SP / AC4·D1：admin 拉取口返回真实 publishState / publishTargetEpoch（PENDING/FAILED/EFFECTIVE）")
+    void adminPullExposesRealPublishState() throws Exception {
+        String pendingRev = submit("C310", "krp-conv-10", "待生效条款",
+                "## 待生效\n\n这一稿正在编排。");
+        publish(pendingRev, "T001");
+
+        String failedRev = submit("C311", "krp-conv-11", "失败条款",
+                "## 失败\n\n这一稿发布失败。");
+        publish(failedRev, "T001");
+        markFailed(failedRev, 5, 4, "ES 索引失败（测试 seam）", "T001");
+
+        String effectiveRev = submit("C312", "krp-conv-12", "已生效条款",
+                "## 已生效\n\n这一稿已生效。");
+        publish(effectiveRev, "T001");
+        markEffective(effectiveRev, 6, 6, "T001");
+
+        JsonNode all = adminRows();
+        JsonNode pending = adminRowFor(all, pendingRev);
+        assertThat(pending.path("publishState").asText()).isEqualTo("PENDING");
+        assertThat(pending.path("publishTargetEpoch").isNull()).isTrue();
+
+        JsonNode failed = adminRowFor(all, failedRev);
+        assertThat(failed.path("publishState").asText()).isEqualTo("FAILED");
+        assertThat(failed.path("publishTargetEpoch").asLong()).isEqualTo(5);
+
+        JsonNode effective = adminRowFor(all, effectiveRev);
+        assertThat(effective.path("publishState").asText()).isEqualTo("EFFECTIVE");
+        assertThat(effective.path("publishTargetEpoch").asLong()).isEqualTo(6);
+    }
+
+    @Test
     @DisplayName("跨租户：读、回报、重试都 404（不确认存在）")
     void crossTenantIsNotFound() throws Exception {
         String revision = submit("C307", "krp-conv-7", "本店条款", "## 条款\n\n只属于 T001。");
@@ -241,6 +272,24 @@ class KnowledgeRevisionPublishStateTest {
 
     private JsonNode audit(String action, String tenant) throws Exception {
         return json(send("GET", "/api/audit?action=" + action + "&limit=200", tenant, null).body());
+    }
+
+    private JsonNode adminRows() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + "/api/admin/knowledge/revisions"))
+                .header("X-Internal-Token", TOKEN)
+                .GET()
+                .build();
+        return JSON.readTree(HTTP.send(request, HttpResponse.BodyHandlers.ofString()).body());
+    }
+
+    private static JsonNode adminRowFor(JsonNode rows, String id) {
+        for (JsonNode row : rows) {
+            if (id.equals(row.path("id").asText())) {
+                return row;
+            }
+        }
+        throw new AssertionError("admin 拉取口响应中没有 id=" + id + "，rows=" + rows);
     }
 
     private static List<JsonNode> rowsFor(JsonNode rows, String revisionId) {

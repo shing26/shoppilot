@@ -94,11 +94,13 @@ class KnowledgeRevisionSourceTest {
     }
 
     @Test
-    @DisplayName("正常拉取：解析成修订列表，凭证与路径由网关补齐")
+    @DisplayName("正常拉取：解析成修订列表，凭证与路径由网关补齐；缺 publishState 视为历史行收录")
     void fetchesAndParsesPublishedRevisions() {
-        List<KnowledgeRevisionSource.Revision> revisions = source().fetchPublished();
+        KnowledgeRevisionSource.FetchResult fetched = source().fetchPublished();
+        List<KnowledgeRevisionSource.Revision> revisions = fetched.revisions();
 
         assertThat(revisions).hasSize(2);
+        assertThat(fetched.skipped()).isEmpty();
         KnowledgeRevisionSource.Revision first = revisions.get(0);
         assertThat(first.id()).isEqualTo("KR1");
         assertThat(first.tenantId()).isEqualTo("T001");
@@ -107,8 +109,48 @@ class KnowledgeRevisionSourceTest {
         assertThat(first.intent()).isEqualTo("POLICY_RETURN");
         assertThat(first.domain()).isEqualTo("ECOMMERCE");
         assertThat(first.scope()).isEqualTo("SHOP");
+        assertThat(first.publishState()).isNull();
         assertThat(first.body()).startsWith("## 生效范围");
         assertThat(requestCount.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("B19-SP / AC1：只收 EFFECTIVE + 历史 NULL；PENDING / FAILED / 未知值 fail-closed 跳过并报告")
+    void filtersNonEffectiveRevisionsAndReportsSkipped() {
+        payload = """
+                [
+                  {"id":"KR-EFFECTIVE","tenantId":"T001","feedbackId":"FB1","title":"已生效",
+                   "body":"## 已生效\\n生效条款正文。","intent":"POLICY_RETURN","domain":"ECOMMERCE","scope":"SHOP",
+                   "publishState":"EFFECTIVE"},
+                  {"id":"KR-LEGACY","tenantId":"T001","feedbackId":"FB2","title":"历史行",
+                   "body":"## 历史行\\n无 publishState 字段的历史条款。","intent":"POLICY_SHIPPING","domain":"GENERAL",
+                   "scope":"PLATFORM"},
+                  {"id":"KR-NULL","tenantId":"T002","feedbackId":"FB3","title":"历史 null",
+                   "body":"## 历史 null\\npublishState 显式为 null 的历史条款。","intent":"POLICY_PROMO",
+                   "domain":"ECOMMERCE","scope":"SHOP","publishState":null},
+                  {"id":"KR-PENDING","tenantId":"T001","feedbackId":"FB4","title":"在途",
+                   "body":"## 在途\\n孤儿 PENDING 不得被全量 ingest 收录。","intent":"POLICY_FRESH",
+                   "domain":"ECOMMERCE","scope":"SHOP","publishState":"PENDING"},
+                  {"id":"KR-FAILED","tenantId":"T001","feedbackId":"FB5","title":"失败",
+                   "body":"## 失败\\n失败发布的条款不得被收录。","intent":"POLICY_RETURN","domain":"ECOMMERCE",
+                   "scope":"SHOP","publishState":"FAILED"},
+                  {"id":"KR-UNKNOWN","tenantId":"T001","feedbackId":"FB6","title":"未知",
+                   "body":"## 未知\\n未知子状态按 fail-closed 跳过。","intent":"POLICY_RETURN","domain":"ECOMMERCE",
+                   "scope":"SHOP","publishState":"RETRYING"}
+                ]
+                """;
+
+        KnowledgeRevisionSource.FetchResult fetched = source().fetchPublished();
+
+        assertThat(fetched.revisions()).extracting(KnowledgeRevisionSource.Revision::id)
+                .containsExactly("KR-EFFECTIVE", "KR-LEGACY", "KR-NULL");
+        assertThat(fetched.revisions()).extracting(KnowledgeRevisionSource.Revision::publishState)
+                .containsExactly("EFFECTIVE", null, null);
+        assertThat(fetched.skipped()).extracting(KnowledgeRevisionSource.SkippedRevision::id)
+                .containsExactly("KR-PENDING", "KR-FAILED", "KR-UNKNOWN");
+        assertThat(fetched.skipped()).extracting(KnowledgeRevisionSource.SkippedRevision::publishState)
+                .containsExactly("PENDING", "FAILED", "RETRYING");
+        assertThat(fetched.revisions().size() + fetched.skipped().size()).isEqualTo(6);
     }
 
     @Test
