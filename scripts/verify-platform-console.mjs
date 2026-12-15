@@ -75,7 +75,7 @@ async function loginFromForm(target, { expectConsole = true } = {}) {
   return { status: response.status(), token: body.token || '', username: body.username || '' }
 }
 
-async function rowFor(tenantId) {
+function rowFor(tenantId) {
   return page.locator(`#tenants-body tr[data-tenant-id="${tenantId}"]`)
 }
 
@@ -107,6 +107,7 @@ try {
 
   const login = await loginFromForm(page)
   check('平台账号登录成功进入控制台', login.status === 200 && login.token.length > 0, `HTTP ${login.status}`)
+  await page.locator('#tenants-body tr').first().waitFor({ state: 'visible', timeout: 15000 })
   check('登录后租户列表已加载', (await page.locator('#tenants-body tr').count()) > 0)
   const afterLoginStorage = await storageSnapshot(page)
   check('运行期不写 storage / cookie',

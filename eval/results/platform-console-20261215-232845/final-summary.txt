@@ -1,0 +1,18 @@
+=== FINAL RUN ENVIRONMENT ===
+HEAD=96c43b04543f7f9b278aa754a8bb230969b41dd7
+GIT_STATUS_BEGIN
+ M .scratch/shoppilot-mvp/issues/249-b17-sp-audit-tenant-console.md
+ M docs/EVIDENCE.md
+ M mvnw.cmd
+ M scripts/verify-platform-console.mjs
+?? eval/results/platform-console-20261215-232845/
+GIT_STATUS_END
+SERVICES: gateway 8082 / biz-mock 8091 / ticket 8092 all readiness=200; shared infra postgres 15432, qdrant 16333, es 19200, embedding 8110, redis 16379 untouched (not stopped/restarted/deleted).
+BROWSER: Playwright 1.63 from D:/ShopPilot/.tools/node_modules; chromium-1243 installed under gitignored .tools/browsers via PLAYWRIGHT_BROWSERS_PATH.
+FIXED SCRIPT: scripts/verify-platform-console.mjs
+FIX DIFF numstat: 2 insertions 1 deletion
+- async function rowFor(...) -> function rowFor(...)
+- added await page.locator('#tenants-body tr').first().waitFor({ state: 'visible', timeout: 15000 }) before the AC7 list count assertion
+PASS/FAIL: 36 PASS / 0 FAIL
+exit-code: 0
+NOTE: final run output in verify-platform-console-rerun.out; initial failed run output in verify-platform-console.out/.err.

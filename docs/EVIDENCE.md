@@ -1279,3 +1279,40 @@ git status --short
 4. **5 秒缓存沿用 B15**：operator 状态/passwordVersion 与租户目录仍为 ≤5s TTL；UI 写后重拉列表不声明跨实例强一致，不缩短 TTL。
 5. **无重发邀请码**：按 D10-3 明确不做，后续票需先设计平台按租户列账号端点与平台账本事件。
 6. **契约编辑性勘误**：§4.1 与 §7 第 5 条「D10-1 选 B / 未选 B 时新建 ADR 0094」与 §10 D10-1（A=新建、B=不新建）互反；实现按 owner 裁决 D10-1=A 与冻结状态行新建 ADR 0094，冻结正文未改，已在 §11 留痕待协调方确认。
+
+### AC14 活体补跑（第十八批主线 A，独立 worker，2026-12-15 23:28–23:40）
+
+> 只追加本节；上面实现轮的 AC14 SKIP 历史段保持原样，不改写历史。
+
+- HEAD：`96c43b04543f7f9b278aa754a8bb230969b41dd7`（B17 PR #31 合并后基线）。
+- `git status --short`：本 worker 起跑时为 ` M mvnw.cmd`（协调方预存、未触碰）；补跑后新增
+  ` M scripts/verify-platform-console.mjs`、`?? eval/results/platform-console-20261215-232845/`；
+  凭证只存 shell 环境/仓库外临时目录，未写 `.env`、证据或报告。
+- 栈：用本工作区构建的 fat jar 拉起 gateway 8082 / biz-mock 8091 / ticket 8092，三者 readiness 均 200；
+  共享 infra（PG 15432、Qdrant 16333、ES 19200、embedding sidecar 8110、Redis 16379）未停止/删除/重启。
+- Playwright 1.63 从 `D:/ShopPilot/.tools/node_modules` 读取；chromium-1243 装入 gitignored
+  `.tools/browsers`（`PLAYWRIGHT_BROWSERS_PATH`），未改 `package.json`。
+- 平台账号由 `SHOPPILOT_OPS_TOKEN` 调一次性口令接口生成（201；409 语义同 PASS）；口令只在 shell 环境使用，
+  未落任何文件/URL/日志。
+- 冻结脚本首次 §6.7 原文命令实跑 `EXIT 1`：前 7 条 PASS、第 10 行「登录后租户列表已加载」FAIL，
+  `rowFor(...).count is not a function` 令第 132 行 ABORTED，记 `PASS 6 / FAIL 2`。经 owner 授权，仅做验收工具最小修复
+  （`scripts/verify-platform-console.mjs` diff `2 insertions / 1 deletion`）：`rowFor` 去 `async` 直接返回 locator；
+  第 110 行前加 `await page.locator('#tenants-body tr').first().waitFor({ state: 'visible', timeout: 15000 })`。
+  断言、判据、产品源码和测试标定未动。
+- 修复后重跑原文命令 `node scripts/verify-platform-console.mjs`：**EXIT 0，PASS 36 / FAIL 0**，逐条覆盖
+  AC2（匿名壳/内存令牌/storage-cookie 空/URL 无令牌/刷新回登录）、AC3（401 回登录与会话失效）、
+  AC4（审计默认 `limit=50` 与当前账本最近 50 条）、AC6（审计 502 保留旧数据、错误条与重试）、
+  AC7（租户列表 DRAFT 显示）、AC8（建店 201/DRAFT/一次性邀请码面板/清除）、
+  AC9（重复租户号 409 保留表单与行数）、AC10（启停/二次确认/状态写 502/401）；
+  stdout/stderr 未含令牌、口令或邀请码。
+- 命令环境：`NODE_PATH=D:/ShopPilot/.tools/node_modules`、
+  `PLAYWRIGHT_BROWSERS_PATH=<repo>/.tools/browsers`、
+  `SHOPPILOT_PLATFORM_BASE=http://127.0.0.1:8082`、平台凭证仅 shell 环境。
+- 证据目录：`eval/results/platform-console-20261215-232845/`，含首跑与重跑 stdout/stderr、exit codes、
+  HEAD/git status、`ac14-failure-summary.txt`、`final-summary.txt`、`pg-null-param-review.txt`。
+- **PG 空参数复核**：共享 PG 16.15（`bizmock_app@127.0.0.1:15432/bizmock`）用 JDBC 42.7.14 直跑等价 SQL
+  `select ... where (? is null or action = ?) and ...`：`setNull(Types.NULL)` 报 `42P18 could not determine data type of parameter $1`；
+  `setNull(Types.VARCHAR)` 与 `setString(null)` 均返回 1 行。活体 biz-mock 当前是 H2 默认档
+  （GET `/api/platform/audit?limit=50` 返回 200）；PG 库中尚无 `platform_audit_event`（Flyway 只到 V10，V16 未应用），
+  因此 Hibernate repository 在 postgres profile 下的绑定**未能在本次完整复现**；按证据边界登记，未改产品代码、未另开票。
+- 未达成项：PG profile 下 repository 的 `:param is null` 仍需另起 postgres 档栈复核；`object_id` 索引与 5 秒缓存窗口沿用实现轮登记，本补跑未覆盖。

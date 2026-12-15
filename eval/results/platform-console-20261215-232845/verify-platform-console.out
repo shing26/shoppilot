@@ -1,0 +1,9 @@
+PASS  匿名打开 /platform/ 只显示登录卡片
+PASS  平台账号登录成功进入控制台  — HTTP 200
+FAIL  登录后租户列表已加载
+PASS  运行期不写 storage / cookie
+PASS  页面 URL 不含令牌或查询令牌
+PASS  令牌不挂全局 window.platformToken
+PASS  前端校验拦住非法租户号
+
+平台控制台冒烟：PASS 6 / FAIL 2
