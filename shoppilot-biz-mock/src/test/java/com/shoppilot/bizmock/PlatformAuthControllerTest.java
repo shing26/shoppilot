@@ -4,6 +4,7 @@ import com.shoppilot.bizmock.audit.AuditChannel;
 import com.shoppilot.bizmock.audit.InMemoryAuditChannel;
 import com.shoppilot.bizmock.tenant.ActorContext;
 import com.shoppilot.bizmock.tenant.TenantContextHolder;
+import com.shoppilot.bizmock.web.PlatformAuthController;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,9 +12,16 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.shoppilot.bizmock.service.PlatformAuditService;
 import com.shoppilot.bizmock.service.PlatformOperatorService;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,5 +63,17 @@ class PlatformAuthControllerTest {
         assertThat(logged.id()).isEqualTo(op.id());
         assertThatThrownBy(() -> operators.authenticate("ctrl-op", "wrong-pass"))
                 .isInstanceOf(PlatformOperatorService.BadCredentials.class);
+    }
+
+    @Test
+    void auditForwardsObjectIdToService() {
+        PlatformAuditService service = mock(PlatformAuditService.class);
+        when(service.recent(null, null, "T901", 50)).thenReturn(List.of());
+        PlatformAuthController controller = new PlatformAuthController(mock(PlatformOperatorService.class), service);
+
+        var response = controller.audit(null, null, "T901", 50);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        verify(service).recent(null, null, "T901", 50);
     }
 }

@@ -98,8 +98,9 @@ public class PlatformAuthController {
     @GetMapping("/api/platform/audit")
     public ResponseEntity<?> audit(@RequestParam(required = false) String action,
                                    @RequestParam(required = false) String operator,
+                                   @RequestParam(required = false) String objectId,
                                    @RequestParam(defaultValue = "50") int limit) {
-        return ResponseEntity.ok(audit.recent(action, operator, limit));
+        return ResponseEntity.ok(audit.recent(action, operator, objectId, limit));
     }
 
     /** op 动作必须具名且 authenticated=true；缺了就拒绝，绝不落 authenticated=false 的假账。 */

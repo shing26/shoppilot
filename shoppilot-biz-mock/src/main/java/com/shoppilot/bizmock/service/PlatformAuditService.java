@@ -41,18 +41,23 @@ public class PlatformAuditService {
                 action, objectType, objectId, actor.name(), true, detail, Instant.now()));
     }
 
+    /** 三参重载保留给既有调用：等价于 objectId 为空。 */
     @Transactional(readOnly = true)
     public List<PlatformAuditView> recent(String action, String operator, int limit) {
+        return recent(action, operator, null, limit);
+    }
+
+    /** SP-5：action / operator / objectId 按 AND 组合，空值忽略；limit 夹在 1..200。 */
+    @Transactional(readOnly = true)
+    public List<PlatformAuditView> recent(String action, String operator, String objectId, int limit) {
         Pageable page = PageRequest.of(0, Math.max(1, Math.min(limit, 200)));
-        List<PlatformAuditEventRow> rows;
-        if (action != null && !action.isBlank()) {
-            rows = repository.findByActionOrderByOccurredAtDesc(action, page);
-        } else if (operator != null && !operator.isBlank()) {
-            rows = repository.findByActorOrderByOccurredAtDesc(operator, page);
-        } else {
-            rows = repository.findByOrderByOccurredAtDesc(page);
-        }
+        List<PlatformAuditEventRow> rows = repository.search(normalize(action), normalize(operator),
+                normalize(objectId), page);
         return rows.stream().map(r -> new PlatformAuditView(r.getEventId(), r.getAction(), r.getObjectType(),
                 r.getObjectId(), r.getActor(), r.isActorAuthenticated(), r.getDetail(), r.getOccurredAt())).toList();
+    }
+
+    private static String normalize(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

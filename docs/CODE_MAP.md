@@ -105,6 +105,18 @@
 | 静态页与前端 | 平台页 `shoppilot-gateway/src/main/resources/static/platform/index.html`（平台账号登录表单）、`static/index.html`（首页动态目录，错误态无硬编码卡）、`static/console.html`（删 T001–T004 fallback）、`static/workspace/**`（前端产物）；工作台源码 `frontend-workspace/src/components/StaffView.vue`（员工页）与 `frontend-workspace/src/components/ActivateAccountView.vue`（邀请码激活页），配套 `nav.ts`/`ui.ts`/`api.ts`/`App.vue` |
 | 验证 | `scripts/verify-platform-onboarding.ps1`（3 分钟演示 + 失败路径 + JSON/MD 证据落 `eval/results/platform-onboarding-<stamp>/`）；§6 全量 JVM/前端/文档门禁命令见契约 `plans/b15-sp-platform-onboarding.md` |
 
+### 平台控制台（B17-SP / 票 249 / ADR 0094）
+
+产品面补齐 B15 AC10/§3.8：`/platform/` 登录后的租户生命周期 UI（SP-6）与平台审计查询页（SP-5）。
+页面保持匿名静态入口，授权仍只由平台 API 的 `Authorization: Bearer` 判定；不新增依赖/构建工程/迁移。
+
+| 面 | 落点 |
+| --- | --- |
+| 平台审计查询过滤（SP-5） | biz-mock `repo/PlatformAuditEventRowRepository.search`（action/actor/objectId 可空 AND + `occurredAt desc`）、`service/PlatformAuditService.recent(action, operator, objectId, limit)`（三参委托重载，空值归一，limit 1..200）、`web/PlatformAuthController.audit`（`objectId`）；网关 `tenant/PlatformAuditClient.recent` 四参/三参委托、`web/PlatformOperatorController.audit`（`objectId`，其余不变 → 502 `downstream_unreachable`） |
+| 平台控制台静态页（SP-6 + SP-5 视图） | `shoppilot-gateway/src/main/resources/static/platform/index.html`（登录视图 + 控制台骨架 + 租户/审计两页签 + 二次确认）、`app.js`（模块闭包内存平台令牌、统一 401 回登录、租户列表/建店/启停、一次性邀请码仅当前 DOM/内存、审计查询与空/错态）、`platform.css`；无构建静态 ES module |
+| 验证与冒烟 | `PlatformConsoleStaticTest`（静态页/模块语义、无令牌落盘、无危险 HTML 拼接、无重发/删除文案）、`PlatformAuditServiceTest` / `PlatformAuthControllerTest` / `PlatformOperatorControllerTest`（AND 过滤与 `objectId` 透传）、`StaticEntryExemptionTest`（`/platform/app.js`、`/platform/platform.css` 匿名可加载）；活体 `scripts/verify-platform-console.mjs`（需网关 + biz-mock + 平台凭证 + Playwright，缺前置 exit 2；不注册进 `run-frontend-smokes.mjs`） |
+| 契约与边界 | 契约 `plans/b17-sp-audit-tenant.md` v1.0；不重发邀请码、不做时间范围/分页、不改 `TenantWriteService` 状态语义；审计只读 `platform_audit_event` 当前账本最近 ≤200 条 |
+
 ## 前端组件表（round44 / 票 188-190）
 
 两个产品入口都是**根壳管状态、子组件管呈现**：所有 `ref`、API 调用、定时器与 SSE 留在
