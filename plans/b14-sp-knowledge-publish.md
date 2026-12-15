@@ -401,6 +401,7 @@ python3 scripts/check_coverage.py
 - **D3 — 实现基线（已裁决并已执行：rebase 到 `origin/main 5139d3f`）**：rebase 无冲突；新 HEAD 上审计线索行号 `:152/:335` 精确命中，`RevisionConfirmDialog.vue` 已存在并列入 Allowed paths。
 - **D4 — 撤稿/删除语义（已裁决：本轮不做）**：终态 + 改稿新行，写进 `docs/EVIDENCE.md` 与 §9 风险边界；不提供 `RETRACTED` / tombstone / 物理删除。
 - **D5 — issue 号（已裁决：247）**：仓内 tracker 用 `issues/247-b14-sp-knowledge-publish.md`。GitHub 端 `gh issue create` 得到 **#26**（`https://github.com/shing26/shoppilot/issues/26`）：`gh issue view 247` 返回不存在，仓库 GitHub issue 序号与仓内 tracker 序号是两套编号，未占用 247。
+- **v1.2 澄清拉取口径（2026-12-16，B19-SP / GitHub issue #28；owner item 217 裁决 D5=A）**：本契约中快照口径的「全部 `PUBLISHED` 修订」指 `publishState = EFFECTIVE` 或 V15 之前 `publish_state IS NULL` 的历史行，另加本次发布在途修订；`FAILED`、非在途孤儿 `PENDING` 与未知 `publishState` 一律 fail-closed 跳过并显式报告（日志 + `Snapshot.skippedRevisions`），仍不改变「拉取失败即中止入库」语义。实现契约见 `plans/b19-sp-issue28.md`；既有 AC/结论正文不改。
 
 ---
 

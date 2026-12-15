@@ -65,3 +65,7 @@ kb_epoch」，绝不出现「chunk 写了、纪元已越过 target 而不可见�
 - 全量 ingest 仍能从文件语料 + 全部 PUBLISHED 修订重建（`HybridRetriever` RRF 与两路 `kb_epoch` 过滤
   零改动；`Result.unavailable`/FALLBACK/降级语义零改动）。
 - `docs/adr/0078-*`、`0079-*` 加 superseded 指针；`registered-debt.md:67` 与 `round44-spec §3` 加覆盖说明，旧文不动。
+
+## Clarification（2026-12-16，B19-SP / GitHub issue #28）
+
+Decision 1 中的「全部 `PUBLISHED` 修订」在快照口径指 `publishState = EFFECTIVE` 或 V15 之前无 `publishState`（`publish_state IS NULL`）的历史行，另加本次发布在途修订；`FAILED`、非在途孤儿 `PENDING` 与未知 `publishState` 一律 fail-closed 跳过并显式报告（日志 + 快照结果的 skipped 清单），拉取失败仍中止入库。本澄清不改本 ADR Decision 原文；实现契约见 `plans/b19-sp-issue28.md`。

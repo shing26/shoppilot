@@ -1316,3 +1316,92 @@ git status --short
   （GET `/api/platform/audit?limit=50` 返回 200）；PG 库中尚无 `platform_audit_event`（Flyway 只到 V10，V16 未应用），
   因此 Hibernate repository 在 postgres profile 下的绑定**未能在本次完整复现**；按证据边界登记，未改产品代码、未另开票。
 - 未达成项：PG profile 下 repository 的 `:param is null` 仍需另起 postgres 档栈复核；`object_id` 索引与 5 秒缓存窗口沿用实现轮登记，本补跑未覆盖。
+
+## 2026-12-16 B19-SP 票 250：修复 issue #28——失败发布的修订不得进入后续快照 / 全量 ingest
+
+> 契约 [`plans/b19-sp-issue28.md`](../plans/b19-sp-issue28.md) v1.0 冻结（owner 2026-12-16 书面裁决
+> D1–D5 全取推荐 A/A/A/A/A，item 217 事件 e3478）；票
+> [`250-b19-sp-issue28`](../.scratch/shoppilot-mvp/issues/250-b19-sp-issue28.md)；ADR
+> [`0092`](adr/0092-knowledge-publish-immediate.md) 追加 Clarification（不改 Decision 原文）；PR
+> [#35](https://github.com/shing26/shoppilot/pull/35)（已开，不自行合并，独立 Verifier 待复核）。
+> 本条目只登记 B19-SP 证据，不移动/改写既有历史证据。
+
+**HEAD 与工作树（实现方自证；独立 Verifier 须亲跑）**
+
+- 基线：`origin/main` = `0bd08cee437bec3decf8a9bfd55ab5fab593df02`（含 PR #33/#34）；分支 `shing26/b19-sp28-recon`。
+- 冻结契约提交：`769c2f80d66482588c6d6b828ad17c6bb26a0572`（仅 `plans/b19-sp-issue28.md` v1.0 冻结 + §11 行号复核）。
+- 修复代码提交：`0ffcba565ab48b1672ea1269a2d77ca3ce56bf60`（biz-mock 投影 + 网关筛选/在途/skipped/日志，6 文件）。
+- 测试提交：`99b3523b36aa17171bd46a5f0512ac60b9573219`（6 个测试文件，代码/测试 HEAD）。
+- 实现期间工作树另有预置 ` M mvnw.cmd`（CRLF 整文件差异），未触碰、未提交；最终文档提交位于 `99b3523` 之上，
+  运行时 `git rev-parse HEAD` 与 `git status --short` 以最终提交为准。
+
+**验证命令与读数（2026-12-16，Windows Git Bash / 仓库根；代码/测试 HEAD `99b3523`）**
+
+| 命令（契约 §6） | 结果 |
+| --- | --- |
+| `bash ./mvnw -B -ntp verify` | **BUILD SUCCESS**，5 min 10 s；四模块 `22 + 161 + 877 + 51 = 1111` tests / 191 suites，0 failures / 0 errors / 0 skipped |
+| `bash ./mvnw -B -ntp -Dsurefire.failIfNoSpecifiedTests=false -Dtest=KnowledgeRevisionSourceTest test` | EXIT 0；`Tests run: 6, Failures: 0, Errors: 0, Skipped: 0` |
+| `bash ./mvnw -B -ntp -Dsurefire.failIfNoSpecifiedTests=false -Dtest=KnowledgeSnapshotIngestTest test` | EXIT 0；`Tests run: 9, Failures: 0, Errors: 0, Skipped: 0` |
+| `bash ./mvnw -B -ntp -Dsurefire.failIfNoSpecifiedTests=false -Dtest=KnowledgePublishServiceTest test` | EXIT 0；`Tests run: 9, Failures: 0, Errors: 0, Skipped: 0` |
+| `bash ./mvnw -B -ntp -Dsurefire.failIfNoSpecifiedTests=false -Dtest=IngestRunnerPublishRaceTest test` | EXIT 0；`Tests run: 1, Failures: 0, Errors: 0, Skipped: 0` |
+| `bash ./mvnw -B -ntp -Dsurefire.failIfNoSpecifiedTests=false -Dtest=OpsControllerKnowledgePublishTest test` | EXIT 0；`Tests run: 7, Failures: 0, Errors: 0, Skipped: 0` |
+| `bash ./mvnw -B -ntp -Dsurefire.failIfNoSpecifiedTests=false -Dtest=KnowledgeRevisionTest test` | EXIT 0；`Tests run: 7, Failures: 0, Errors: 0, Skipped: 0` |
+| `bash ./mvnw -B -ntp -Dsurefire.failIfNoSpecifiedTests=false -Dtest=KnowledgeRevisionPublishStateTest test` | EXIT 0；`Tests run: 7, Failures: 0, Errors: 0, Skipped: 0` |
+| `python scripts/gen_status.py --check` | EXIT 0：`STATUS ok`；`docs/STATUS.md` 自动生成块为 **1111 tests / 191 suites** |
+| `python scripts/verify_doc_truth.py` | EXIT 0：`文档真值 OK：1111 tests / 191 suites；README badge、复现段、CI 段、TUNING_PLAN、STATUS 与产物一致` |
+| `python scripts/check_doc_links.py` | EXIT 0：`DOC LINKS OK files=132 local_links=310` |
+| `python scripts/check_coverage.py` | EXIT 0：`COVERAGE OK modules=4`（tool-api 46.72% / biz-mock 84.75% / gateway 71.84% / ticket 78.24%；门槛零改动） |
+| `python scripts/verify_onepager.py` | EXIT 0：`ONEPAGER GATE OK failures=0` |
+| `frontend-workspace`：`npm ci --no-fund --no-audit` → `npm run typecheck` → `npm test` → `npm run build` | 均 EXIT 0；Vitest **15 files / 97 tests passed**；构建产物无漂移（`static/workspace/**` 与 `frontend-workspace/src/**` 零改动） |
+| `git diff --check` | EXIT 0（无空白错误） |
+| `pwsh -NoProfile -File scripts/check-ps-syntax.ps1` | 未跑：本票未改 `scripts/*.ps1`（契约 §6 仅在改动 PS 脚本时必跑） |
+| 活体 `scripts/verify-knowledge-backflow.mjs` / `verify-knowledge-publish.ps1` | **未执行**：本机无完整栈 / Ollama / ES / Qdrant；不把未跑写成通过 |
+
+**新增测试与断言落点**
+
+- `KnowledgeRevisionSourceTest`：`filtersNonEffectiveRevisionsAndReportsSkipped`（EFFECTIVE、缺字段、显式 null 收录；
+  PENDING、FAILED、未知 `RETRYING` 跳过并列入 skipped；拉取总行数 = 收录 + 跳过）；既有 4 条失败语义与 ingest
+  中止用例保持（共 6 条）。
+- `KnowledgeSnapshotIngestTest`：真实 `KnowledgeRevisionSource` + JDK `HttpServer` 集成断言 FAILED/PENDING 正文与
+  `sourceDoc` 均不进 ES/Qdrant、历史 NULL/EFFECTIVE 收录、skipped 列出两条；`inFlightRevisionIsIncludedOnceAndRemovedFromSkipped`
+  断言在途 PENDING 只收录一次并从 skipped 移除；`inFlightRevisionAlreadyIncludedIsDeduplicated` 验证按 id 去重；
+  `ingestRunnerLogsSkippedRevisions` 断言完成日志含 `跳过未生效修订=2` 与明细；`publishPathIncludesInFlightAndExcludesFailed`
+  以真实 `KnowledgeSnapshotIngest` 驱动 `KnowledgePublishService.publish`，断言在途条款进入 target 两路、历史 FAILED
+  不进入、成功后才 `markEffective`（共 9 条）。
+- `KnowledgePublishServiceTest`：`publishUsesSnapshotBuilderOnce` 断言 `inFlightIds` 为 `REVISION_ID`；`FakeSnapshot`
+  按新 `SnapshotPort` 签名机械适配（共 9 条，既有 9 条断言不减弱）。
+- `KnowledgeRevisionTest`：`adminProjectionCarriesRealPublishState`（admin 拉取口带真实 `publishState`/`publishTargetEpoch`：
+  PENDING / FAILED+targetEpoch=5 / EFFECTIVE+targetEpoch=6 / 直接插入的 V15 前历史 NULL 行；共 7 条）。
+- `KnowledgeRevisionPublishStateTest`：`adminPullExposesRealPublishState`（admin 口 PENDING/FAILED/EFFECTIVE 投影；共 7 条，
+  既有 6 条不减弱）。
+- `IngestRunnerPublishRaceTest`：仅将 mock `fetchPublished()` 机械适配为 `FetchResult`，并发与共用锁断言不变（1 条）。
+- biz-mock / gateway 改动点：`KnowledgeRevisionRepository` native 投影新增 `publish_state`/`publish_target_epoch`
+  （`WHERE status = :status` 不动）；`KnowledgeRevisionService.toView(PublishedRevisionRow)` 填真实值；`KnowledgeRevisionSource`
+  新增 `publishState`、`SkippedRevision`、`FetchResult` 与筛选；`KnowledgeSnapshotIngest.Snapshot` 增 `skippedRevisions`、
+  `build(target, inFlight)` 去重/移除 skipped；`KnowledgePublishService.SnapshotPort.build` 新签名与 `toRevision`；
+  `IngestRunner` 完成日志带 skipped 计数/明细。
+
+**AC 对照（实现方自检）**
+
+| AC | 结果 |
+| --- | --- |
+| AC1 拉取筛选语义 | 通过：EFFECTIVE/历史 NULL 收录，FAILED/PENDING/未知值跳过并报告，行数守恒，失败语义不变 |
+| AC2 FAILED/非在途 PENDING 不进快照 | 通过：真实源集成 + mock 双路捕获断言；skipped 结构化报告 + IngestRunner 日志 |
+| AC3 在途纳入且不夹带 FAILED | 通过：发布路径传入在途修订，去重且只进一次，历史 FAILED 不在 target 两路，锁/回滚/回报顺序不变 |
+| AC4 管理端投影与 UI 一致 | 通过：admin 投影 PENDING/FAILED/EFFECTIVE/历史 NULL；前端未改且 97 测试 + 构建零漂移 |
+| AC5 历史兼容与终态不变 | 通过：历史 NULL 行继续收录；DRAFT/REJECTED 不进入；无新迁移/表/列/依赖，V15 零改动 |
+| AC6 不变量回归 | 通过：未触及检索/缓存/退款状态机/gold/阈值；拉取失败仍中止；共用锁/构建器/回滚不变 |
+| AC7 全量 JVM、文档与前端门禁 | 通过：1111 tests / 191 suites 0/0/0；文档五门禁、前端三件套全 exit 0 |
+| AC8 证据与交接 | 通过：本条目 + `docs/CODE_MAP.md` + b14 §11 澄清行 + ADR 0092 Clarification + 票 250（Status/Handoff notes/三个现场追问） |
+
+**未做边界（照登）**
+
+- **B5 不追溯清理**：修复前已被某一纪元（旧纪元或尚未推进的当前纪元）收录的 FAILED 修订块不自动删除/重建；下一次
+  成功发布或全量 ingest 推纪元后自然不可见。
+- **B4 孤儿 PENDING 不收敛**：崩溃/回报失败残留的 `PENDING` 行会被所有新快照跳过并在 skipped 中报告，但仍无自动
+  超时转 `FAILED` 或可重试入口（UI 仍显示「发布中…」），另开票处理。
+- **B8 未知状态 fail-closed**：非 `null`、非 `EFFECTIVE` 的任何 `publishState` 值都被跳过并 `log.warn`；未来新增合法子状态
+  必须同步白名单（由 `KnowledgeRevisionSourceTest` 钉住未知值行为）。
+- **活体/多实例**：本机未起栈，未跑 `verify-knowledge-backflow.mjs` / `verify-knowledge-publish.ps1`；FAILED 在真实 ES/Qdrant
+  的缺席仅由 mock 双路捕获断言证明；多实例 `KbEpoch` 5 秒窗口与 B14-SP 相同，不在本票验证范围。
+- **D4=C 被否**：未新增 Prometheus 指标名或审计动作，仅日志 + `Snapshot.skippedRevisions`。
