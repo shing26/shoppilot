@@ -1,6 +1,6 @@
 # 249 — B17-SP：平台审计查询页（SP-5）与租户生命周期 UI（SP-6）
 
-Status: **implemented（本地 §6 门禁通过；PR 待开不合并；独立 Verifier 待复核）**
+Status: **implemented（本地 §6 门禁通过；PR #31 已开不合并；独立 Verifier 待复核）**
 
 Blocked by: none（owner 2026-12-15 书面裁决 D10-1~D10-5 全取推荐；item 207 事件 e3333/e3346）
 
