@@ -30,8 +30,13 @@ public class PlatformAuditClient {
         this.config = properties.bizmock();
     }
 
-    /** 不可达抛异常，调用方回 502（fail-closed）。 */
+    /** 三参重载保留给既有调用：等价于 objectId 为空。 */
     public List<PlatformAuditView> recent(String action, String operator, int limit) {
+        return recent(action, operator, null, limit);
+    }
+
+    /** 不可达抛异常，调用方回 502（fail-closed）。 */
+    public List<PlatformAuditView> recent(String action, String operator, String objectId, int limit) {
         try {
             StringBuilder path = new StringBuilder("/api/platform/audit?limit=").append(limit);
             if (action != null && !action.isBlank()) {
@@ -39,6 +44,9 @@ public class PlatformAuditClient {
             }
             if (operator != null && !operator.isBlank()) {
                 path.append("&operator=").append(java.net.URLEncoder.encode(operator, java.nio.charset.StandardCharsets.UTF_8));
+            }
+            if (objectId != null && !objectId.isBlank()) {
+                path.append("&objectId=").append(java.net.URLEncoder.encode(objectId, java.nio.charset.StandardCharsets.UTF_8));
             }
             HttpRequest request = HttpRequest.newBuilder(URI.create(config.baseUrl() + path))
                     .timeout(config.readTimeout())

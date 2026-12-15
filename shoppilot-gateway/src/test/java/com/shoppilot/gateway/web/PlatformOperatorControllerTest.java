@@ -125,4 +125,37 @@ class PlatformOperatorControllerTest {
         assertThat(JSON.readTree(result.getResponse().getContentAsString()).path("code").asText())
                 .isEqualTo(ApiError.DOWNSTREAM_UNREACHABLE);
     }
+
+    @Test
+    @DisplayName("GET /audit：action+operator+objectId 组合参数原样转发")
+    void auditForwardsCombinedFilters() throws Exception {
+        when(audit.recent(eq("PLATFORM_TENANT_CREATED"), eq("ops-admin"), eq("T901"), eq(50))).thenReturn(List.of(
+                new PlatformAuditView("EV-2", "PLATFORM_TENANT_CREATED", "TENANT", "T901",
+                        "ops-admin", true, "domain=ECOMMERCE", Instant.now())));
+
+        MvcResult result = mvc().perform(get("/api/v1/support/platform/audit")
+                        .param("action", "PLATFORM_TENANT_CREATED")
+                        .param("operator", "ops-admin")
+                        .param("objectId", "T901")
+                        .param("limit", "50"))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        JsonNode row = JSON.readTree(result.getResponse().getContentAsString()).path(0);
+        assertThat(row.path("objectId").asText()).isEqualTo("T901");
+        verify(audit).recent("PLATFORM_TENANT_CREATED", "ops-admin", "T901", 50);
+    }
+
+    @Test
+    @DisplayName("GET /audit：objectId 下游不可达 → 502")
+    void auditWithObjectIdUnavailable() throws Exception {
+        when(audit.recent(any(), any(), eq("T901"), eq(50))).thenThrow(new RuntimeException("down"));
+
+        MvcResult result = mvc().perform(get("/api/v1/support/platform/audit").param("objectId", "T901"))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(502);
+        assertThat(JSON.readTree(result.getResponse().getContentAsString()).path("code").asText())
+                .isEqualTo(ApiError.DOWNSTREAM_UNREACHABLE);
+    }
 }

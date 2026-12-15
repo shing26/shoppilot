@@ -55,9 +55,12 @@ public class PlatformOperatorController {
     @GetMapping("/audit")
     public ResponseEntity<?> audit(@RequestParam(required = false) String action,
                                    @RequestParam(required = false) String operator,
+                                   @RequestParam(required = false) String objectId,
                                    @RequestParam(defaultValue = "50") int limit) {
         try {
-            return ResponseEntity.ok(audit.recent(action, operator, limit));
+            return ResponseEntity.ok(objectId != null && !objectId.isBlank()
+                    ? audit.recent(action, operator, objectId, limit)
+                    : audit.recent(action, operator, limit));
         } catch (RuntimeException unavailable) {
             return errors.entity(HttpStatus.BAD_GATEWAY.value(), ApiError.DOWNSTREAM_UNREACHABLE,
                     "平台审计不可达");
