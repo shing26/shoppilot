@@ -1,7 +1,9 @@
 package com.shoppilot.tool;
 
 import com.shoppilot.tool.request.ApplyRefundRequest;
+import com.shoppilot.tool.request.CheckRefundEligibilityRequest;
 import com.shoppilot.tool.request.ModifyDeliveryAddressRequest;
+import com.shoppilot.tool.request.ProposeRefundRequest;
 import com.shoppilot.tool.request.QueryLogisticsRequest;
 import com.shoppilot.tool.request.QueryOrderDetailRequest;
 import com.shoppilot.tool.schema.ToolSchemaGenerator;
@@ -19,7 +21,13 @@ public final class ToolContracts {
             ToolName.QUERY_ORDER_DETAIL, QueryOrderDetailRequest.class,
             ToolName.QUERY_LOGISTICS, QueryLogisticsRequest.class,
             ToolName.MODIFY_DELIVERY_ADDRESS, ModifyDeliveryAddressRequest.class,
-            ToolName.APPLY_REFUND, ApplyRefundRequest.class);
+            ToolName.APPLY_REFUND, ApplyRefundRequest.class,
+            ToolName.CHECK_REFUND_ELIGIBILITY, CheckRefundEligibilityRequest.class,
+            ToolName.PROPOSE_REFUND, ProposeRefundRequest.class);
+
+    /** B23 aftercare 只读三段链的工具面；与既有 chat 的四个动作工具刻意分开。 */
+    public static final List<ToolName> AFTERCARE_TOOLS = List.of(
+            ToolName.QUERY_ORDER_DETAIL, ToolName.CHECK_REFUND_ELIGIBILITY, ToolName.PROPOSE_REFUND);
 
     private ToolContracts() {
     }
@@ -38,9 +46,21 @@ public final class ToolContracts {
     public static List<Map<String, Object>> actionDescriptors() {
         List<Map<String, Object>> descriptors = new java.util.ArrayList<>();
         for (ToolName tool : ToolName.values()) {
-            if (tool.intent().isAction()) {
+            if (tool.intent() != null && tool.intent().isAction()) {
                 descriptors.add(ToolSchemaGenerator.functionDescriptor(tool, requestType(tool)));
             }
+        }
+        return descriptors;
+    }
+
+    /**
+     * aftercare 只读提案链路的工具描述符：查询订单 → 判断退款资格 → 生成只读提案。
+     * 不含 {@code applyRefund}，因此该链路的模型工具面在协议层就没有资金写入口。
+     */
+    public static List<Map<String, Object>> aftercareDescriptors() {
+        List<Map<String, Object>> descriptors = new java.util.ArrayList<>();
+        for (ToolName tool : AFTERCARE_TOOLS) {
+            descriptors.add(ToolSchemaGenerator.functionDescriptor(tool, requestType(tool)));
         }
         return descriptors;
     }

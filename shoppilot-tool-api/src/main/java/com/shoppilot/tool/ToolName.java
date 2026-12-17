@@ -2,12 +2,22 @@ package com.shoppilot.tool;
 
 import java.util.Arrays;
 
-/** 四个业务动作工具，名字即下发给模型的 function name。 */
+/**
+ * 工具名即下发给模型的 function name。
+ *
+ * <p>前四个是既有聊天业务动作工具（带 {@link Intent}，进入 {@code actionDescriptors()}）；
+ * 后两个是 B23 aftercare 只读链路的工具（{@code intent == null}，只由独立端点下发，
+ * 不扩大既有 chat 工具面、不新增意图、不进入写幂等/HITL 闸门）。
+ */
 public enum ToolName {
     QUERY_ORDER_DETAIL("queryOrderDetail", Intent.ACTION_ORDER, ToolRiskTier.READ_ONLY, "查询指定订单的状态、金额、品类与服务标"),
     QUERY_LOGISTICS("queryLogistics", Intent.ACTION_LOGISTICS, ToolRiskTier.READ_ONLY, "查询指定订单的物流公司与实时轨迹节点"),
     MODIFY_DELIVERY_ADDRESS("modifyDeliveryAddress", Intent.ACTION_ADDRESS, ToolRiskTier.LOW_RISK_WRITE, "修改指定订单的收货地址，仅未发货订单允许"),
-    APPLY_REFUND("applyRefund", Intent.ACTION_REFUND, ToolRiskTier.MONEY_WRITE, "为指定订单发起退款申请");
+    APPLY_REFUND("applyRefund", Intent.ACTION_REFUND, ToolRiskTier.MONEY_WRITE, "为指定订单发起退款申请"),
+    CHECK_REFUND_ELIGIBILITY("checkRefundEligibility", null, ToolRiskTier.READ_ONLY,
+            "判断指定订单是否符合退款资格规则；只读，不创建退款申请"),
+    PROPOSE_REFUND("proposeRefund", null, ToolRiskTier.READ_ONLY,
+            "为指定订单生成只读退款提案；不提交退款申请，仍需人工审核");
 
     private final String apiName;
     private final Intent intent;
@@ -68,7 +78,7 @@ public enum ToolName {
             return null;
         }
         return Arrays.stream(values())
-                .filter(t -> t.intent == intent)
+                .filter(t -> t.intent != null && t.intent == intent)
                 .findFirst()
                 .orElse(null);
     }

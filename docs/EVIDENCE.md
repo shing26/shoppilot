@@ -1405,3 +1405,110 @@ git status --short
 - **活体/多实例**：本机未起栈，未跑 `verify-knowledge-backflow.mjs` / `verify-knowledge-publish.ps1`；FAILED 在真实 ES/Qdrant
   的缺席仅由 mock 双路捕获断言证明；多实例 `KbEpoch` 5 秒窗口与 B14-SP 相同，不在本票验证范围。
 - **D4=C 被否**：未新增 Prometheus 指标名或审计动作，仅日志 + `Snapshot.skippedRevisions`。
+
+
+## 2026-12-17 B23-SP 票 251：Aftercare Function Calling 闭环（查询订单 → 退款资格 → 只读提案）
+
+> 契约 [`plans/b23-shoppilot-aftercare-function-calling.md`](../plans/b23-shoppilot-aftercare-function-calling.md) v1.0 冻结（owner 2026-12-17 书面裁决 D23-1~D23-5 全取推荐 A/A/A/A/A，item 224 事件 e3677）；票
+> [`251-b23-sp-aftercare-function-calling`](../.scratch/shoppilot-mvp/issues/251-b23-sp-aftercare-function-calling.md)；ADR
+> [`0095`](adr/0095-aftercare-function-calling-proposal.md)（新增；不改既有 ADR 0001–0094）。本条目只登记 B23-SP 证据，不移动/改写既有历史证据。
+
+**HEAD 与工作树（实现方自证；独立 Verifier 须亲跑）**
+
+- 基线 / 当前 HEAD：`d5cddcbb48ec26b325aa416d9dfc3171a82a82b1`（`origin/main`；实现分支 `shing26/b23-impl`；本批未 commit / 未开 PR）。
+- `git status --short`（证据绑定时的实际输出）：
+
+```text
+ M .mvn/wrapper/maven-wrapper.properties
+ M .scratch/shoppilot-mvp/README.md
+ M README.md
+ M docs/CODE_MAP.md
+ M docs/EVIDENCE.md
+ M docs/STATUS.md
+ M docs/TUNING_PLAN.md
+ M mvnw.cmd
+ M shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/BizMockService.java
+ M shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/ToolController.java
+ M shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/ToolDispatcher.java
+ M shoppilot-tool-api/src/main/java/com/shoppilot/tool/ToolContracts.java
+ M shoppilot-tool-api/src/main/java/com/shoppilot/tool/ToolName.java
+?? .scratch/shoppilot-mvp/issues/251-b23-sp-aftercare-function-calling.md
+?? docs/adr/0095-aftercare-function-calling-proposal.md
+?? plans/b23-shoppilot-aftercare-function-calling.md
+?? shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/service/RefundEligibilityPolicy.java
+?? shoppilot-biz-mock/src/test/java/com/shoppilot/bizmock/RefundEligibilityTest.java
+?? shoppilot-biz-mock/src/test/java/com/shoppilot/bizmock/RefundProposalToolTest.java
+?? shoppilot-gateway/src/main/java/com/shoppilot/gateway/aftercare/
+?? shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/AftercareProposalController.java
+?? shoppilot-gateway/src/test/java/com/shoppilot/gateway/aftercare/
+?? shoppilot-gateway/src/test/java/com/shoppilot/gateway/web/AftercareProposalControllerTest.java
+?? shoppilot-tool-api/src/main/java/com/shoppilot/tool/request/CheckRefundEligibilityRequest.java
+?? shoppilot-tool-api/src/main/java/com/shoppilot/tool/request/ProposeRefundRequest.java
+?? shoppilot-tool-api/src/main/java/com/shoppilot/tool/view/RefundEligibilityView.java
+?? shoppilot-tool-api/src/main/java/com/shoppilot/tool/view/RefundProposalView.java
+?? shoppilot-tool-api/src/test/java/com/shoppilot/tool/schema/AftercareToolSchemaTest.java
+```
+
+- 预存非本批改动：`mvnw.cmd` 与 `.mvn/wrapper/maven-wrapper.properties` 仅有 CRLF/LF 行尾差异（setup hook 触发、`core.autocrlf=false`），协调方已确认不属于本批，未触碰、未提交；`plans/b23-shoppilot-aftercare-function-calling.md` 为协调方预置的冻结契约（未改动）。其余变更均在契约 §3 Allowed paths 内；未新增迁移/依赖/指标名/前端改动。
+
+**验证命令与读数（2026-12-17，Windows PowerShell / 仓库根；HEAD `d5cddcbb48ec26b325aa416d9dfc3171a82a82b1`）**
+
+| 命令（契约 §5） | 结果 |
+| --- | --- |
+| `git rev-parse HEAD` | `d5cddcbb48ec26b325aa416d9dfc3171a82a82b1` |
+| `git status --short` | 见上（含预存 `mvnw.cmd`/wrapper 行尾差异，未纳入本批） |
+| `git diff --check` | EXIT 0（仅 Git 对预存 wrapper CRLF 的提示，无空白错误） |
+| `.\mvnw.cmd -B -ntp verify` | EXIT 0，**BUILD SUCCESS**；四模块 `26 + 174 + 896 + 51 = 1147` tests / **196 suites**，0 failures / 0 errors / 0 skipped（tool-api 26 / biz-mock 174 / gateway 896 / ticket 51） |
+| `.\mvnw.cmd -B -ntp -pl shoppilot-tool-api,shoppilot-biz-mock,shoppilot-gateway -am test -Dtest=AftercareToolSchemaTest,RefundEligibilityTest,RefundProposalToolTest,AftercareProposalFlowTest,AftercareProposalControllerTest -Dsurefire.failIfNoSpecifiedTests=false` | EXIT 0，**BUILD SUCCESS**；5 个测试类共 36 tests，0 failures / 0 errors / 0 skipped（4 + 6 + 7 + 13 + 6） |
+| `python scripts/gen_status.py --check` | EXIT 0：`STATUS ok`；`docs/STATUS.md` 自动生成块为 **1147 tests / 196 suites** |
+| `python scripts/verify_doc_truth.py` | EXIT 0：`文档真值 OK：1147 tests / 196 suites；README badge、复现段、CI 段、TUNING_PLAN、STATUS 与产物一致` |
+| `python scripts/check_coverage.py` | EXIT 0：`COVERAGE OK modules=4`（tool-api **55.72%** / biz-mock **85.20%** / gateway **72.17%** / ticket **78.24%**；门槛零改动） |
+| `python scripts/verify_llm_replay.py` | EXIT 0：cassette 6 张、judge tool_ok 5/6、checks_ok 5/6；0 token；基线未漂移 |
+| `python scripts/verify_answer_eval.py` | EXIT 0：60 条答案案例、56/60（4 条基线未通过如实保留）；0 token；未漂移 |
+| `python scripts/verify_eval_judge.py` | EXIT 0：40/40 通过 |
+| `python scripts/eval_suites.py` | EXIT 0：`SUITE SELFCHECK ok=30` |
+| `python scripts/eval_autonomy.py` | EXIT 0：`AUTONOMY SELFCHECK ok=15` |
+| `python scripts/verify_onepager.py` | EXIT 0：`ONEPAGER GATE OK failures=0` |
+| `python scripts/eval_task.py` | EXIT 0：`TASK SELFCHECK ok=14` |
+| `python scripts/retrieval_gate.py` | EXIT 0：`RETRIEVAL GATE ok cases=10 fixture=retrieval-fixture-20260928.json` |
+| `python scripts/verify_retrieval_cases.py` | EXIT 0：120 条 / 37 份文档全覆盖 / holdout 42 条 |
+| `python scripts/verify_agent_eval_cases.py` | EXIT 0：回归 40 条 / 20 对，边界 54 条 / 7 类；变异 94 条全过 |
+| `python scripts/verify_security_cases.py` | EXIT 0：30 条 / 39 步 / holdout 11；变异全过 |
+| `python scripts/build_answer_cases.py --check` | EXIT 0：60 条（政策 40 / 动作 20）与生成器一致 |
+| `python scripts/check_doc_links.py` | EXIT 0：`DOC LINKS OK files=133 local_links=322` |
+| 前端三件套 / `git diff --exit-code -- static/...` | **未执行**：本批未改 `frontend-*` 源码与 `static/buyer|workspace` 产物（D23-4=A 仅后端结构化响应） |
+| `pwsh -NoProfile -File scripts/check-ps-syntax.ps1` | **未执行**：本批未改 `scripts/*.ps1` |
+| 活体真实模型 / 完整栈 | **未执行**：本机未起栈；0-token 桩/测试不冒充真实模型证据；活体运行须另记 profile/model 并分列 |
+
+**新增测试与断言落点**
+
+- `AftercareToolSchemaTest`（4 条）：两工具 `READ_ONLY` / `requiresHitl=false` / `requiresApproval=false` / `intent=null`；请求 schema 仅 `orderNo` 必填、`additionalProperties=false`、无 `10023`；`actionDescriptors()` 仍为 chat 四工具、`aftercareDescriptors()` 为三工具；视图无 PII/归属字段。
+- `RefundEligibilityTest`（6 条）：固定 `NOW = 2026-12-17T12:00:00Z`；`PAID/SHIPPED/DELIVERED` 窗口内可退；`CREATED/COMPLETED/CANCELLED/REFUNDING/REFUNDED` 区分原因；恰好 7 天可退、7 天+1 秒拒绝；金额 `<=0`/超实付拒绝；异常数据（null 输入/状态/`createdAt`/`paidAt`/`now`、重复在办退款）fail-closed；在办以 `active_order_id` 计数为准。
+- `RefundProposalToolTest`（7 条）：真实 Spring HTTP + H2 下单测；资格/提案视图无 PII；提案只读（无 `refunds`/outbox/订单状态写）；不可退仅返回原因；缺 `paidAt` fail-closed；跨租户/跨买家与不存在订单同为 `NOT_FOUND`；`applyRefund` 共用规则拒绝过期/零金额且无写；两新内部端点缺/错 `X-Internal-Token` 与缺租户头均 401。
+- `AftercareProposalFlowTest`（13 条）：真实 `ToolDispatcher` + mock `LlmGateway`/`BizMockClient`；完整三段链与脱敏（响应、工具消息、入参仅 `orderNo`）；不可退/不存在/无工具调用/缺订单号/编造订单号/未知工具/越序/`applyRefund` 不派发/多 tool call 只执行第一个且指标计数/降级 TIMEOUT/LLM 异常传播/停在查询步 `INCOMPLETE`。
+- `AftercareProposalControllerTest`（6 条）：真实 `AuthFilter` + `GatewayErrorHandler`；无 Bearer 401；缺 `customerId` 令牌 403 `role.denied`；客户端 body/query/header 自报身份被忽略；空白 `query` 400；LLM 异常 503 `downstream_unreachable`；降级响应 200 `degraded=true`。
+- 实现改动点：`ToolName` / `ToolContracts`（新工具、新请求/view、aftercare descriptors、chat descriptors 不变）；`RefundEligibilityPolicy`、`BizMockService`（新只读方法 + `applyRefund` 共用规则及同 token 并发重放优先）、`ToolController`；`ToolDispatcher` label 分支、`aftercare/AftercareProposalService`、`web/AftercareProposalController`。
+
+**AC 对照（实现方自检；独立 Verifier 重跑为准）**
+
+| AC | 结果 |
+| --- | --- |
+| AC1 基线与范围 | 通过：HEAD/status/`git diff --check` 入证据；改动落在 Allowed paths；预存 `mvnw.cmd`/wrapper 未触碰；无秘密/日志入库 |
+| AC2 工具契约与 schema | 通过：两只读工具、schema、既有契约测试不变；`aftercareDescriptors()` 与 chat 四工具隔离；label 可读 |
+| AC3 查询步真实性 | 通过：`AftercareProposalFlowTest` 走真实 `ToolDispatcher`，`RefundProposalToolTest` 走真实 biz-mock HTTP；缺/编造订单号不查询；跨租户/跨买家同为 `NOT_FOUND` |
+| AC4 资格矩阵 | 通过：固定 Clock 状态/7 天边界/金额/异常/在办矩阵；锚点 `createdAt` 与 `applyRefund` 一致 |
+| AC5 提案只读性 | 通过：仅 `eligible=true` 生成提案、`requiresHumanApproval=true` 与边界声明；DB 无写、`applyRefund` 不调用 |
+| AC6 调用链不伪造 | 通过：步骤来自真实 dispatch；无工具/未知/越序/编造/失败/降级均不合成成功或提案 |
+| AC7 鉴权与多租户 | 通过：无 Bearer 401；缺 `customerId` 拒绝；客户端身份覆盖无效；biz-mock 新端点 401 |
+| AC8 脱敏与出站 | 通过：资格/提案视图与响应 `steps`/`toolResults`/工具消息递归剔除敏感键；无工具名/参数名/内部状态码泄露 |
+| AC9 失败与降级 | 通过：下游降级 `degraded=true`；LLM 失败 503 错误信封；非法/多 tool call 确定性处理；多调用指标复用既有名 |
+| AC10 回归与全量门禁 | 通过：1147 tests / 196 suites 0/0/0；所有 0-token/文档门禁 exit 0；既有断言/阈值/gold/cassette/门槛未改 |
+| AC11 证据与文档 | 通过：本条目 + ADR 0095 + 票 251 + tracker/CODE_MAP/README/STATUS/TUNING_PLAN 同步；独立 Verifier 待重跑 |
+| AC12（条件）展示面 | 通过：仅后端结构化响应，不改前端与既有 UI 断言；前端三件套未跑（无源码/产物改动） |
+
+**未做边界（照登）**
+
+- **活体真实模型未跑**：本机未起完整栈/Ollama，未执行真实模型活体脚本；`MockLlmClient`/测试桩不作为真实模型证据，后续活体需另记 profile/model 并落 `eval/results/`。
+- **前端展示面未改**：D23-4=A 仅返回结构化 `steps`/`toolResults`/`proposal`，未改 `frontend-buyer`/`frontend-workspace` 源码或 `static/buyer|workspace` 产物，未跑前端三件套。
+- **历史退款行口径**：在办退款以 `refunds.active_order_id` 唯一约束为准；历史/直插、`active_order_id` 为空的退款行沿用既有 `applyRefund` 行为（不把孤立状态字段单独当作在办退款），见票 251 现场追问③。
+- **范围外事项**：moa README 两处过期陈述与 PG 空参数复核未在本批触碰（按 D23-5 另开票/另处理）；未改 `application.yml` 默认模型/profile、未启动/停止 infra。

@@ -27,6 +27,8 @@ import com.shoppilot.tool.view.OrderLogisticsView;
 import com.shoppilot.tool.view.OrderStatus;
 import com.shoppilot.tool.view.OrderView;
 import com.shoppilot.tool.view.PayoutBoundary;
+import com.shoppilot.tool.view.RefundEligibilityView;
+import com.shoppilot.tool.view.RefundProposalView;
 import com.shoppilot.tool.view.RefundReviewState;
 import com.shoppilot.tool.view.RefundView;
 import com.shoppilot.tool.view.ToolResponse;
@@ -36,7 +38,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -51,9 +52,6 @@ import java.util.Optional;
 public class BizMockService {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BizMockService.class);
-
-    /** 退款时限：下单后 7 天内。 */
-    private static final Duration REFUND_WINDOW = Duration.ofDays(7);
 
     private final OrderRepository orderRepository;
     private final LogisticsRepository logisticsRepository;
@@ -130,6 +128,56 @@ public class BizMockService {
             case RELEASED -> "该订单的退款申请已放行，资金处理中，到账由支付渠道处理。";
             case REJECTED -> "该订单的退款申请已被驳回，订单已恢复原状态。";
         };
+    }
+
+    /**
+     * B23 只读退款资格判断：与 applyRefund 共用 {@link RefundEligibilityPolicy}，
+     * 不写任何表、不改订单状态；输出无 PII / 身份字段。跨租户与跨买家同 NOT_FOUND。
+     */
+    @Transactional(readOnly = true)
+    public ToolResponse<RefundEligibilityView> checkRefundEligibility(String orderNo) {
+        faultInjector.applyDelay();
+        if (faultInjector.shouldFail()) {
+            return unavailable(ToolName.CHECK_REFUND_ELIGIBILITY);
+        }
+        Optional<Order> owned = findOwned(orderNo);
+        if (owned.isEmpty()) {
+            return notFound(ToolName.CHECK_REFUND_ELIGIBILITY);
+        }
+        RefundEligibilityPolicy.Decision decision = evaluateEligibility(owned.get(), Instant.now());
+        return ToolResponse.ok(ToolName.CHECK_REFUND_ELIGIBILITY.apiName(), toEligibilityView(decision));
+    }
+
+    /**
+     * B23 只读退款提案：仅在共享资格规则判定 eligible=true 时返回提案；
+     * 不合格只返回拒绝原因，不返回金额/提案。不调用 applyRefund、不落 Refund/工单/outbox。
+     */
+    @Transactional(readOnly = true)
+    public ToolResponse<RefundProposalView> proposeRefund(String orderNo) {
+        faultInjector.applyDelay();
+        if (faultInjector.shouldFail()) {
+            return unavailable(ToolName.PROPOSE_REFUND);
+        }
+        Optional<Order> owned = findOwned(orderNo);
+        if (owned.isEmpty()) {
+            return notFound(ToolName.PROPOSE_REFUND);
+        }
+        Order order = owned.get();
+        RefundEligibilityPolicy.Decision decision = evaluateEligibility(order, Instant.now());
+        if (!decision.eligible()) {
+            return ToolResponse.failure(ToolName.PROPOSE_REFUND.apiName(), ToolStatus.STATE_NOT_ALLOWED,
+                    String.join("；", decision.reasons()),
+                    List.of(ToolName.CHECK_REFUND_ELIGIBILITY.apiName()));
+        }
+        RefundProposalView proposal = new RefundProposalView(
+                true,
+                order.getAmountFen(),
+                "买家主观原因",
+                true,
+                "如需退款，请通过订单售后入口提交退款申请，由人工审核后由支付渠道处理。",
+                RefundEligibilityPolicy.RULE_VERSION,
+                "本结果仅为只读退款提案，不会提交退款申请；实际退款需人工审核，到账由支付渠道处理。");
+        return ToolResponse.ok(ToolName.PROPOSE_REFUND.apiName(), proposal);
     }
 
     @Transactional(readOnly = true)
@@ -294,22 +342,27 @@ public class BizMockService {
             return replay(ToolName.APPLY_REFUND, existing.get());
         }
 
-        if (!order.getStatus().refundable()) {
+        // 与资格工具/提案共用同一纯函数：状态、7 天窗口（createdAt 锚点）、异常数据 fail-closed
+        RefundEligibilityPolicy.Decision decision = evaluateEligibility(order, Instant.now());
+        if (!decision.eligible()) {
+            // 并发同 token：另一请求可能在本次资格判断前已提交退款；同 token 必须回幂等重放而不是拒绝。
+            Optional<Refund> concurrentWinner =
+                    refundRepository.findByOrderIdAndIdempotencyToken(order.getId(), idempotencyToken);
+            if (concurrentWinner.isPresent()) {
+                return replay(ToolName.APPLY_REFUND, concurrentWinner.get());
+            }
             return ToolResponse.failure(ToolName.APPLY_REFUND.apiName(), ToolStatus.STATE_NOT_ALLOWED,
-                    "订单当前状态为 " + order.getStatus() + "，不支持发起退款",
-                    List.of(ToolName.QUERY_ORDER_DETAIL.apiName(), ToolName.QUERY_LOGISTICS.apiName()));
-        }
-        if (Duration.between(order.getCreatedAt(), Instant.now()).compareTo(REFUND_WINDOW) > 0) {
-            return ToolResponse.failure(ToolName.APPLY_REFUND.apiName(), ToolStatus.STATE_NOT_ALLOWED,
-                    "已超过 7 天退款时限", List.of(ToolName.QUERY_ORDER_DETAIL.apiName()));
+                    String.join("；", decision.reasons()), allowedActionsFor(decision));
         }
 
         long amount = request.amountFen() == null ? order.getAmountFen() : request.amountFen();
         // reason 在 schema 里是可选的：用户只说"这单退款"时不该被反问原因，落一个业务上成立的默认值
         String reason = keepIfBlank(request.reason(), "买家主观原因");
-        if (amount > order.getAmountFen()) {
+        Optional<String> amountFailure = RefundEligibilityPolicy.validateRequestedAmount(request.amountFen(),
+                order.getAmountFen());
+        if (amountFailure.isPresent()) {
             return ToolResponse.failure(ToolName.APPLY_REFUND.apiName(), ToolStatus.STATE_NOT_ALLOWED,
-                    "退款金额不得超过订单实付金额", List.of());
+                    amountFailure.get(), List.of());
         }
         // 插入必须独占一个事务：约束冲突后当前事务已被标记 rollback-only，
         // 在同一个事务里 catch 住继续查会拿到半死的 Session，50 并发下直接炸给调用方。
@@ -468,6 +521,45 @@ public class BizMockService {
             return orderRepository.findById(orderNo);
         }
         return orderRepository.findByIdAndCustomerId(orderNo, customerId);
+    }
+
+    private RefundEligibilityPolicy.Decision evaluateEligibility(Order order, Instant now) {
+        Optional<Refund> active = refundRepository.findByActiveOrderId(order.getId());
+        Optional<Refund> latest = refundRepository.findFirstByOrderIdOrderByCreatedAtDesc(order.getId());
+        String existingRefundStatus = active.map(Refund::getStatus)
+                .orElseGet(() -> latest.map(Refund::getStatus).orElse(null));
+        int activeRefundCount = active.isPresent() ? 1 : 0;
+        return RefundEligibilityPolicy.evaluate(new RefundEligibilityPolicy.Input(
+                order.getStatus(), order.getCreatedAt(), order.getPaidAt(), order.getAmountFen(),
+                existingRefundStatus, activeRefundCount, now));
+    }
+
+    private static RefundEligibilityView toEligibilityView(RefundEligibilityPolicy.Decision decision) {
+        return new RefundEligibilityView(
+                decision.eligible(),
+                decision.reasons(),
+                decision.reasonCodes(),
+                decision.ruleVersion(),
+                decision.ruleIds(),
+                decision.orderStatus(),
+                decision.evaluatedAt(),
+                decision.deadline(),
+                decision.maxRefundableFen(),
+                decision.existingRefundStatus());
+    }
+
+    /** 保持既有 applyRefund 失败时 allowedActions 语义：状态类指向订单/物流，超窗指向订单，金额类为空。 */
+    private static List<String> allowedActionsFor(RefundEligibilityPolicy.Decision decision) {
+        if (decision.reasonCodes().contains("WINDOW_EXPIRED")
+                || decision.reasonCodes().contains("MISSING_CREATED_AT")
+                || decision.reasonCodes().contains("MISSING_PAID_AT")
+                || decision.reasonCodes().contains("ORDER_STATUS_UNKNOWN")) {
+            return List.of(ToolName.QUERY_ORDER_DETAIL.apiName());
+        }
+        if (decision.reasonCodes().contains("ORDER_AMOUNT_NON_POSITIVE")) {
+            return List.of();
+        }
+        return List.of(ToolName.QUERY_ORDER_DETAIL.apiName(), ToolName.QUERY_LOGISTICS.apiName());
     }
 
     private OrderView toView(Order order) {
