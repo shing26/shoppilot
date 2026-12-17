@@ -306,6 +306,8 @@ public class ToolDispatcher {
             case QUERY_LOGISTICS -> "正在查询订单 " + orderNo + " 的实时物流轨迹...";
             case MODIFY_DELIVERY_ADDRESS -> "正在为您修改订单 " + orderNo + " 的收货地址...";
             case APPLY_REFUND -> "正在为订单 " + orderNo + " 提交退款申请...";
+            case CHECK_REFUND_ELIGIBILITY -> "正在判断订单 " + orderNo + " 的退款资格...";
+            case PROPOSE_REFUND -> "正在为订单 " + orderNo + " 生成退款提案...";
         };
     }
 

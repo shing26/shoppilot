@@ -117,6 +117,17 @@
 | 验证与冒烟 | `PlatformConsoleStaticTest`（静态页/模块语义、无令牌落盘、无危险 HTML 拼接、无重发/删除文案）、`PlatformAuditServiceTest` / `PlatformAuthControllerTest` / `PlatformOperatorControllerTest`（AND 过滤与 `objectId` 透传）、`StaticEntryExemptionTest`（`/platform/app.js`、`/platform/platform.css` 匿名可加载）；活体 `scripts/verify-platform-console.mjs`（需网关 + biz-mock + 平台凭证 + Playwright，缺前置 exit 2；不注册进 `run-frontend-smokes.mjs`） |
 | 契约与边界 | 契约 `plans/b17-sp-audit-tenant.md` v1.0；不重发邀请码、不做时间范围/分页、不改 `TenantWriteService` 状态语义；审计只读 `platform_audit_event` 当前账本最近 ≤200 条 |
 
+## 售后 Function Calling 只读链（B23-SP / 票 251 / ADR 0095）
+
+独立认证端点 `POST /api/v1/support/aftercare/refund-proposals`：真实三段只读链 `queryOrderDetail → checkRefundEligibility → proposeRefund`，不调用 `applyRefund`、不写业务状态；工具面通过 `ToolName` 的 `intent=null` 与 `ToolContracts.aftercareDescriptors()` 与 chat 四工具隔离。
+
+| 面 | 落点 |
+| --- | --- |
+| 工具契约 | `shoppilot-tool-api` `ToolName`（`CHECK_REFUND_ELIGIBILITY`、`PROPOSE_REFUND`，`READ_ONLY`/`requiresHitl=false`）、`ToolContracts`（请求类型登记、`AFTERCARE_TOOLS`、`aftercareDescriptors()`）、`request/CheckRefundEligibilityRequest`、`request/ProposeRefundRequest`、`view/RefundEligibilityView`、`view/RefundProposalView` |
+| 共享资格规则与 biz-mock | `bizmock/service/RefundEligibilityPolicy`（纯函数：状态/7 天 `createdAt` 窗口/金额/在办退款/异常 fail-closed）、`BizMockService.checkRefundEligibility`/`proposeRefund`（只读）与 `applyRefund`（共用规则）、`web/ToolController` 两个新只读端点 |
+| 网关编排与端点 | `gateway/aftercare/AftercareProposalService`（复用 `LlmGateway` + `ToolDispatcher`，固定顺序、仅保留 `orderNo`、响应递归脱敏、未知/越序/多 tool call/降级结构化）、`gateway/web/AftercareProposalController`（Bearer `AuthFilter`，缺 `customerId` 拒绝）；`agent/ToolDispatcher` label 分支 |
+| 验证 | `AftercareToolSchemaTest`、`RefundEligibilityTest`、`RefundProposalToolTest`、`AftercareProposalFlowTest`、`AftercareProposalControllerTest`；全量 `mvnw verify` 与契约 §5 0-token/文档门禁 |
+
 ## 前端组件表（round44 / 票 188-190）
 
 两个产品入口都是**根壳管状态、子组件管呈现**：所有 `ref`、API 调用、定时器与 SSE 留在
@@ -200,6 +211,8 @@ Tab/Shift+Tab 在可见可聚焦元素间循环、释放时还焦点。**它是 
 | 退款审批闸门 | `agent/ToolDispatcherApprovalTest`（受理态落幂等）、`bizmock/RefundReviewTest`（三态迁移 / 推导回滚 / 跨租户 / 重复审核；独立 H2）、`web/GatewayMainPathJvmTest.refundApprovalStopsAtTheGateWithoutASecondModelHop`、`web/RestErrorEnvelopeTest.refundReviewProxiesWithTenantContext` |
 | 知识修订链（round43 / ADR 0078；B14-SP / ADR 0092 增量；B19-SP / issue #28 筛选增量） | `bizmock/KnowledgeRevisionTest`（附稿前置 / 残稿 400 / 跨租户 404 / 终态 / admin 拉取口 + B19-SP 真实 `publishState`/`publishTargetEpoch` 投影含历史 NULL）、`bizmock/KnowledgeRevisionPublishStateTest`（PENDING→EFFECTIVE/FAILED、重复发布 409、仅 FAILED 可重试、失败审计 kbEpoch=现值 + B19-SP admin 三态投影）、`gateway ingest/KnowledgeRevisionSourceTest`（JDK HttpServer 假下游：解析 / 非 2xx / 不可达 / 坏形状，全部必须抛 + B19-SP EFFECTIVE/历史 NULL 收录、FAILED/PENDING/未知值 fail-closed 跳过并报告 skipped）、`gateway ingest/KnowledgeSnapshotIngestTest`（B19-SP FAILED/PENDING 不进两路、历史 NULL/EFFECTIVE 收录、在途修订纳入且去重、skipped 报告、IngestRunner 完成日志）、`gateway knowledge/KnowledgePublishServiceTest`（双写一致 / ES 失败回滚 / Qdrant 失败 / bumped≠target / 锁超时与读取失败也落 FAILED / 发布传入在途修订）、`gateway knowledge/KbEpochTest`（bumpTo 期望校验）、`gateway ingest/IngestRunnerPublishRaceTest`（发布与全量 ingest 共用锁、双路可见性）、`web/OpsControllerKnowledgePublishTest`（AGENT/ADMIN 2xx、买家 403、409 透传、502 编排失败）、`ingest/MarkdownChunkerTest`、`web/RoleGuardAndActorTest`；变异对照两处（去 REVIEWED 前置、吞拉取失败）随票 187 登记并实跑变红 |
 | 跨模块工具契约（审批策略与新状态值） | `shoppilot-tool-api/src/test/java/.../ToolContractApprovalTest` |
+| 售后只读 Function Calling 链（B23-SP / 票 251 / ADR 0095） | `shoppilot-tool-api/.../AftercareToolSchemaTest`（两工具只读/schema/aftercare descriptors 与 chat 四工具隔离）、`bizmock/RefundEligibilityTest`（固定 Clock 状态/7 天边界/金额/异常矩阵）、`bizmock/RefundProposalToolTest`（真实 HTTP 只读提案/无写/跨租户 NOT_FOUND/内部端点 401/`applyRefund` 共用规则）、`gateway/aftercare/AftercareProposalFlowTest`（真实 `ToolDispatcher` 三段链/不伪造/脱敏/降级/多 tool call）、`gateway/web/AftercareProposalControllerTest`（Bearer/缺 customerId/身份覆盖无效/错误信封） |
+
 | 检索融合录放门（round22 票 64） | `knowledge/RetrievalFusionReplayTest`（JVM，重算的唯一 owner）、`ingest/MarkdownChunkerTest`、`scripts/retrieval_gate.py`（只校验不复算）+ `eval/retrieval-fixture-*.json`（append-only，录制器 `scripts/record_retrieval_fixture.py`） |
 | Stage3 影子路由（round48 补口 / 票 207） | `agent/RoutingShadow`（默认关；只在模型路径记 `shoppilot_routing_shadow_total`，不改模型）+ `config/GatewayProperties.Routing` + `application.yml` 的 `shoppilot.routing.shadow`；转正门槛与判定见 `docs/RETRIEVAL_ROUTING_DECISION.md` |
 | 检索质量用例集（round48 票 206） | `eval/retrieval-cases.json`（120 条，37 文档全覆盖，`expect_doc` 自带标签）+ `scripts/verify_retrieval_cases.py`（结构校验，进 CI 的检索融合步）；录制走 `record_retrieval_fixture.py --cases`（自标注夹具），指标由 `knowledge/RetrievalQualityMetricsTest` 分流计算；决策与预登记判据在 `docs/RETRIEVAL_ROUTING_DECISION.md` |
