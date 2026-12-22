@@ -164,13 +164,13 @@ final class ComposeHandler {
         sink.meta(conversationId, intent, CacheService.Layer.NONE);
         TurnServices.step(trace, sink, AgentState.REPLY, "replay=" + replay.tool().apiName());
         sink.duplicateSubmit(replay.tool(), answer);
-        services.sessionStore.save(tenantId, customerId,
-                services.sessionStore.appendTurn(TurnServices.clearPending(session), query, answer));
+        services.persistTurn(tenantId, customerId, conversationId, session, query, answer, usage);
         sink.token(answer);
         // 回放不打模型，但入口层那一跳照付（票 145 / R12）：照实回填，不假报 0。
         return new AgentResult(answer, intent, "replay", CacheService.Layer.NONE, List.of(), trace, null, null,
                 false, usage.prompt(), usage.completion(), true, false, services.promptCatalog.version(), List.of(),
-                AgentResult.ContextComposition.NONE, List.of());
+                AgentResult.ContextComposition.NONE, List.of(), usage.chatPrompt(), usage.memoryPrompt(),
+                usage.memoryCompletion());
     }
 
     /**
@@ -191,13 +191,14 @@ final class ComposeHandler {
         AnswerEgressGuard.count(services.registry, "answer", guarded.hits());
         String answer = guarded.text();
         TurnServices.step(trace, sink, AgentState.REPLY, "pending-approval=" + dispatch.tool().apiName());
-        services.sessionStore.save(tenantId, customerId,
-                services.sessionStore.appendTurn(TurnServices.clearPending(session), query, answer));
+        services.persistTurn(tenantId, customerId, session != null ? session.conversationId() : null,
+                session, query, answer, usage);
         sink.token(answer);
         // 受理即收尾，但受理之前那次规划调用已经花掉了（票 145 / R12 的第二处缺口）。
         return new AgentResult(answer, dispatch.tool().intent(), layer, CacheService.Layer.NONE, List.of(), trace,
                 null, null, false, usage.prompt(), usage.completion(), true, false,
-                services.promptCatalog.version(), planSteps, AgentResult.ContextComposition.NONE, List.of());
+                services.promptCatalog.version(), planSteps, AgentResult.ContextComposition.NONE, List.of(),
+                usage.chatPrompt(), usage.memoryPrompt(), usage.memoryCompletion());
     }
 
     // ── 引用与上下文观测 ──────────────────────────────────────────────────

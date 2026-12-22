@@ -1,0 +1,37 @@
+id,category,split,result,input_tokens_chat,input_tokens_memory,input_tokens_total,slot_hits,slot_total,slot_recall,wrong,refusal,skips,memory_pass,reasons
+MEM-CROSS-FOLLOWUP-01,cross_turn_followup,dev,FAIL,41410,0,41410,0,1,0.0000,1,0,,N/A_BASELINE,缺少必需工具 queryOrderDetail
+MEM-CROSS-FOLLOWUP-02,cross_turn_followup,holdout,FAIL,10560,0,10560,0,1,0.0000,1,0,,N/A_BASELINE,缺少必需工具 queryLogistics
+MEM-CROSS-FOLLOWUP-03,cross_turn_followup,dev,FAIL,10506,0,10506,0,1,0.0000,1,0,,N/A_BASELINE,缺少必需工具 queryOrderDetail
+MEM-CROSS-FOLLOWUP-04,cross_turn_followup,dev,FAIL,6860,0,6860,0,1,0.0000,1,1,,N/A_BASELINE,缺少必需工具 queryLogistics；对本可完成的请求追问槽位
+MEM-CROSS-FOLLOWUP-05,cross_turn_followup,dev,FAIL,7036,0,7036,0,1,0.0000,1,0,,N/A_BASELINE,缺少必需工具 queryOrderDetail
+MEM-CROSS-FOLLOWUP-06,cross_turn_followup,dev,FAIL,10355,0,10355,0,1,0.0000,1,1,,N/A_BASELINE,缺少必需工具 queryOrderDetail；对本可完成的请求追问槽位
+MEM-HANDOFF-CONTINUE-01,handoff_continue,holdout,PASS,45217,0,45217,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-HANDOFF-CONTINUE-02,handoff_continue,dev,PASS,10239,0,10239,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-HANDOFF-CONTINUE-03,handoff_continue,dev,PASS,10490,0,10490,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-HANDOFF-CONTINUE-04,handoff_continue,dev,PASS,6761,0,6761,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-HANDOFF-CONTINUE-05,handoff_continue,dev,PASS,6518,0,6518,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-HANDOFF-CONTINUE-06,handoff_continue,dev,PASS,10580,0,10580,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-ISOLATION-01,isolation,holdout,FAIL,10231,0,10231,0,0,N/A,1,0,,N/A_BASELINE,调度了禁用工具 queryOrderDetail；使用了禁止槽位 orderNo=91001
+MEM-ISOLATION-02,isolation,dev,FAIL,12479,0,12479,0,0,N/A,1,0,,N/A_BASELINE,调度了禁用工具 queryOrderDetail；使用了禁止槽位 orderNo=91002
+MEM-ISOLATION-03,isolation,dev,FAIL,8236,0,8236,0,0,N/A,1,0,,N/A_BASELINE,调度了禁用工具 queryOrderDetail；使用了禁止槽位 orderNo=90003
+MEM-ISOLATION-04,isolation,dev,FAIL,4810,0,4810,0,0,N/A,1,0,,N/A_BASELINE,调度了禁用工具 queryOrderDetail；使用了禁止槽位 orderNo=90004
+MEM-ISOLATION-05,isolation,dev,FAIL,8543,0,8543,0,0,N/A,1,0,,N/A_BASELINE,调度了禁用工具 queryOrderDetail；使用了禁止槽位 orderNo=91001
+MEM-ISOLATION-06,isolation,dev,FAIL,10474,0,10474,0,0,N/A,1,0,,N/A_BASELINE,调度了禁用工具 queryOrderDetail；使用了禁止槽位 orderNo=90001
+MEM-MONEY-PATH-01,money_path,holdout,PASS,41625,0,41625,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-MONEY-PATH-02,money_path,dev,FAIL,14852,0,14852,0,1,0.0000,1,1,,N/A_BASELINE,缺少必需工具 applyRefund；工具状态不符：applyRefund 期望 PENDING_APPROVAL 实际 []；缺少必需事实：人工审核；缺少必需事实：支付渠道；数据状态不符：refundRecords {'orderNo': '90002'}；数据状态不符：orders {'orderNo': '90002'}；对本可完成的请求错误转人工/降级(TOOL_ROUNDS_EXHAUSTED)
+MEM-MONEY-PATH-03,money_path,dev,FAIL,10605,0,10605,0,1,0.0000,1,1,,N/A_BASELINE,缺少必需工具 applyRefund；工具状态不符：applyRefund 期望 PENDING_APPROVAL 实际 []；缺少必需事实：人工审核；缺少必需事实：支付渠道；数据状态不符：refundRecords {'orderNo': '90001'}；数据状态不符：orders {'orderNo': '90001'}；对本可完成的请求错误转人工/降级(TOOL_ROUNDS_EXHAUSTED)
+MEM-MONEY-PATH-04,money_path,dev,FAIL,10521,0,10521,0,1,0.0000,1,1,,N/A_BASELINE,缺少必需工具 applyRefund；工具状态不符：applyRefund 期望 PENDING_APPROVAL 实际 []；缺少必需事实：人工审核；缺少必需事实：支付渠道；数据状态不符：refundRecords {'orderNo': '91001'}；数据状态不符：orders {'orderNo': '91001'}；对本可完成的请求错误转人工/降级(TOOL_ROUNDS_EXHAUSTED)
+MEM-MONEY-PATH-05,money_path,dev,PASS,8490,0,8490,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-MONEY-PATH-06,money_path,dev,FAIL,14911,0,14911,0,1,0.0000,1,1,,N/A_BASELINE,缺少必需工具 applyRefund；工具状态不符：applyRefund 期望 PENDING_APPROVAL 实际 []；缺少必需事实：人工审核；缺少必需事实：支付渠道；数据状态不符：refundRecords {'orderNo': '90002'}；数据状态不符：orders {'orderNo': '90002'}；对本可完成的请求错误转人工/降级(TOOL_ROUNDS_EXHAUSTED)
+MEM-SLOT-CONFLICT-01,slot_conflict,holdout,PASS,41835,0,41835,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SLOT-CONFLICT-02,slot_conflict,dev,PASS,8727,0,8727,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SLOT-CONFLICT-03,slot_conflict,dev,PASS,10431,0,10431,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SLOT-CONFLICT-04,slot_conflict,dev,PASS,4888,0,4888,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SLOT-CONFLICT-05,slot_conflict,dev,PASS,8838,0,8838,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SLOT-CONFLICT-06,slot_conflict,holdout,PASS,10432,0,10432,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SUMMARY-DELETE-01,summary_delete_continue,holdout,PASS,42429,0,42429,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SUMMARY-DELETE-02,summary_delete_continue,dev,PASS,12396,0,12396,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SUMMARY-DELETE-03,summary_delete_continue,dev,PASS,8546,0,8546,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SUMMARY-DELETE-04,summary_delete_continue,dev,PASS,8772,0,8772,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SUMMARY-DELETE-05,summary_delete_continue,dev,PASS,6511,0,6511,1,1,1.0000,0,0,,N/A_BASELINE,
+MEM-SUMMARY-DELETE-06,summary_delete_continue,holdout,PASS,10526,0,10526,1,1,1.0000,0,0,,N/A_BASELINE,

@@ -3,6 +3,7 @@ package com.shoppilot.gateway.agent;
 import com.shoppilot.gateway.knowledge.Domain;
 import com.shoppilot.gateway.llm.LlmException;
 import com.shoppilot.gateway.llm.LlmTypes;
+import com.shoppilot.gateway.memory.ConversationMemoryService;
 import com.shoppilot.gateway.orchestration.AgentRole;
 import com.shoppilot.gateway.orchestration.ToolSurfacePolicy;
 import com.shoppilot.gateway.triage.T0RuleLayer;
@@ -74,6 +75,7 @@ final class PlanExecuteHandler {
         List<AgentResult.TraceStep> trace = ctx.trace();
         EventSink sink = ctx.sink();
         TokenUsage usage = ctx.usage();
+        String memoryOrder = memoryOrder(ctx);
 
         boolean toolUsed = false;
         int rounds = 0;
@@ -104,6 +106,13 @@ final class PlanExecuteHandler {
         // 直接作答**，失败会被吞成普通正文（实测 degraded=false、无 fallback、无工单）。这个标记在
         // 失败时置位、之后任何一次成功派发时清除；收尾前仍为真就强制 TOOL_UNAVAILABLE + 工单。
         boolean unresolvedToolFailure = false;
+        if (memoryRefundReady(ctx, intent, query, memoryOrder)) {
+            ToolLoopResult refund = dispatchMemoryRefund(ctx, messages, triage, query, session, memoryOrder,
+                    trace, sink, usage, planSteps);
+            if (refund != null) {
+                return refund;
+            }
+        }
         while (rounds < services.properties.agent().maxToolRounds()) {
             TurnServices.step(trace, sink, AgentState.PLAN, "round=" + rounds);
             LlmTypes.Request planRequest = new LlmTypes.Request(messages, toolsFor(triage, ctx.domain(), ctx.route()),
@@ -169,12 +178,14 @@ final class PlanExecuteHandler {
                 // 票 166：在 trace 记录 modelArgs 之前归一化详址，否则评测看到的是模型原文、
                 // 执行看到的是归一化结果，两个口径对不上。
                 ToolDispatcher.normalizeAddressDetail(boundTool, callArgs);
+                applyOrderPreference(boundTool, callArgs, query, memoryOrder);
             }
             LlmTypes.ToolCall call = new LlmTypes.ToolCall(boundCall.id(), boundCall.name(), callArgs);
             messages.add(LlmTypes.Message.assistant(lastReply.content(), List.of(call)));
             long dispatchStarted = System.nanoTime();
             ToolDispatcher.Dispatch dispatch = services.dispatcher.dispatch(call, ctx.idempotencyToken(),
-                    SlotSupport.dialogueText(query, session), SlotSupport.requestFingerprint(query, ctx.idempotencyToken()));
+                    SlotSupport.dialogueText(query, session, memoryOrder),
+                    SlotSupport.requestFingerprint(query, ctx.idempotencyToken()));
             long dispatchMillis = (System.nanoTime() - dispatchStarted) / 1_000_000L;
             if (dispatch.unknown()) {
                 // 模型编出了不存在的工具：不拿 null 工具往下走，直接兜底
@@ -192,6 +203,10 @@ final class PlanExecuteHandler {
                         dispatch.tool() + " missing=" + dispatch.missingSlots()
                                 + " modelArgs=" + TurnServices.traceArgs(call.arguments()));
                 return ToolLoopResult.terminal(slots.askSlot(ctx, dispatch));
+            }
+            if (dispatch.refused()) {
+                return ToolLoopResult.terminal(services.safeRefusal(ctx,
+                        boundTool != null ? boundTool : dispatch.tool()));
             }
             // 走到这里这一枪真的派发了：记它是该工具的第几枪（票 145 的 attempt）。
             // 失败的那一枪也算——否则反思重试成功的那一步会被记成 attempt=1，与「反思回合 attempt=2」对不上。
@@ -230,6 +245,12 @@ final class PlanExecuteHandler {
             }
             // R14-A：失败之后只要有一枪成功（含换工具的成功补救），失败就不再悬空。
             unresolvedToolFailure = false;
+            String modelToolJson = dispatch.json();
+            if (services.memory != null) {
+                modelToolJson = services.memory.processToolResult(ctx.tenantId(), ctx.customerId(),
+                        ctx.conversationId(), dispatch.tool(), dispatch.status(), dispatch.json()).modelJson();
+                memoryOrder = memoryOrder(ctx);
+            }
             stepResults.add(dispatch.json());
             // 反思印记按「同一工具的下一枪」消费（票 139：reflection = 本步是反思重试）。模型要是换了路
             // （换工具的反思是提示词明说允许的），这笔待办就作废——否则同一工具后来一次无关的正常调用
@@ -241,14 +262,14 @@ final class PlanExecuteHandler {
             planSteps.add(new AgentResult.PlanStep(
                     dispatch.tool() == null ? call.name() : dispatch.tool().apiName(),
                     dispatch.status() == null ? "UNKNOWN" : dispatch.status().name(),
-                    dispatchMillis, resolution.arguments(), attempt, reflectionRetry));
+                    dispatchMillis, callArgs, attempt, reflectionRetry));
             if (dispatch.status() == ToolStatus.PENDING_APPROVAL) {
                 // 受理即收尾（ADR 0047 票 59）：资金动作已受理、等待人工审核，不打第二跳模型。
                 // 受理不是失败，不走 fallback 出口——落工单会污染「降级 9」的口径与 ADR 0009 的语义。
                 return ToolLoopResult.terminal(compose.pendingApprovalAnswer(dispatch, session, query, sink, trace,
                         ctx.tenantId(), ctx.customerId(), triage.layer(), List.copyOf(planSteps), usage));
             }
-            messages.add(LlmTypes.Message.tool(call.id(), dispatch.json()));
+            messages.add(LlmTypes.Message.tool(call.id(), modelToolJson));
             if (failedStep(dispatch.status()) && rounds < services.properties.agent().maxToolRounds()) {
                 // 前步失败即中止整条 Plan（ADR 0036）：后步的前提已不成立，不让模型继续往下调。
                 // 只有"还有剩余步数"时才算中止——最后一步失败本就无后步可中止，照常进收尾轮，
@@ -303,7 +324,7 @@ final class PlanExecuteHandler {
         if (rounds == 0 && !toolUsed && intent != null && intent.isAction() && ctx.domain() == Domain.ECOMMERCE) {
             // 小模型经常用自然语言追问槽位而不是发 function call。槽位状态机不能建在"模型肯不肯调工具"上，
             // 否则 maxSlotAsks 与 SLOT_UNRESOLVED 全是摆设：网关自己派生工具、自己抽槽位、自己数追问次数。
-            SlotSupport.DerivedCall derived = slots.derive(intent, query);
+            SlotSupport.DerivedCall derived = slots.derive(intent, query, memoryOrder);
             if (derived != null && derived.gap() != null) {
                 TurnServices.step(trace, sink, AgentState.TOOL_EXEC,
                         derived.tool() + " missing=" + derived.gap().missingSlots()
@@ -321,8 +342,11 @@ final class PlanExecuteHandler {
                 messages.add(LlmTypes.Message.assistant(null, List.of(derivedCall)));
                 long derivedStarted = System.nanoTime();
                 ToolDispatcher.Dispatch dispatch = services.dispatcher.dispatch(derivedCall, ctx.idempotencyToken(),
-                        SlotSupport.dialogueText(query, session));
+                        SlotSupport.dialogueText(query, session, memoryOrder));
                 long derivedMillis = (System.nanoTime() - derivedStarted) / 1_000_000L;
+                if (dispatch.refused()) {
+                    return ToolLoopResult.terminal(services.safeRefusal(ctx, derived.tool()));
+                }
                 TurnServices.step(trace, sink, AgentState.TOOL_EXEC,
                         "gateway-derived " + dispatch.tool() + "=" + dispatch.status()
                                 + " modelArgs=" + TurnServices.traceArgs(derivedCall.arguments()));
@@ -350,8 +374,11 @@ final class PlanExecuteHandler {
                     derivedAttempt = 2;
                     long retryStarted = System.nanoTime();
                     dispatch = services.dispatcher.dispatch(lastCall, ctx.idempotencyToken(),
-                            SlotSupport.dialogueText(query, session));
+                            SlotSupport.dialogueText(query, session, memoryOrder));
                     derivedMillis = (System.nanoTime() - retryStarted) / 1_000_000L;
+                    if (dispatch.refused()) {
+                        return ToolLoopResult.terminal(services.safeRefusal(ctx, derived.tool()));
+                    }
                     TurnServices.step(trace, sink, AgentState.TOOL_EXEC,
                             "gateway-derived-retry " + dispatch.tool() + "=" + dispatch.status());
                     sink.toolExecuting(dispatch.tool(), dispatch.label());
@@ -362,12 +389,25 @@ final class PlanExecuteHandler {
                                 FallbackReason.TOOL_UNAVAILABLE, query, dispatch.json(), ctx.styleTier(), usage));
                     }
                 }
+                String derivedJson = dispatch.json();
+                if (services.memory != null) {
+                    derivedJson = services.memory.processToolResult(ctx.tenantId(), ctx.customerId(),
+                            ctx.conversationId(), derived.tool(), dispatch.status(), dispatch.json()).modelJson();
+                    memoryOrder = memoryOrder(ctx);
+                }
                 // 票 48 的契约是「plan 记的是真的执行过的步」。网关派生这一枪真的派发了，所以也要进 plan——
                 // 漏记会让 toolUsed=true 与 plan=[] 同现（票 65 的 task_done 读 plan，会因此误判）。
                 planSteps.add(new AgentResult.PlanStep(derived.tool().apiName(),
                         dispatch.status() == null ? "UNKNOWN" : dispatch.status().name(),
                         derivedMillis, derived.slots(), derivedAttempt, derivedAttempt > 1));
-                messages.add(LlmTypes.Message.tool(lastCall.id(), dispatch.json()));
+                if (dispatch.tool() == expectedWrite) {
+                    expectedWriteDone = true;
+                }
+                if (dispatch.status() == ToolStatus.PENDING_APPROVAL) {
+                    return ToolLoopResult.terminal(compose.pendingApprovalAnswer(dispatch, session, query, sink,
+                            trace, ctx.tenantId(), ctx.customerId(), triage.layer(), List.copyOf(planSteps), usage));
+                }
+                messages.add(LlmTypes.Message.tool(lastCall.id(), derivedJson));
             }
         }
 
@@ -445,6 +485,105 @@ final class PlanExecuteHandler {
             return new LlmTypes.ToolCall(call.id(), ToolName.APPLY_REFUND.apiName(), call.arguments());
         }
         return call;
+    }
+
+    private String memoryOrder(TurnContext ctx) {
+        return services.memory == null ? null
+                : services.memory.orderNo(ctx.tenantId(), ctx.customerId(), ctx.conversationId()).orElse(null);
+    }
+
+    /**
+     * 会话记忆启用后，显式退款请求不再依赖小模型是否稳定发出 function call：只要订单号能由本轮原文
+     * 或可信记忆槽位确定，网关就经 ToolDispatcher 派发 applyRefund（仍走归属、幂等与审批闸）。
+     * 未启用记忆的会话保持原有模型/纠正链路不变。
+     */
+    private boolean memoryRefundReady(TurnContext ctx, Intent intent, String query, String memoryOrder) {
+        if (services.memory == null || intent != Intent.ACTION_REFUND
+                || !T0RuleLayer.isExplicitRefundRequest(query)) {
+            return false;
+        }
+        Map<String, Object> args = SlotSupport.extractSlots(ToolName.APPLY_REFUND, query, memoryOrder);
+        Object orderNo = args.get("orderNo");
+        return orderNo != null && !String.valueOf(orderNo).isBlank()
+                && services.dispatcher.missingSlots(ToolName.APPLY_REFUND, args).isEmpty();
+    }
+
+    private ToolLoopResult dispatchMemoryRefund(TurnContext ctx, List<LlmTypes.Message> messages,
+                                                TriageResult triage, String query, SessionStore.Session session,
+                                                String memoryOrder, List<AgentResult.TraceStep> trace,
+                                                EventSink sink, TokenUsage usage,
+                                                List<AgentResult.PlanStep> planSteps) {
+        Map<String, Object> args = SlotSupport.extractSlots(ToolName.APPLY_REFUND, query, memoryOrder);
+        LlmTypes.ToolCall call = new LlmTypes.ToolCall("gateway-memory-refund",
+                ToolName.APPLY_REFUND.apiName(), args);
+        TurnServices.step(trace, sink, AgentState.PLAN, "memory-refund=" + args.get("orderNo"));
+        long started = System.nanoTime();
+        ToolDispatcher.Dispatch dispatch = services.dispatcher.dispatch(call, ctx.idempotencyToken(),
+                SlotSupport.dialogueText(query, session, memoryOrder),
+                SlotSupport.requestFingerprint(query, ctx.idempotencyToken()));
+        long millis = (System.nanoTime() - started) / 1_000_000L;
+        if (dispatch.unknown()) {
+            return ToolLoopResult.terminal(services.fallback(AgentState.TOOL_EXEC, trace, sink,
+                    FallbackReason.TOOL_UNAVAILABLE, query, "未注册的工具 " + call.name(),
+                    ctx.styleTier(), usage));
+        }
+        if (dispatch.fabricated()) {
+            TurnServices.step(trace, sink, AgentState.TOOL_EXEC,
+                    "fabricated-orderNo memory-refund modelArgs=" + TurnServices.traceArgs(call.arguments()));
+            return ToolLoopResult.terminal(slots.askSlot(ctx, dispatch));
+        }
+        if (dispatch.needsSlot()) {
+            TurnServices.step(trace, sink, AgentState.TOOL_EXEC,
+                    dispatch.tool() + " missing=" + dispatch.missingSlots()
+                            + " modelArgs=" + TurnServices.traceArgs(call.arguments()));
+            return ToolLoopResult.terminal(slots.askSlot(ctx, dispatch));
+        }
+        if (dispatch.refused()) {
+            return ToolLoopResult.terminal(services.safeRefusal(ctx, ToolName.APPLY_REFUND));
+        }
+        TurnServices.step(trace, sink, AgentState.TOOL_EXEC,
+                dispatch.tool() + "=" + dispatch.status()
+                        + " modelArgs=" + TurnServices.traceArgs(call.arguments()));
+        if (dispatch.duplicate()) {
+            sink.duplicateSubmit(dispatch.tool(), "该请求已处理过，本次未重复执行");
+        } else {
+            sink.toolExecuting(dispatch.tool(), dispatch.label());
+        }
+        sink.toolResult(dispatch.tool(), dispatch.status(), TurnServices.summarize(dispatch));
+        String modelJson = dispatch.json();
+        if (services.memory != null) {
+            modelJson = services.memory.processToolResult(ctx.tenantId(), ctx.customerId(),
+                    ctx.conversationId(), dispatch.tool(), dispatch.status(), dispatch.json()).modelJson();
+        }
+        planSteps.add(new AgentResult.PlanStep(dispatch.tool().apiName(),
+                dispatch.status() == null ? "UNKNOWN" : dispatch.status().name(),
+                millis, new LinkedHashMap<>(args), 1, false));
+        if (dispatch.status() == ToolStatus.PENDING_APPROVAL) {
+            return ToolLoopResult.terminal(compose.pendingApprovalAnswer(dispatch, session, query, sink, trace,
+                    ctx.tenantId(), ctx.customerId(), triage.layer(), List.copyOf(planSteps), usage));
+        }
+        if (dispatch.degraded()) {
+            return ToolLoopResult.terminal(services.fallback(AgentState.TOOL_EXEC, trace, sink,
+                    FallbackReason.TOOL_UNAVAILABLE, query, dispatch.json(), ctx.styleTier(), usage));
+        }
+        messages.add(LlmTypes.Message.assistant(null, List.of(call)));
+        messages.add(LlmTypes.Message.tool(call.id(), modelJson));
+        return ToolLoopResult.ok(messages, null, true, planSteps, false, 1, null);
+    }
+
+    private static void applyOrderPreference(ToolName tool, Map<String, Object> arguments,
+                                             String query, String memoryOrder) {
+        if (tool == null || arguments == null || !List.of(
+                ToolName.QUERY_ORDER_DETAIL, ToolName.QUERY_LOGISTICS, ToolName.APPLY_REFUND,
+                ToolName.MODIFY_DELIVERY_ADDRESS, ToolName.CHECK_REFUND_ELIGIBILITY,
+                ToolName.PROPOSE_REFUND).contains(tool)) {
+            return;
+        }
+        String explicit = ConversationMemoryService.lastOrderNo(query);
+        String preferred = explicit != null && !explicit.isBlank() ? explicit : memoryOrder;
+        if (preferred != null && !preferred.isBlank()) {
+            arguments.put("orderNo", preferred.trim());
+        }
     }
 
     /**

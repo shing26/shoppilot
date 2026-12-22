@@ -2,6 +2,7 @@ package com.shoppilot.gateway.agent;
 
 import com.shoppilot.gateway.llm.LlmTypes;
 import com.shoppilot.gateway.identity.TenantContext;
+import com.shoppilot.gateway.memory.OrderOwnershipGuard;
 import com.shoppilot.gateway.orchestration.RouteContext;
 import com.shoppilot.tool.ToolContracts;
 import com.shoppilot.tool.ToolName;
@@ -10,6 +11,7 @@ import com.shoppilot.tool.view.ToolStatus;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -32,11 +34,19 @@ public class ToolDispatcher {
     private final BizMockClient bizMockClient;
     private final IdempotencyService idempotency;
     private final MeterRegistry registry;
+    private final OrderOwnershipGuard ownershipGuard;
 
     public ToolDispatcher(BizMockClient bizMockClient, IdempotencyService idempotency, MeterRegistry registry) {
+        this(bizMockClient, idempotency, registry, null);
+    }
+
+    @Autowired
+    public ToolDispatcher(BizMockClient bizMockClient, IdempotencyService idempotency, MeterRegistry registry,
+                          OrderOwnershipGuard ownershipGuard) {
         this.bizMockClient = bizMockClient;
         this.idempotency = idempotency;
         this.registry = registry;
+        this.ownershipGuard = ownershipGuard;
     }
 
     /** 订单号格式与 biz-mock 的造数一致；模型凭空编一个长串时按编造处理，不发起查询。 */
@@ -59,7 +69,12 @@ public class ToolDispatcher {
      *                   两种情况都不允许发起查询（ADR 0045 票 56）
      */
     public record Dispatch(ToolName tool, ToolStatus status, String json, List<String> missingSlots, String label,
-                           boolean fabricated, boolean duplicate) {
+                           boolean fabricated, boolean duplicate, boolean refused) {
+
+        public Dispatch(ToolName tool, ToolStatus status, String json, List<String> missingSlots, String label,
+                        boolean fabricated, boolean duplicate) {
+            this(tool, status, json, missingSlots, label, fabricated, duplicate, false);
+        }
 
         public boolean needsSlot() {
             return missingSlots != null && !missingSlots.isEmpty();
@@ -109,6 +124,12 @@ public class ToolDispatcher {
         if (isUntrustedOrderNo(arguments.get("orderNo"), dialogue)) {
             // 宁可回一句"请提供正确订单号"，也不能拿一个编造的单号去撞库：那是越权探测的入口
             return new Dispatch(tool, null, null, List.of("orderNo"), null, true, false);
+        }
+        if (ownershipGuard != null && arguments.get("orderNo") != null
+                && !ownershipGuard.owns(String.valueOf(arguments.get("orderNo")))) {
+            return new Dispatch(tool, ToolStatus.NOT_FOUND,
+                    "{\"status\":\"NOT_FOUND\",\"message\":\"未在本店找到该订单\"}", List.of(), null,
+                    false, false, true);
         }
         if (IdempotencyService.isWrite(tool)) {
             return executeWrite(tool, arguments, idempotencyToken, requestFingerprint);

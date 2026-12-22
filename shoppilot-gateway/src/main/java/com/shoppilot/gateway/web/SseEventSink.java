@@ -157,9 +157,20 @@ public class SseEventSink implements EventSink {
     public void done(String answerId, List<String> citations, List<AgentResult.CitationDetail> citationDetails,
                      int promptTokens, int completionTokens, List<AgentResult.PlanStep> plan,
                      AgentResult.ContextComposition context, boolean degraded) {
+        done(answerId, citations, citationDetails, promptTokens, completionTokens, promptTokens, 0, 0,
+                plan, context, degraded);
+    }
+
+    public void done(String answerId, List<String> citations, List<AgentResult.CitationDetail> citationDetails,
+                     int promptTokens, int completionTokens, int chatPromptTokens, int memoryPromptTokens,
+                     int memoryCompletionTokens, List<AgentResult.PlanStep> plan,
+                     AgentResult.ContextComposition context, boolean degraded) {
         Map<String, Object> usage = new LinkedHashMap<>();
         usage.put("promptTokens", promptTokens);
         usage.put("completionTokens", completionTokens);
+        usage.put("chatPromptTokens", chatPromptTokens);
+        usage.put("memoryPromptTokens", memoryPromptTokens);
+        usage.put("memoryCompletionTokens", memoryCompletionTokens);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("answerId", answerId);
         data.put("citations", citations);

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
@@ -97,6 +98,48 @@ public class AdminController {
     public Map<String, Object> resetDemo() {
         seedRunner.resetDemoFixtures();
         return stats();
+    }
+
+    /**
+     * 评测复位（AC-MEM-1）：演示单复位的同时清掉演示订单的退款工单 outbox，
+     * 避免上一用例的异步补偿行污染下一用例的资金写断言。
+     */
+    @PostMapping("/eval/reset")
+    public Map<String, Object> evalReset() {
+        clearDemoOutbox();
+        seedRunner.resetDemoFixtures();
+        clearDemoOutbox();
+        return stats();
+    }
+
+    /** 评测只读查询：退款工单 outbox 行（含 outbox 状态），可按订单号过滤。 */
+    @GetMapping("/eval/refund-outbox")
+    public List<Map<String, Object>> evalRefundOutbox(@RequestParam(required = false) String orderNo) {
+        String base = "select id, tenant_id, refund_id, order_id, customer_id, status, attempts, "
+                + "ticket_id, next_attempt_at, created_at, updated_at from refund_work_item_outbox";
+        List<Map<String, Object>> rows = orderNo == null || orderNo.isBlank()
+                ? jdbcTemplate.queryForList(base + " order by id")
+                : jdbcTemplate.queryForList(base + " where order_id = ? order by id", orderNo);
+        return rows.stream().map(row -> {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("id", row.get("id"));
+            view.put("tenantId", row.get("tenant_id"));
+            view.put("refundId", row.get("refund_id"));
+            view.put("orderNo", row.get("order_id"));
+            view.put("customerId", row.get("customer_id"));
+            view.put("status", row.get("status"));
+            view.put("attempts", row.get("attempts"));
+            view.put("ticketId", row.get("ticket_id"));
+            view.put("nextAttemptAt", row.get("next_attempt_at"));
+            view.put("createdAt", row.get("created_at"));
+            view.put("updatedAt", row.get("updated_at"));
+            return view;
+        }).toList();
+    }
+
+    private void clearDemoOutbox() {
+        jdbcTemplate.update("delete from refund_work_item_outbox where order_id in "
+                + "('90001','90002','90003','90004','91001','91002')");
     }
 
     private long count(String table) {

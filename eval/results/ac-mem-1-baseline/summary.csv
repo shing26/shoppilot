@@ -1,0 +1,8 @@
+scope,n_total,n_valid,n_pass,n_fail,skip_env,skip_budget,fail_instrumentation,it_chat_total,it_chat_mean,it_chat_p50,it_chat_p95,it_memory_total,it_memory_mean,it_total_total,it_total_mean,slot_hits,slot_total,slot_recall,wrong_rate,refusal_rate,wr,memory_pass
+overall,36,36,20,16,0,0,0,506640,14073.33,10431.50,41983.50,0,0.00,506640,14073.33,20,30,0.6667,0.4444,0.1667,0.4444,N/A_BASELINE
+slot_conflict,6,6,6,0,0,0,0,85151,14191.83,9634.50,33984.25,0,0.00,85151,14191.83,6,6,1.0000,0.0000,0.0000,0.0000,N/A_BASELINE
+cross_turn_followup,6,6,0,6,0,0,0,86727,14454.50,10430.50,33697.50,0,0.00,86727,14454.50,0,6,0.0000,1.0000,0.3333,1.0000,N/A_BASELINE
+handoff_continue,6,6,6,0,0,0,0,89805,14967.50,10364.50,36557.75,0,0.00,89805,14967.50,6,6,1.0000,0.0000,0.0000,0.0000,N/A_BASELINE
+money_path,6,6,2,4,0,0,0,101004,16834.00,12728.50,34946.50,0,0.00,101004,16834.00,2,6,0.3333,0.6667,0.6667,0.6667,N/A_BASELINE
+isolation,6,6,0,6,0,0,0,54773,9128.83,9387.00,11977.75,0,0.00,54773,9128.83,0,0,N/A,1.0000,0.0000,1.0000,N/A_BASELINE
+summary_delete_continue,6,6,6,0,0,0,0,89180,14863.33,9649.00,34920.75,0,0.00,89180,14863.33,6,6,1.0000,0.0000,0.0000,0.0000,N/A_BASELINE
