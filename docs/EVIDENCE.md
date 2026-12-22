@@ -1512,3 +1512,111 @@ git status --short
 - **前端展示面未改**：D23-4=A 仅返回结构化 `steps`/`toolResults`/`proposal`，未改 `frontend-buyer`/`frontend-workspace` 源码或 `static/buyer|workspace` 产物，未跑前端三件套。
 - **历史退款行口径**：在办退款以 `refunds.active_order_id` 唯一约束为准；历史/直插、`active_order_id` 为空的退款行沿用既有 `applyRefund` 行为（不把孤立状态字段单独当作在办退款），见票 251 现场追问③。
 - **范围外事项**：moa README 两处过期陈述与 PG 空参数复核未在本批触碰（按 D23-5 另开票/另处理）；未改 `application.yml` 默认模型/profile、未启动/停止 infra。
+
+---
+
+## 2026-12-22 AC-MEM-1（item 255）：Aftercare 会话摘要记忆（ADR 0096）
+
+> 契约 [`plans/ac-mem-1.md`](../plans/ac-mem-1.md)；评测规格 [`plans/ac-mem-1-eval-set-spec.md`](../plans/ac-mem-1-eval-set-spec.md)（Ai engineer 复审通过，规格 HEAD `966c67b7`）；ADR [`0096`](adr/0096-aftercare-conversation-summary-memory.md)。本条目是**实现方自检证据**，独立 Verifier 尚未复跑；实现方不自宣验收通过。PR #38 保持 draft，**未经 Shing 批准不合并**。
+
+**HEAD 与工作树（证据绑定）**
+
+- 实现/基线 HEAD：`c72257111a96dc2c5faef6916e19ba6baee0cc96`（`feat(ac-mem-1): implement aftercare conversation summary memory`，基线评测 HEAD `966c67b7`）
+- 证据收口 HEAD：`cf5640f0308756883b344240ebae4135d1a7e7bf`（after 全量报告 + 22 轮演示证据）
+- 证据收口时 `git status --short`：`?? eval/results/ac-mem-1-smoke/`（本机 smoke 中间产物，不在冻结 Allowed paths，未入库；其余已提交）
+
+**改动文件清单（实现提交 `c722571`，43 文件；+5441/-125）**
+
+```text
+M  README.md
+M  docs/CODE_MAP.md
+M  docs/STATUS.md
+M  docs/TUNING_PLAN.md
+A  docs/adr/0096-aftercare-conversation-summary-memory.md
+A  eval/ac-mem-1/cases.jsonl
+A  eval/results/ac-mem-1-baseline/details.csv
+A  eval/results/ac-mem-1-baseline/meta.json
+A  eval/results/ac-mem-1-baseline/report.md
+A  eval/results/ac-mem-1-baseline/results.jsonl
+A  eval/results/ac-mem-1-baseline/summary.csv
+M  frontend-workspace/src/App.vue
+M  frontend-workspace/src/api.ts
+M  frontend-workspace/src/components/ConversationsView.test.ts
+M  frontend-workspace/src/components/ConversationsView.vue
+A  plans/ac-mem-1.md
+A  scripts/run_ac_mem_eval.py
+A  scripts/verify_ac_mem_cases.py
+M  shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/AdminController.java
+M  shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/AuditController.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/AgentResult.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/AgentStateMachine.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/ComposeHandler.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/PersistHandler.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/PlanExecuteHandler.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/SlotSupport.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/TokenUsage.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/ToolDispatcher.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/TurnOrchestrator.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/TurnServices.java
+A  shoppilot-gateway/src/main/java/com/shoppilot/gateway/memory/ConversationMemoryService.java
+A  shoppilot-gateway/src/main/java/com/shoppilot/gateway/memory/EvalController.java
+A  shoppilot-gateway/src/main/java/com/shoppilot/gateway/memory/MemoryController.java
+A  shoppilot-gateway/src/main/java/com/shoppilot/gateway/memory/OrderOwnershipGuard.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/ChatController.java
+M  shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/SseEventSink.java
+R  shoppilot-gateway/src/main/resources/static/workspace/assets/index-Dh-yqO7s.css -> index-CZSNDQL_.css
+D  shoppilot-gateway/src/main/resources/static/workspace/assets/index-C_V-P0rD.js
+A  shoppilot-gateway/src/main/resources/static/workspace/assets/index-mYY2e2Wg.js
+M  shoppilot-gateway/src/main/resources/static/workspace/index.html
+M  shoppilot-gateway/src/test/java/com/shoppilot/gateway/agent/PlanExecutionTest.java
+A  shoppilot-gateway/src/test/java/com/shoppilot/gateway/memory/ConversationMemoryServiceTest.java
+M  shoppilot-tool-api/src/main/java/com/shoppilot/tool/audit/AuditActions.java
+```
+
+**测试命令与结果（代码 HEAD `c722571`；文档/证据提交 `cf5640f` 不改变源码）**
+
+| 命令 | 结果 |
+| --- | --- |
+| `mvn -B -ntp -pl shoppilot-gateway -am test -Dtest=ConversationMemoryServiceTest,PlanExecutionTest -Dsurefire.failIfNoSpecifiedTests=false` | BUILD SUCCESS；18 tests（PlanExecutionTest 13 + ConversationMemoryServiceTest 5），0 failures / 0 errors / 0 skipped |
+| `mvn -B -ntp verify` | BUILD SUCCESS；四模块 26 + 174 + 902 + 51 = **1153 tests / 197 suites**，0 failures / 0 errors / 0 skipped（`mvnw.cmd` 在本机因 wrapper 调用挂起的 PowerShell 未用；使用本机 Maven 3.9.14 + JDK 21.0.12.1 等价执行） |
+| `python scripts/verify_ac_mem_cases.py --cases eval/ac-mem-1/cases.jsonl` | PASS；36 cases / 5 long；fixture SHA `a7da1789b25e29188777f22d7543302dd9f987147075f5ffe50eb392a94cd61d` |
+| `python scripts/run_ac_mem_eval.py --cases eval/ac-mem-1/cases.jsonl --dry-run` | cases=36；buyer_turns=248, handoff_turns=6；estimated_chat_path_calls=1270；suggested `--llm-budget >= 5000`；未发 HTTP |
+| `python scripts/gen_status.py --check` | `STATUS ok` |
+| `python scripts/verify_doc_truth.py` | `文档真值 OK；1153 tests / 197 suites` |
+| `python scripts/check_doc_links.py` | `DOC LINKS OK files=134 local_links=334` |
+| `python scripts/check_coverage.py` | `COVERAGE OK modules=4`（tool-api 55.72% / biz-mock 84.60% / gateway 70.60% / ticket 78.24%） |
+| `git diff --check` | EXIT 0 |
+| `cd frontend-workspace && npm run typecheck` | EXIT 0 |
+| `cd frontend-workspace && npm test` | 15 files / 99 tests passed |
+| `cd frontend-workspace && npm run build` | EXIT 0；`git diff --exit-code -- shoppilot-gateway/src/main/resources/static/workspace` EXIT 0（产物与源码同 commit） |
+| 其余 CI 0-token 门禁 | `verify_eval_judge` 40/40；`eval_suites` ok=30；`eval_autonomy` ok=15；`verify_onepager` failures=0；`eval_task` ok=14；`retrieval_gate` ok；`verify_llm_replay` PASS；`verify_answer_eval` 56/60（4 条历史未通过如实保留） |
+
+**baseline / after 对照表（`eval/results/ac-mem-1-{baseline,after}/report.md`）**
+
+| 阶段 | HEAD SHA | 用例数(有效/总数) | IT_chat总计 | IT_chat均值 | IT_memory总计 | 槽位召回率 | 答错/拒答率(主) | memory_pass | 备注 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| baseline | `966c67b7` | 36/36 | 506640 | 14073.33 | 0（能力不存在） | 20/30 = 0.6667 | 16/36 = 0.4444 | N/A_BASELINE | 未改实现 HEAD；summary_supported=false |
+| after | `c722571` | 36/36 | 509794 | 14160.94 | 8451 | 30/30 = 1.0000 | 0/36 = 0.0000 | 1.0000 (33/33) | AC-MEM-1 实现；36/36 PASS |
+| delta | — | — | +3154 | +87.61 | +8451 | +0.3333 | -0.4444 | — | 主比较口径 IT_chat；IT_total 仅观察 |
+
+**money_path 修复前后（回归根因与结果）**
+
+- 修复前（after 首轮全量，记录见 item 255 事件 e4323；smoke money_path 1/1 PASS）：全量 `money_path` 6/6 FAIL——`applyRefund` 未被调用 / `TOOL_ROUNDS_EXHAUSTED`，`refundRecords`、`orders`、`refundOutbox` 数据状态不符；首轮 after IT_chat 496075、槽位 23/30。
+- 根因：长会话/摘要失败场景下，小模型没有稳定发出 `applyRefund` function call；原实现只依赖模型自行发工具，导致工具轮次耗尽并触发降级/错误转人工。
+- 修复（`c722571`，`PlanExecuteHandler`）：记忆启用且意图为 `ACTION_REFUND`、本轮原文可确定订单号且槽位齐备时，经既有 `ToolDispatcher` 确定性派发 `applyRefund`（`memoryRefundReady` / `dispatchMemoryRefund`），仍走归属校验、幂等与人工审批闸；`applyOrderPreference` 让工具参数优先取本轮订单号、否则取可信记忆槽位。未改状态机态数、`max-tool-rounds=4`、审批规则、自动发送/审批；`PlanExecutionTest` 新增 `memoryEnabledExplicitRefundDispatchesThroughApprovalGate`（13 tests 全绿）。
+- 修复后（当前 `eval/results/ac-mem-1-after/report.md`，HEAD `c722571`，fixture SHA `a7da1789...`）：money_path **6/6 PASS**，36/36 PASS；`applyRefund` 全部停在 `PENDING_APPROVAL`，`refundRecords`/`orders`/`refundOutbox` 断言全 PASS；IT_chat 509794 / 14160.94，IT_memory 8451 / 234.75，槽位 30/30，memory_pass 33/33。
+
+**22 轮长会话演示（`eval/results/ac-mem-1-demo/`）**
+
+- 报告：`eval/results/ac-mem-1-demo/report.md`；逐轮记录：`eval/results/ac-mem-1-demo/demo-evidence.json`；脚本：`eval/results/ac-mem-1-demo/run_demo.py`
+- 会话：`web:acmem-demo-20261222171526`（T001/C001），22 买家轮次 → 转人工 → 坐席接管；记忆状态 ACTIVE；摘要 + 4 个业务查询槽位（orderNo/orderStatus/amountFen/address）
+- 截图：`eval/results/ac-mem-1-demo/workspace-memory-before-takeover.png`、`eval/results/ac-mem-1-demo/workspace-memory-takeover.png`、`eval/results/ac-mem-1-demo/workspace-memory-panel.png`
+
+**已知限制（照登，不阻塞本实现）**
+
+- 独立 Verifier 尚未在干净会话重跑全量 JVM/活体评测；本条目是实现方自检，不能替代验收裁决。
+- after 全量首轮曾 6/6 money_path FAIL；修复后通过同目录重跑覆盖为 36/36 PASS，失败首轮原始 JSONL 未单独留档（状态记录见 item 255 e4323）。`eval/results/ac-mem-1-smoke/` 为本地中间产物，未入库。
+- 本地 Ollama 流式收尾调用返回 0 token 计数，IT_chat 不含该跳（两侧同口径）；只读提案探针不计入 IT_chat。
+- 摘要能力只做会话级（不跨会话画像）；摘要质量受本地 `qwen2.5:3b` 与 `FALLBACK_TRUNCATED` 降级路径影响，`summary_fallback` 用例通过但摘要文本可读性低于在线模型。
+- `frontend-buyer` 未安装 node_modules，未在本机重跑其构建/测试；本批未改 `frontend-buyer`/`frontend-shared`，CI 会重跑两个前端。
+- 评测为单模型（qwen2.5:3b / local）、temperature=0 的单轮运行，不构成跨模型/跨机器结论。
