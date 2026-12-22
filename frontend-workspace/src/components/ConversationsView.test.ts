@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import ConversationsView from './ConversationsView.vue'
-import type { ChannelConversation, ConversationMemory } from '../api'
+import type { ChannelConversation } from '../api'
 
 function conversationOf(channel: string, overrides: Partial<ChannelConversation> = {}): ChannelConversation {
   return {
@@ -34,7 +34,6 @@ function conversationOf(channel: string, overrides: Partial<ChannelConversation>
 async function renderView(options: {
   conversations: ChannelConversation[]
   selectedConversation: ChannelConversation | null
-  memory?: ConversationMemory | null
 }): Promise<string> {
   return renderToString(createSSRApp(ConversationsView, {
     conversations: options.conversations,
@@ -44,11 +43,6 @@ async function renderView(options: {
     notificationsEnabled: true,
     soundEnabled: true,
     conversationInFlight: '',
-    memory: options.memory ?? null,
-    memoryLoading: false,
-    memoryError: '',
-    memoryNote: '',
-    memoryDeleting: false,
     reply: '',
   }))
 }
@@ -94,46 +88,5 @@ describe('渠道会话文案（B9-A）', () => {
 
     expect(html).toContain('飞书或网页访客来消息后会出现在这里。')
     expect(html).toContain('飞书与网页访客的会话都在这个收件箱。')
-  })
-
-  it('坐席可见摘要与结构化槽位，并标明业务查询优先于买家自述', async () => {
-    const web = conversationOf('web')
-    const memory: ConversationMemory = {
-      conversationId: web.conversationId,
-      summary: '买家咨询订单 90001 的退款，已说明需要人工审批。',
-      slots: {
-        orderNo: { value: '90001', source: 'business_query', trusted: true },
-        address: { value: '某省某市演示地址', source: 'buyer', trusted: false },
-      },
-      status: 'ACTIVE',
-      deleted: false,
-      updatedAt: '2026-12-22T02:00:00Z',
-    }
-    const html = await renderView({ conversations: [web], selectedConversation: web, memory })
-
-    expect(html).toContain('会话记忆')
-    expect(html).toContain('仅坐席可见；业务查询结果优先于买家自述与摘要。')
-    expect(html).toContain('买家咨询订单 90001 的退款')
-    expect(html).toContain('订单号')
-    expect(html).toContain('90001')
-    expect(html).toContain('业务查询')
-    expect(html).toContain('买家自述')
-    expect(html).toContain('删除摘要')
-  })
-
-  it('摘要已删除时显示可继续状态，不再提供删除旧摘要的入口', async () => {
-    const web = conversationOf('web')
-    const memory: ConversationMemory = {
-      conversationId: web.conversationId,
-      summary: '',
-      slots: {},
-      status: 'DELETED',
-      deleted: true,
-      updatedAt: '2026-12-22T02:00:00Z',
-    }
-    const html = await renderView({ conversations: [web], selectedConversation: web, memory })
-
-    expect(html).toContain('摘要与槽位已删除；会话可继续')
-    expect(html).not.toContain('确认删除')
   })
 })

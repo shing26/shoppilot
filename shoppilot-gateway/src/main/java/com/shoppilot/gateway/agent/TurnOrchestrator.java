@@ -137,7 +137,8 @@ final class TurnOrchestrator {
         TriageResult triage = outcome.result();
         String memoryOrder = services.memory == null ? null
                 : services.memory.orderNo(tenantId, customerId, conversationId).orElse(null);
-        if (memoryOrder != null && (triage.intent() == null || triage.intent() == Intent.UNKNOWN)) {
+        if (domain == Domain.ECOMMERCE && memoryOrder != null
+                && (triage.intent() == null || triage.intent() == Intent.UNKNOWN)) {
             Intent inferred = inferMemoryIntent(query);
             if (inferred != null) {
                 triage = TriageResult.dynamic(inferred, "MEMORY", true);

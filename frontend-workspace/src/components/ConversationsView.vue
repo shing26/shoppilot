@@ -31,7 +31,7 @@ const emit = defineEmits<{
   deleteMemory: []
 }>()
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   conversations: ChannelConversation[]
   selectedConversation: ChannelConversation | null
   selectedConversationId: string
@@ -39,12 +39,18 @@ const props = defineProps<{
   notificationsEnabled: boolean
   soundEnabled: boolean
   conversationInFlight: string
-  memory: ConversationMemory | null
-  memoryLoading: boolean
-  memoryError: string
-  memoryNote: string
-  memoryDeleting: boolean
-}>()
+  memory?: ConversationMemory | null
+  memoryLoading?: boolean
+  memoryError?: string
+  memoryNote?: string
+  memoryDeleting?: boolean
+}>(), {
+  memory: null,
+  memoryLoading: false,
+  memoryError: '',
+  memoryNote: '',
+  memoryDeleting: false,
+})
 
 const confirmingDelete = ref(false)
 

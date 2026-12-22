@@ -3,6 +3,7 @@ package com.shoppilot.bizmock.web;
 import com.shoppilot.bizmock.audit.AuditService;
 import com.shoppilot.bizmock.domain.AuditEventRow;
 import com.shoppilot.bizmock.tenant.ActorContext;
+import com.shoppilot.bizmock.tenant.TenantContextHolder;
 import com.shoppilot.tool.audit.Actor;
 import com.shoppilot.tool.audit.AuditView;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,7 +43,9 @@ public class AuditController {
                                 @RequestParam(defaultValue = "50") int limit) {
         int capped = Math.max(1, Math.min(limit, MAX_LIMIT));
         int fetch = objectId == null || objectId.isBlank() ? capped : MAX_LIMIT;
+        String tenantId = TenantContextHolder.tenantIdOrNull();
         return auditService.recent(action, fetch).stream()
+                .filter(row -> tenantId == null || tenantId.equals(row.getTenantId()))
                 .filter(row -> objectId == null || objectId.isBlank() || objectId.equals(row.getObjectId()))
                 .limit(capped)
                 .map(AuditController::toView)

@@ -2,6 +2,7 @@ package com.shoppilot.bizmock.web;
 
 import com.shoppilot.bizmock.fault.FaultInjector;
 import com.shoppilot.bizmock.seed.SeedRunner;
+import com.shoppilot.bizmock.tenant.TenantContextHolder;
 import com.shoppilot.bizmock.workitem.WorkItemClient;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -112,14 +114,33 @@ public class AdminController {
         return stats();
     }
 
-    /** 评测只读查询：退款工单 outbox 行（含 outbox 状态），可按订单号过滤。 */
+    /**
+     * 评测只读查询：退款工单 outbox 行（含 outbox 状态），可按订单号过滤。
+     *
+     * <p>租户来自 {@code InternalAuthFilter} 写入的已验签上下文：有租户上下文时强制按
+     * {@code tenant_id} 过滤，平台级调用（无租户上下文）才可见全量，绝不因缺省参数跨租户。
+     */
     @GetMapping("/eval/refund-outbox")
     public List<Map<String, Object>> evalRefundOutbox(@RequestParam(required = false) String orderNo) {
+        String tenantId = TenantContextHolder.tenantIdOrNull();
         String base = "select id, tenant_id, refund_id, order_id, customer_id, status, attempts, "
                 + "ticket_id, next_attempt_at, created_at, updated_at from refund_work_item_outbox";
-        List<Map<String, Object>> rows = orderNo == null || orderNo.isBlank()
-                ? jdbcTemplate.queryForList(base + " order by id")
-                : jdbcTemplate.queryForList(base + " where order_id = ? order by id", orderNo);
+        StringBuilder sql = new StringBuilder(base);
+        List<Object> args = new ArrayList<>();
+        List<String> conditions = new ArrayList<>();
+        if (tenantId != null && !tenantId.isBlank()) {
+            conditions.add("tenant_id = ?");
+            args.add(tenantId.trim());
+        }
+        if (orderNo != null && !orderNo.isBlank()) {
+            conditions.add("order_id = ?");
+            args.add(orderNo.trim());
+        }
+        if (!conditions.isEmpty()) {
+            sql.append(" where ").append(String.join(" and ", conditions));
+        }
+        sql.append(" order by id");
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), args.toArray());
         return rows.stream().map(row -> {
             Map<String, Object> view = new LinkedHashMap<>();
             view.put("id", row.get("id"));

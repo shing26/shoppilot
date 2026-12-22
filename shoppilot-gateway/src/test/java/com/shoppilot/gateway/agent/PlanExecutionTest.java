@@ -14,11 +14,8 @@ import com.shoppilot.gateway.knowledge.HybridRetriever;
 import com.shoppilot.gateway.knowledge.KbEpoch;
 import com.shoppilot.gateway.llm.LlmGateway;
 import com.shoppilot.gateway.llm.LlmTypes;
-import com.shoppilot.gateway.memory.ConversationMemoryService;
 import com.shoppilot.gateway.sentiment.Emotion;
 import com.shoppilot.gateway.sentiment.SentimentGate;
-import com.shoppilot.gateway.store.StoreProfileProperties;
-import com.shoppilot.gateway.store.StoreProfileService;
 import com.shoppilot.gateway.style.StyleService;
 import com.shoppilot.gateway.triage.TriageEngine;
 import com.shoppilot.gateway.triage.TriageResult;
@@ -94,10 +91,6 @@ class PlanExecutionTest {
     }
 
     private AgentStateMachine machine(Domain domain, Intent intent) {
-        return machine(domain, intent, null);
-    }
-
-    private AgentStateMachine machine(Domain domain, Intent intent, ConversationMemoryService memory) {
         TriageEngine triage = mock(TriageEngine.class);
         when(triage.triage(anyString(), any(), any())).thenReturn(new TriageEngine.Outcome(
                 TriageResult.dynamic(intent, "T1", false), null));
@@ -118,19 +111,11 @@ class PlanExecutionTest {
         when(properties.agent()).thenReturn(new GatewayProperties.Agent(4, 2, Duration.ofMinutes(30), 4));
         when(properties.llm()).thenReturn(new GatewayProperties.Llm("dev", "http://127.0.0.1:1", "k", "qwen-plus",
                 0.0d, Duration.ofSeconds(5), Duration.ofSeconds(5), 0L, null, null, null, null, 1024, "", "", ""));
-        if (memory == null) {
-            return new AgentStateMachine(triage, mock(CacheService.class), mock(SingleFlight.class), policy, epoch,
-                    domains(domain),
-                    retriever, llm, new ToolDispatcher(bizMock, idempotencyStub(), registry), store,
-                    fallback, properties, mock(WriteBackPool.class), new PromptCatalog(), gate,
-                    new StyleService(), registry);
-        }
         return new AgentStateMachine(triage, mock(CacheService.class), mock(SingleFlight.class), policy, epoch,
                 domains(domain),
                 retriever, llm, new ToolDispatcher(bizMock, idempotencyStub(), registry), store,
                 fallback, properties, mock(WriteBackPool.class), new PromptCatalog(), gate,
-                new StyleService(), new StoreProfileService(new StoreProfileProperties(Map.of())),
-                registry, memory);
+                new StyleService(), registry);
     }
 
     /** round33：测试里的租户按电商登记，工具裁剪与旧行为一致（ADR 0067）。 */
@@ -419,34 +404,6 @@ class PlanExecutionTest {
         verify(bizMock).call(eq(ToolName.APPLY_REFUND), anyMap(), any());
         assertFalse(result.trace().stream().anyMatch(step -> step.detail() != null
                 && step.detail().startsWith("write-claim-blocked")));
-    }
-
-    @Test
-    @DisplayName("AC-MEM-1：启用会话记忆时显式退款由网关派发 applyRefund，仍停在 PENDING_APPROVAL")
-    void memoryEnabledExplicitRefundDispatchesThroughApprovalGate() {
-        ConversationMemoryService memory = mock(ConversationMemoryService.class);
-        when(memory.orderNo(anyString(), anyString(), anyString())).thenReturn(Optional.of("90001"));
-        when(memory.promptReference(anyString(), anyString(), anyString())).thenReturn("");
-        when(memory.updateAfterTurn(anyString(), anyString(), anyString(), anyString(), anyString(), any()))
-                .thenReturn(new ConversationMemoryService.MemoryUpdate(0, 0));
-        when(memory.processToolResult(anyString(), anyString(), anyString(), any(), any(), anyString()))
-                .thenAnswer(call -> new ConversationMemoryService.ToolOutput(call.getArgument(5), null, false));
-        when(bizMock.call(eq(ToolName.APPLY_REFUND), anyMap(), any()))
-                .thenReturn(new BizMockClient.Outcome(ToolStatus.PENDING_APPROVAL,
-                        "{\"status\":\"PENDING_APPROVAL\",\"payload\":{\"orderNo\":\"90001\","
-                                + "\"refundId\":\"RF-1\",\"status\":\"PENDING_REVIEW\"}}", false));
-
-        AgentResult result = machine(Domain.ECOMMERCE, Intent.ACTION_REFUND, memory)
-                .run("订单 90001 我要申请退款，商品有质量问题", null, EventSink.NOOP);
-
-        ArgumentCaptor<Map<String, Object>> refundArgs = ArgumentCaptor.forClass(Map.class);
-        verify(bizMock).call(eq(ToolName.APPLY_REFUND), refundArgs.capture(), any());
-        assertEquals("90001", refundArgs.getValue().get("orderNo"));
-        verify(llm, never()).complete(any());
-        assertNull(result.fallbackReason());
-        assertTrue(result.answer().contains("人工审核"));
-        assertTrue(result.answer().contains("支付渠道"));
-        assertEquals("PENDING_APPROVAL", result.plan().get(0).status());
     }
 
     private double nudgeCounter() {

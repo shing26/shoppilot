@@ -4,6 +4,12 @@
 > **基线 HEAD**：`966c67b7ec4272567affd535ebbafdd6dedf9399`（分支 `shing26/ac-mem-1-eval-spec`，worktree `D:/orca/workspaces/ShopPilot/ac-mem-1-eval-spec`）。基线采集与改造后对照必须绑定实际 `git rev-parse HEAD` 与 `git status --short`。
 > **独立验证**：实现方不自宣验收通过；最终由新的 Codex 会话（Verifier）亲自重跑全部 Verification commands，Claude c 只做汇总签收。PR 正文标注「未经 Shing 批准不合并」，不合并、不部署。
 
+## 0. 契约修订记录
+
+- 2026-12-22（Cc 裁决 `msg_9d2441c8f340`）：`docs/TUNING_PLAN.md` 加入 §2 Allowed paths，**仅允许同步 JVM tests/suites 两处计数锚点**（`JVM | **N tests / M suites**` 与 `JVM | N / M 全绿`），不改判定口径或规则行。该文件是 `scripts/verify_doc_truth.py` 的计数锚点，与契约原清单存在门禁冲突，故按裁决显式纳入。
+- 2026-12-22（同一裁决）：`shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/SseEventSink.java` **未批准加入** Allowed paths；实现方先验证不改该文件是否可行，可行则不修改，不可行再单独报 Cc 复核。
+- 2026-12-22（同一裁决）：`PlanExecutionTest.java` 与 `ConversationsView.test.ts` 保持不允许修改；AC-MEM-1 新增用例迁至 `shoppilot-gateway/src/test/java/com/shoppilot/gateway/memory/**` 与 `ConversationsView.memory.test.ts` 新文件，既有测试文件恢复 `main` 版本。
+
 ## 1. 目标与非目标
 
 实现受控深度的 Aftercare 会话摘要记忆：摘要 + 结构化槽位双轨、**槽位冲突以业务查询为准**；长工具结果截断 + 检查点回读；坐席台可见/可删摘要与删除审计；买家侧不暴露内部摘要。摘要不改变状态机态数与审批闸。
@@ -21,7 +27,7 @@
 - 审计写入（只增内部端点与常量，不改既有审计语义）：`shoppilot-tool-api/src/main/java/com/shoppilot/tool/audit/AuditActions.java`、`shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/AuditController.java`；对应新增/最小扩展单测。
 - 只读评测查询面（若既有查询面不足）：`shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/OpsController.java`、`shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/AdminController.java`、`shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/OrderQueryController.java`、`shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/RefundOperationsController.java`。
 - 坐席视图：`frontend-workspace/src/api.ts`、`types.ts`、`App.vue`、`components/QueueView.vue`、`components/ConversationsView.vue`、对应新增 `.test.ts`；重建产物 `shoppilot-gateway/src/main/resources/static/workspace/**`（必须与源码同 commit）。
-- 文档：`docs/adr/0096-*.md`（新增）；`README.md`、`docs/STATUS.md`（仅由 `scripts/gen_status.py` 生成）、`docs/EVIDENCE.md`、`docs/CODE_MAP.md`（只同步数字/状态/事实，不改判定口径）；`plans/ac-mem-1.md`、`plans/ac-mem-1-eval-set-spec.md`（仅当评测口径需显式澄清并重新评审时才改）。
+- 文档：`docs/adr/0096-*.md`（新增）；`README.md`、`docs/STATUS.md`（仅由 `scripts/gen_status.py` 生成）、`docs/EVIDENCE.md`、`docs/CODE_MAP.md`（只同步数字/状态/事实，不改判定口径）；`docs/TUNING_PLAN.md`（仅同步 JVM tests/suites 两处计数锚点，见 §0 裁决）；`plans/ac-mem-1.md`、`plans/ac-mem-1-eval-set-spec.md`（仅当评测口径需显式澄清并重新评审时才改）。
 - 演示证据：`eval/results/ac-mem-1-demo/**`（截图/脚本输出，不含凭据与真实 PII）。
 
 ## 3. Acceptance criteria

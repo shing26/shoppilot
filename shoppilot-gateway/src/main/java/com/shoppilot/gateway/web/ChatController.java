@@ -188,8 +188,7 @@ public class ChatController {
             try {
                 AgentResult result = agent.run(request.query(), request.idempotencyToken(), sink);
                 sink.done(traceId, result.citations(), result.citationDetails(), result.promptTokens(),
-                        result.completionTokens(), result.chatPromptTokens(), result.memoryPromptTokens(),
-                        result.memoryCompletionTokens(), result.plan(), result.context(), result.degraded());
+                        result.completionTokens(), result.plan(), result.context(), result.degraded());
                 // 与同步路径同形：流式答案也要进反馈账本，点踩关联与重问检测不分通道
                 feedbackService.noteAnswer(identity.conversationId(),
                         result.intent() == null ? null : result.intent().name(),

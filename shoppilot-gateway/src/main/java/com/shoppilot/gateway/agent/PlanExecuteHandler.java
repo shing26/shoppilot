@@ -498,7 +498,7 @@ final class PlanExecuteHandler {
      * 未启用记忆的会话保持原有模型/纠正链路不变。
      */
     private boolean memoryRefundReady(TurnContext ctx, Intent intent, String query, String memoryOrder) {
-        if (services.memory == null || intent != Intent.ACTION_REFUND
+        if (services.memory == null || ctx.domain() != Domain.ECOMMERCE || intent != Intent.ACTION_REFUND
                 || !T0RuleLayer.isExplicitRefundRequest(query)) {
             return false;
         }

@@ -176,15 +176,17 @@ def main() -> int:
     if status != 200 or not isinstance(memory, dict):
         raise SystemExit(f"memory snapshot failed: {status} {raw[:300]}")
 
-    status, raw = request("GET", "/api/v1/support/ops/channel-conversations",
-                          token=agent_token, headers=ops_headers)
-    conversations = parse_json(raw) if status == 200 else None
-    conversation = None
-    if isinstance(conversations, dict):
-        for item in conversations.get("conversations") or []:
-            if isinstance(item, dict) and item.get("conversationId") == conversation_id:
-                conversation = item
-                break
+    def find_conversation():
+        status, raw = request("GET", "/api/v1/support/ops/channel-conversations",
+                              token=agent_token, headers=ops_headers)
+        conversations = parse_json(raw) if status == 200 else None
+        if isinstance(conversations, dict):
+            for item in conversations.get("conversations") or []:
+                if isinstance(item, dict) and item.get("conversationId") == conversation_id:
+                    return item
+        return None
+
+    conversation_before_takeover = find_conversation()
 
     browser_ok = False
     screenshots: list[str] = []
@@ -247,6 +249,12 @@ def main() -> int:
             browser.close()
             browser_ok = True
 
+    conversation_after_takeover = find_conversation() if browser_ok else conversation_before_takeover
+    before_status = (conversation_before_takeover or {}).get("status")
+    before_assignee = (conversation_before_takeover or {}).get("assignee")
+    after_status = (conversation_after_takeover or {}).get("status")
+    after_assignee = (conversation_after_takeover or {}).get("assignee")
+
     report = {
         "generatedAt": datetime.now().isoformat(timespec="seconds"),
         "base": BASE,
@@ -259,7 +267,8 @@ def main() -> int:
         "memoryDeleted": memory.get("deleted"),
         "memorySummary": mask_pii(str(memory.get("summary") or "")),
         "memorySlots": memory.get("slots") or {},
-        "conversationAfterTakeover": conversation,
+        "conversationBeforeTakeover": conversation_before_takeover,
+        "conversationAfterTakeover": conversation_after_takeover,
         "screenshots": screenshots,
         "browserOk": browser_ok,
         "takeoverStatusText": takeover_text,
@@ -277,6 +286,7 @@ def main() -> int:
         f"- 买家轮次：{len(BUYER_TURNS)}（含末段转人工请求）",
         f"- 记忆状态：`{memory.get('status')}`；删除标记：`{memory.get('deleted')}`",
         f"- 坐席接管后状态：`{takeover_text or 'API-only'}`",
+        f"- 接管前后会话状态：`{before_status}/{before_assignee}` → `{after_status}/{after_assignee}`",
         "",
         "## 关键证据",
         "",

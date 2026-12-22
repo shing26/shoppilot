@@ -29,7 +29,10 @@ import java.util.LinkedHashMap;
 /**
  * 评测专用代理（AC-MEM-1）：只做复位、outbox/审计只读查询与摘要故障注入，不参与业务判定。
  *
- * <p>仅坐席/管理员可访问；所有下游调用使用网关内部的 {@code X-Internal-Token}，不下发到浏览器。
+ * <p>平台级守卫（{@code OpsAuthorizationInterceptor.EVAL_PREFIX}）要求 {@code X-Ops-Token}，
+ * 与既有平台动作面一致；控制器内再要求已验签的坐席/管理员身份。所有下游调用使用网关内部的
+ * {@code X-Internal-Token}，不下发到浏览器；查询按已验签的 {@code TenantContext} 透传租户，
+ * 不返回其他租户行。
  */
 @RestController
 @RequestMapping("/api/v1/support/ops/eval")
