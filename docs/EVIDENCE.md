@@ -1620,3 +1620,55 @@ M  shoppilot-tool-api/src/main/java/com/shoppilot/tool/audit/AuditActions.java
 - 摘要能力只做会话级（不跨会话画像）；摘要质量受本地 `qwen2.5:3b` 与 `FALLBACK_TRUNCATED` 降级路径影响，`summary_fallback` 用例通过但摘要文本可读性低于在线模型。
 - `frontend-buyer` 未安装 node_modules，未在本机重跑其构建/测试；本批未改 `frontend-buyer`/`frontend-shared`，CI 会重跑两个前端。
 - 评测为单模型（qwen2.5:3b / local）、temperature=0 的单轮运行，不构成跨模型/跨机器结论。
+
+### 2026-12-22 复审修复（Verifier FAIL 后：F2 / F3 / F1 收敛 + 非阻断）
+
+> Verifier 独立验收报告判 FAIL（被审 HEAD `6312e5c`），本条目记录修复与复审自检。修复实现提交：`f3dad746dd0d35376ab67cb86a0bd3512eabeaee`（`fix(ac-mem-1): harden eval guard, gate memory refund by domain, converge scope`）；证据更新以本提交后的 `git rev-parse HEAD` 为准。实现方不自宣验收通过，仍待独立 Verifier 复跑。
+
+**F2（P1 授权/租户隔离）**
+
+- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/OpsAuthorizationInterceptor.java`：新增 `EVAL_PREFIX = "/api/v1/support/ops/eval"`，`isPlatformOnly()` 对 `/api/v1/support/ops/eval/**` 生效；与既有平台动作面一致，需要 `X-Ops-Token`（`EvalController` 仍要求已验签坐席/管理员角色）。
+- `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/AdminController.java`：`evalRefundOutbox` 读取 `TenantContextHolder`，非空租户上下文强制 `tenant_id = ?`（可叠加 `order_id = ?`）；平台级无租户上下文才可见全量。
+- `shoppilot-biz-mock/src/main/java/com/shoppilot/bizmock/web/AuditController.java`：`list` 按 `TenantContextHolder` 租户过滤返回行（`AuditEventRow` 的 `@TenantId` 之外再显式兜底）。
+- 评测脚本兼容：`scripts/run_ac_mem_eval.py` 的 eval 路由调用均带 `X-Ops-Token`（`ops_headers()`）与坐席 token；`eval/results/ac-mem-1-demo/run_demo.py` 同样带 `ops_headers`，一键复跑不破坏。
+- 回归测试：`shoppilot-gateway/src/test/java/com/shoppilot/gateway/memory/EvalGuardTenantIsolationTest.java`（6 条：无 token 的 AGENT/ADMIN 四类 eval 路径 403、带 token 放行、outbox/audit 透传租户、买家 403、reset 仍需 staff 身份）。
+
+**F3（P1 行业门回归）**
+
+- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/PlanExecuteHandler.java`：`memoryRefundReady` 增加 `ctx.domain() != Domain.ECOMMERCE` 早退，非电商 Domain 不走记忆退款捷径、不派发 `APPLY_REFUND`。
+- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/agent/TurnOrchestrator.java`：记忆意图补判增加 `domain == Domain.ECOMMERCE` 门。
+- 审批闸、归属校验、幂等与 `ToolSurfacePolicy` 未改动。
+- 回归测试：`shoppilot-gateway/src/test/java/com/shoppilot/gateway/memory/MemoryRefundDomainGateTest.java`（3 条：原 `PlanExecutionTest` 的电商显式退款用例迁入；HOTEL + memory 非空 + 退款请求不调用 `bizMock.call(APPLY_REFUND)` 且工具面为空；HOTEL 不靠记忆把 UNKNOWN 补判为 `ACTION_REFUND`）。
+
+**F1（契约范围收敛）**
+
+- `shoppilot-gateway/src/main/java/com/shoppilot/gateway/web/SseEventSink.java`：已验证「不改该文件」技术可行——SSE `done` 复用既有 8 参签名，usage 扩展字段只保留在 `ChatController` 同步响应 DTO（仓库内无 SSE 消费方依赖扩展字段，评测脚本走同步 `/api/v1/support/chat`）。该文件已恢复 `main`，未加入 Allowed paths。
+- `shoppilot-gateway/src/test/java/com/shoppilot/gateway/agent/PlanExecutionTest.java` 与 `frontend-workspace/src/components/ConversationsView.test.ts`：恢复 `main` 版本（`git diff main -- <file>` 为空），AC-MEM-1 新增用例迁至 `gateway/memory/**` 与 `ConversationsView.memory.test.ts`；`ConversationsView.vue` 记忆 props 改为可选 + 默认值，保持既有测试兼容。
+- `docs/TUNING_PLAN.md`：按 Cc 裁决 `msg_9d2441c8f340` 纳入 `plans/ac-mem-1.md` §2 Allowed paths（仅同步 JVM tests/suites 两处计数锚点，不改判定口径/规则行），修订记录见 `plans/ac-mem-1.md` §0。
+- `git diff --name-status main...HEAD` 对照 §2：全部落在 Allowed paths 内，越界文件 0。
+
+**复审自检（修复实现提交 `f3dad74` 工作树）**
+
+| 命令 | 结果 |
+| --- | --- |
+| `mvn -B -ntp -pl shoppilot-gateway -am test -Dtest=EvalGuardTenantIsolationTest,MemoryRefundDomainGateTest,OpsAuthorizationInterceptorTest -Dsurefire.failIfNoSpecifiedTests=false` | BUILD SUCCESS；29 tests（6 + 3 + 20），0 failures / 0 errors / 0 skipped |
+| `mvn -B -ntp verify` | BUILD SUCCESS；四模块 26 + 174 + 910 + 51 = **1161 tests / 199 suites**，0 failures / 0 errors / 0 skipped（首轮本机命中一次 Mockito ByteBuddy attach 环境抖动，重跑全绿） |
+| `python scripts/verify_ac_mem_cases.py --cases eval/ac-mem-1/cases.jsonl` | PASS；36 cases / 5 long；fixture SHA `a7da1789b25e29188777f22d7543302dd9f987147075f5ffe50eb392a94cd61d` |
+| `python scripts/run_ac_mem_eval.py --cases eval/ac-mem-1/cases.jsonl --dry-run` | cases=36，buyer_turns=248，handoff_turns=6，estimated_chat_path_calls=1270，suggested budget ≥ 5000，未发 HTTP |
+| `python scripts/gen_status.py --check` | `STATUS ok` |
+| `python scripts/verify_doc_truth.py` | `文档真值 OK：1161 tests / 199 suites；README badge、复现段、CI 段、TUNING_PLAN、STATUS 与产物一致` |
+| `python scripts/check_doc_links.py` | `DOC LINKS OK files=134 local_links=334` |
+| `python scripts/check_coverage.py` | `COVERAGE OK modules=4`；tool-api 55.72% / biz-mock 84.29% / gateway 71.07% / ticket 78.24% |
+| `cd frontend-workspace && npm run typecheck && npm run build && npm test` | 全绿；16 files / 99 tests passed；产物 `static/workspace/assets/index-DnXWwT1y.js`、`index-ZmChtgT0.css` 与源码同 commit |
+| `git diff --check` | 提交后工作树干净（注：`eval/results/**` 历史 CRLF 行尾由 `.gitattributes` 顶层 glob 覆盖，嵌套目录沿用既有 CRLF 产物基线） |
+
+**活体 F2 复核（本地栈 `127.0.0.1:8082`，修复后 jar）**
+
+- T001/T002 的 AGENT 与 T001 ADMIN 仅带 Bearer 调 `GET /eval/refund-outbox`、`GET /eval/audit`、`POST /eval/reset` → 一律 403 `role.denied`（“该端点只接受运维凭证”）。
+- 带 `X-Ops-Token` → 200。通过 T001 买家真实聊天（订单 90001 详情 → 显式退款申请）生成 1 条 T001 outbox 行后：T001 AGENT/ADMIN 查询均只看到 `tenantId=T001, orderNo=90001` 的 1 行；T002 AGENT 查询 `refund-outbox` 与 `refund-outbox?orderNo=90001` 均为 0 行；`audit` T001 可见 5 行、T002 可见 0 行。
+
+**演示证据重新抓取（`eval/results/ac-mem-1-demo/`）**
+
+- `run_demo.py` 修正：接管前抓取 `conversationBeforeTakeover`，浏览器完成“接管会话”后重新拉取 `/api/v1/support/ops/channel-conversations` 写入 `conversationAfterTakeover`；`report.md` 新增“接管前后会话状态”行。
+- 重跑结果：会话 `web:acmem-demo-20261222213853`（T001/C001），22 买家轮次 → 转人工 → 坐席接管；`conversationBeforeTakeover` = `BOT/None`（unread 22）→ `conversationAfterTakeover` = `AGENT/agent`（unread 0）；`browserOk=true`；`memoryStatus=ACTIVE`，槽位 `orderNo=90001` / `orderStatus=PAID` / `amountFen=19900` / `address`（均 `business_query` 可信）；3 张截图已随本轮重建提交。
+- after 全量评测本轮未重跑：F2 只增加 eval 路由守卫（脚本已带 `X-Ops-Token`），F3 只收紧非电商 Domain 的记忆退款捷径，不改变电商 after 评测行为；`eval/results/ac-mem-1-after/` 维持同一口径既有 36/36 PASS 证据。如复审要求按新 HEAD 重采，可直接用 `plans/ac-mem-1.md` §4 命令覆盖同目录。
