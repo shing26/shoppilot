@@ -128,6 +128,19 @@
 | 网关编排与端点 | `gateway/aftercare/AftercareProposalService`（复用 `LlmGateway` + `ToolDispatcher`，固定顺序、仅保留 `orderNo`、响应递归脱敏、未知/越序/多 tool call/降级结构化）、`gateway/web/AftercareProposalController`（Bearer `AuthFilter`，缺 `customerId` 拒绝）；`agent/ToolDispatcher` label 分支 |
 | 验证 | `AftercareToolSchemaTest`、`RefundEligibilityTest`、`RefundProposalToolTest`、`AftercareProposalFlowTest`、`AftercareProposalControllerTest`；全量 `mvnw verify` 与契约 §5 0-token/文档门禁 |
 
+## 会话摘要记忆（AC-MEM-1 / ADR 0096）
+
+会话记忆按 `(tenant, customer, conversation)` 隔离，保留最近 `history-turns`（默认 6）轮原文，更早消息滚动摘要；摘要与结构化槽位双轨，业务查询槽位覆盖买家自述，长工具结果截断后原文进入检查点。买家侧不暴露内部摘要；坐席台只读查看并可删除摘要（`summary.delete` 审计，不写摘要正文）。
+
+| 面 | 落点 |
+| --- | --- |
+| 记忆服务 | `shoppilot-gateway/src/main/java/com/shoppilot/gateway/memory/ConversationMemoryService`（摘要滚动/降级、槽位来源与可信标记、长结果截断、检查点、删除审计、Redis 用量分账） |
+| 坐席与评测端点 | `memory/MemoryController`（`GET/DELETE /api/v1/support/ops/memory/{conversation}`、`usage`、`checkpoints`，坐席/管理员校验）；`memory/EvalController`（评测用故障开关/状态探针，受既有 ops 鉴权约束） |
+| 编排接线 | `agent/TurnServices` 在每轮 Persist 后更新记忆；`TurnOrchestrator` 注入摘要参考并沿用历史订单号；`PlanExecuteHandler` / `SlotSupport` 在工具调用前偏好记忆订单号、调用后记录可信槽位；`TokenUsage` 将 chat 与 memory prompt/completion Token 分账 |
+| 坐席视图 | `frontend-workspace/src/api.ts` 的 `getConversationMemory` / `deleteConversationMemory`；`App.vue` 在选中会话时加载/删除；`components/ConversationsView.vue` 渲染摘要、槽位来源、删除确认与状态提示；产物 `static/workspace/**` 同 commit 重建 |
+| 评测 | `eval/ac-mem-1/cases.jsonl`（合成 fixture）、`scripts/verify_ac_mem_cases.py`、`scripts/run_ac_mem_eval.py`；基线与 after 产物落 `eval/results/ac-mem-1-*` |
+| 边界 | 不改状态机态数、`max-tool-rounds=4`、审批规则、自动发送/审批；不新增迁移或生产依赖；摘要失败降级为 `FALLBACK_TRUNCATED` 且保留槽位 |
+
 ## 前端组件表（round44 / 票 188-190）
 
 两个产品入口都是**根壳管状态、子组件管呈现**：所有 `ref`、API 调用、定时器与 SSE 留在
@@ -159,14 +172,14 @@ Playwright 三条冒烟仍只在活体环境手动跑（`scripts/run-frontend-sm
 
 | 文件 | 职责 | 状态归属 |
 | --- | --- | --- |
-| `src/App.vue` | 根壳：登录、七个视图的加载与动作、SSE 渠道流、通知/提示音、未读计数 | 全部 ref、请求与副作用 |
+| `src/App.vue` | 根壳：登录、七个视图的加载与动作、SSE 渠道流、通知/提示音、未读计数；AC-MEM-1 选中会话的摘要/槽位加载与删除 | 全部 ref、请求与副作用 |
 | `components/TopBar.vue` | 品牌、当前坐席、刷新、退出 | props `who/hasSession`；emit `refresh/signOut` |
 | `components/LoginCard.vue` | 未登录整页门：一键体验（坐席/管理员）、账号口令表单 | `defineModel` 表单字段；emit `demoLogin/submit` |
 | `components/SideNav.vue` | 七个视图导航 + 三个角标（队列 / 退款 / 知识待办）；「运营」是仅 ADMIN 的第三分组 | props `view/ticketCount/unread/refundCount/knowledgeCount/tenantId`；emit `select` |
 | `components/QueueView.vue` | 队列列表（卡片）、筛选、详情栏、生命周期时间轴、领取/释放/结单；**round46 票 194**：`source=FEEDBACK_REVIEW` 且 `payload.feedbackId` 可解析时多一个「去复核这条反馈」 | props；emit `changeQueue/setFilter/select/refresh/claim/release/resolve/openRefunds/reviewFeedback` |
 | `components/RefundsView.vue` | 退款队列：金额/原因/决策路径 + 对应工单 | props `refunds/refundError/refundNote/refundInFlight/refundTickets`；emit `open` |
 | `components/ChannelsView.vue` | 渠道连接状态、凭据测试、保存 | props `channel/channelForm/...`；emit `refresh/save/test` |
-| `components/ConversationsView.vue` | 渠道会话收件箱：列表/详情/接管/回复/释放、通知与提示音开关 | `defineModel reply`；emit 接管/回复等 |
+| `components/ConversationsView.vue` | 渠道会话收件箱：列表/详情/接管/回复/释放、通知与提示音开关；AC-MEM-1 坐席记忆面板（摘要、槽位来源、删除确认） | `defineModel reply`；emit 接管/回复/记忆刷新/删除等 |
 | `components/QualityView.vue` | 编排质量报告（拦截原因、审计动作、交接上下文丢失） | props；emit `refresh` |
 | `components/OperationsView.vue` | **S-P1 票 246 运营视图**：四张指标卡、近 7 天退款漏斗、审计完整性、最近 20 条退款审计；拦截数固定标注「今日（进程内，重启清零）」 | props `summary/loading/error`；emit `refresh` |
 | `components/KnowledgeView.vue` | **票 190 知识飞轮**：五步条、待复核队列、附稿表单、修订卡（发布/驳回）；**B14-SP / ADR 0092**：第五步改「生效」，修订卡按 `publishState` 显示 `发布中… / 已生效（纪元 N）/ 失败，可重试` 并带 retry；**round46 票 194**：`reviewed` 改由服务端 `status=REVIEWED` 恢复（刷新不丢） | `defineModel draft`；props 反馈/修订/动作态；emit `refresh/review/pickFeedback/cancelDraft/file/publish/retry/reject` |

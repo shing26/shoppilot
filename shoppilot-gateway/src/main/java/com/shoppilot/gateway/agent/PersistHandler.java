@@ -29,8 +29,8 @@ final class PersistHandler {
 
     /** 一轮问答已经完成：把买家问题与最终答案追加进会话，并清掉待办槽位。 */
     void completeTurn(TurnContext ctx, String answer) {
-        services.sessionStore.save(ctx.tenantId(), ctx.customerId(),
-                services.sessionStore.appendTurn(TurnServices.clearPending(ctx.session()), ctx.query(), answer));
+        services.persistTurn(ctx.tenantId(), ctx.customerId(), ctx.conversationId(), ctx.session(),
+                ctx.query(), answer, ctx.usage());
     }
 
     /**

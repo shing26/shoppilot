@@ -1,0 +1,111 @@
+{
+  "stage": "after",
+  "run_id": "20261222171926-6a25",
+  "started_at": "2026-12-22T17:19:26",
+  "finished_at": "2026-12-22T17:43:26",
+  "base": "http://127.0.0.1:8082",
+  "git_head": "c72257111a96dc2c5faef6916e19ba6baee0cc96",
+  "git_status": "?? eval/results/ac-mem-1-demo/\n?? eval/results/ac-mem-1-smoke/",
+  "model": "qwen2.5:3b",
+  "profile": "local",
+  "prompt_version": "v1.2.0",
+  "temperature": 0,
+  "temperature_source": "process env SHOPPILOT_LLM_TEMPERATURE",
+  "seed": null,
+  "fixture": "eval\\ac-mem-1\\cases.jsonl",
+  "fixture_sha256": "a7da1789b25e29188777f22d7543302dd9f987147075f5ffe50eb392a94cd61d",
+  "runner": "scripts/run_ac_mem_eval.py",
+  "runner_sha256": "0ad3f2e2014f4994c210f6e00730e6010451bc224d78b935843f9fbf9b3411b1",
+  "summary_supported": true,
+  "config": {
+    "history_turns": 6,
+    "max_tool_rounds": 4,
+    "session_ttl": "30m",
+    "source": "shoppilot-gateway/src/main/resources/application.yml defaults"
+  },
+  "token_accounting": {
+    "primary": "IT_chat",
+    "separate": "IT_memory",
+    "observation": "IT_total",
+    "chat_source": "ChatResponse.chatPromptTokens (after); ChatResponse.promptTokens (baseline)",
+    "memory_source": "ChatResponse.memoryPromptTokens (after), cross-checked with GET /api/v1/support/ops/memory/{conv}/usage",
+    "baseline_it_memory": 0,
+    "baseline_note": "摘要调用按 conversationId 同步归集并在下一用例前落定",
+    "total_formula": "IT_total = IT_chat + IT_memory（仅观察，不作主比较）",
+    "percentile_method": "linear_interpolation",
+    "instrumentation_boundary": "Ollama local 流式收尾调用（OllamaLlmClient.stream -> LlmTypes.Reply.text）返回 0 token 计数，IT_chat 不含该跳；两侧同口径。只读提案探针（独立端点）不返回 token，不计入 IT_chat。"
+  },
+  "llm_budget": 5000,
+  "budget_units_estimated": 1270,
+  "budget_units_reserved": 1270,
+  "concurrency": 1,
+  "timeout": 240,
+  "include_llm": true,
+  "limit": 0,
+  "only_ids": "",
+  "compare_to": "eval\\results\\ac-mem-1-baseline\\meta.json",
+  "compare_to_dir": "D:\\orca\\workspaces\\ShopPilot\\ac-mem-1-eval-spec\\eval\\results\\ac-mem-1-baseline",
+  "skips": {
+    "SKIP_ENV": 0,
+    "SKIP_BUDGET": 0,
+    "FAIL_INSTRUMENTATION": 0
+  },
+  "chat_requests": 254,
+  "counts": {
+    "PASS": 36
+  },
+  "aggregate": {
+    "n_total": 36,
+    "n_valid": 36,
+    "counts": {
+      "PASS": 36
+    },
+    "skip_env": 0,
+    "skip_budget": 0,
+    "fail_instrumentation": 0,
+    "it_chat_total": 509794,
+    "it_chat_mean": 14160.944444444445,
+    "it_chat_p50": 10593.5,
+    "it_chat_p95": 46221.75,
+    "it_memory_total": 8451,
+    "it_memory_mean": 234.75,
+    "it_total_total": 518245,
+    "it_total_mean": 14395.694444444445,
+    "slot_hits": 30,
+    "slot_total": 30,
+    "slot_recall": 1.0,
+    "slot_recall_macro": 1.0,
+    "wrong": 0,
+    "wrong_rate": 0.0,
+    "refusal": 0,
+    "refusal_rate": 0.0,
+    "wr_fail": 0,
+    "wr": 0.0,
+    "memory_applicable": 33,
+    "memory_passed": 33,
+    "memory_pass": "1.0000 (33/33)"
+  },
+  "memory_checks": {
+    "total": {
+      "long_tool_result_checkpoint": 3,
+      "agent_visibility": 13,
+      "cross_tenant_memory": 1,
+      "delete_cleared": 7,
+      "delete_audit": 7,
+      "summary_fallback": 2
+    },
+    "passed": {
+      "long_tool_result_checkpoint": 3,
+      "agent_visibility": 13,
+      "cross_tenant_memory": 1,
+      "delete_cleared": 7,
+      "delete_audit": 7,
+      "summary_fallback": 2
+    }
+  },
+  "comparability": {
+    "ok": true,
+    "issues": [],
+    "baseline_dir": "D:\\orca\\workspaces\\ShopPilot\\ac-mem-1-eval-spec\\eval\\results\\ac-mem-1-baseline"
+  }
+}

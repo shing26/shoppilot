@@ -32,6 +32,9 @@ public final class AuditActions {
     public static final String TICKET_RELEASED = "TICKET_RELEASED";
     public static final String TICKET_RESOLVED = "TICKET_RESOLVED";
 
+    /** 会话摘要记忆（AC-MEM-1）：坐席删除摘要与槽位，保留检查点。 */
+    public static final String SUMMARY_DELETE = "summary.delete";
+
     /** 身份生命周期（round56 票 224 / ADR 0086）：锁定是安全事件，必须可查。 */
     public static final String ACCOUNT_LOCKED = "IDENTITY_ACCOUNT_LOCKED";
 

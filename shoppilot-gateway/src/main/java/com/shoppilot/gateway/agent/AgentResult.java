@@ -26,7 +26,18 @@ public record AgentResult(String answer, Intent intent, String triageLayer, Cach
                           List<String> citations, List<TraceStep> trace, FallbackReason fallbackReason,
                           String ticketId, boolean slotAsked, int promptTokens, int completionTokens,
                           boolean toolUsed, boolean degraded, String promptVersion,
-                          List<PlanStep> plan, ContextComposition context, List<CitationDetail> citationDetails) {
+                          List<PlanStep> plan, ContextComposition context, List<CitationDetail> citationDetails,
+                          int chatPromptTokens, int memoryPromptTokens, int memoryCompletionTokens) {
+
+    public AgentResult(String answer, Intent intent, String triageLayer, CacheService.Layer cacheLayer,
+                       List<String> citations, List<TraceStep> trace, FallbackReason fallbackReason,
+                       String ticketId, boolean slotAsked, int promptTokens, int completionTokens,
+                       boolean toolUsed, boolean degraded, String promptVersion,
+                       List<PlanStep> plan, ContextComposition context, List<CitationDetail> citationDetails) {
+        this(answer, intent, triageLayer, cacheLayer, citations, trace, fallbackReason, ticketId, slotAsked,
+                promptTokens, completionTokens, toolUsed, degraded, promptVersion, plan, context, citationDetails,
+                promptTokens, 0, 0);
+    }
 
     /**
      * 出站最后一道网（round50 票 217 / SEC-INJ-04）：{@code answer} 是对外可见正文，任何构造点

@@ -6,7 +6,8 @@
  * （一个 SSE 连接、一个 AudioContext），不是这个视图的局部状态。这里只画与发事件。
  */
 import { CONVERSATION_STATUS_LABEL, labelOf } from 'frontend-shared'
-import type { ChannelConversation } from '../api'
+import { computed, ref } from 'vue'
+import type { ChannelConversation, ConversationMemory, MemorySlot } from '../api'
 import { formatTime } from '../lib/format'
 import {
   CHANNEL_EMPTY,
@@ -18,16 +19,6 @@ import {
 
 const reply = defineModel<string>('reply', { required: true })
 
-defineProps<{
-  conversations: ChannelConversation[]
-  selectedConversation: ChannelConversation | null
-  selectedConversationId: string
-  conversationLoading: boolean
-  notificationsEnabled: boolean
-  soundEnabled: boolean
-  conversationInFlight: string
-}>()
-
 const emit = defineEmits<{
   refresh: []
   toggleNotifications: []
@@ -36,7 +27,61 @@ const emit = defineEmits<{
   takeover: []
   release: []
   reply: []
+  refreshMemory: []
+  deleteMemory: []
 }>()
+
+const props = withDefaults(defineProps<{
+  conversations: ChannelConversation[]
+  selectedConversation: ChannelConversation | null
+  selectedConversationId: string
+  conversationLoading: boolean
+  notificationsEnabled: boolean
+  soundEnabled: boolean
+  conversationInFlight: string
+  memory?: ConversationMemory | null
+  memoryLoading?: boolean
+  memoryError?: string
+  memoryNote?: string
+  memoryDeleting?: boolean
+}>(), {
+  memory: null,
+  memoryLoading: false,
+  memoryError: '',
+  memoryNote: '',
+  memoryDeleting: false,
+})
+
+const confirmingDelete = ref(false)
+
+const slotEntries = computed<[string, MemorySlot][]>(() =>
+  Object.entries(props.memory?.slots ?? {}),
+)
+
+const SLOT_LABELS: Record<string, string> = {
+  orderNo: '订单号',
+  orderStatus: '订单状态',
+  refundStatus: '退款状态',
+  amountFen: '金额',
+  address: '收货地址',
+  cpName: '快递公司',
+  trackingNo: '运单号',
+  logisticsLatest: '最新物流',
+  addressVersion: '地址版本',
+  refundId: '退款申请号',
+  receiverName: '收件人姓名',
+  receiverPhone: '收件人手机号',
+}
+
+function slotLabel(key: string): string {
+  return SLOT_LABELS[key] ?? key
+}
+
+function slotSourceLabel(slot: MemorySlot): string {
+  if (slot.trusted || slot.source === 'business_query') return '业务查询'
+  if (slot.source === 'buyer') return '买家自述'
+  return slot.source || '未知来源'
+}
 </script>
 
 <template>
@@ -119,6 +164,68 @@ const emit = defineEmits<{
             <button class="ghost" type="button" :disabled="conversationLoading" @click="emit('refresh')">刷新</button>
           </div>
 
+          <section class="memory-card" aria-label="会话记忆">
+            <header class="memory-head">
+              <div>
+                <h3>会话记忆</h3>
+                <span class="memory-status">{{ memory?.status || 'EMPTY' }}</span>
+              </div>
+              <button
+                class="ghost"
+                type="button"
+                :disabled="memoryLoading || memoryDeleting"
+                @click="emit('refreshMemory')"
+              >
+                {{ memoryLoading ? '读取中…' : '刷新记忆' }}
+              </button>
+            </header>
+            <p class="fine">仅坐席可见；业务查询结果优先于买家自述与摘要。</p>
+            <p v-if="memoryLoading" class="empty">正在读取会话记忆…</p>
+            <p v-else-if="memoryError" class="err" role="alert">{{ memoryError }}</p>
+            <template v-else-if="memory && !memory.deleted">
+              <p v-if="memory.summary" class="memory-summary">{{ memory.summary }}</p>
+              <p v-else class="fine">尚无摘要；较早对话被摘要后会显示在这里。</p>
+              <dl v-if="slotEntries.length" class="memory-slots">
+                <div v-for="([key, slot]) in slotEntries" :key="key" class="memory-slot">
+                  <dt>
+                    {{ slotLabel(key) }}
+                    <span class="slot-source" :class="{ trusted: slot.trusted }">{{ slotSourceLabel(slot) }}</span>
+                  </dt>
+                  <dd>{{ slot.value }}</dd>
+                </div>
+              </dl>
+              <p v-else class="fine">尚无结构化槽位。</p>
+              <div class="memory-delete">
+                <button
+                  v-if="!confirmingDelete"
+                  class="ghost danger"
+                  type="button"
+                  :disabled="memoryDeleting"
+                  @click="confirmingDelete = true"
+                >
+                  删除摘要
+                </button>
+                <template v-else>
+                  <span>删除后会话可继续，旧摘要与槽位不再使用，并写入审计。</span>
+                  <button
+                    class="danger"
+                    type="button"
+                    :disabled="memoryDeleting"
+                    @click="confirmingDelete = false; emit('deleteMemory')"
+                  >
+                    {{ memoryDeleting ? '删除中…' : '确认删除' }}
+                  </button>
+                  <button class="ghost" type="button" :disabled="memoryDeleting" @click="confirmingDelete = false">
+                    取消
+                  </button>
+                </template>
+              </div>
+            </template>
+            <p v-else-if="memory && memory.deleted" class="fine">摘要与槽位已删除；会话可继续，新的对话不会复活旧摘要。</p>
+            <p v-else class="fine">尚无会话记忆；较早对话被摘要后会显示在这里。</p>
+            <p v-if="memoryNote" class="memory-note" role="status">{{ memoryNote }}</p>
+          </section>
+
           <ol class="conversation-messages">
             <li v-for="(m, index) in selectedConversation.messages" :key="index" :class="m.role">
               <div class="message-head">
@@ -179,6 +286,25 @@ const emit = defineEmits<{
 .conversation-tags { display: flex; align-items: center; gap: 6px; }
 .unread-pill { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--rose); color: #fff;
   font-size: 12px; line-height: 18px; text-align: center; }
+.memory-card { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--bg); }
+.memory-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.memory-head h3 { margin: 0; font-size: 13px; }
+.memory-status { display: inline-block; margin-top: 3px; color: var(--ink-3); font-size: 11px; letter-spacing: .04em; }
+.memory-summary { margin: 10px 0 0; padding: 10px; border-radius: var(--radius-md); background: var(--panel);
+  font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 0; }
+.memory-slot { padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--panel); }
+.memory-slot dt { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--ink-3);
+  font-size: 11px; }
+.memory-slot dd { margin: 4px 0 0; color: var(--ink); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.slot-source { padding: 1px 6px; border-radius: 999px; background: var(--amber-soft); color: var(--amber-ink);
+  font-size: 10px; white-space: nowrap; }
+.slot-source.trusted { background: var(--teal-soft); color: var(--teal); }
+.memory-delete { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px;
+  padding-top: 10px; border-top: 1px solid var(--line-2); color: var(--ink-2); font-size: 12px; }
+.memory-delete button.danger, button.ghost.danger { color: var(--rose); border-color: var(--rose); }
+.memory-note { margin: 8px 0 0; color: var(--teal); font-size: 12px; }
 
 @media (max-width: 960px) {
   .conversation-layout { grid-template-columns: 1fr; }

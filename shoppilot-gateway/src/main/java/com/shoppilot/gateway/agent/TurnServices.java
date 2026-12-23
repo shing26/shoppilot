@@ -6,10 +6,12 @@ import com.shoppilot.gateway.cache.WriteBackPolicy;
 import com.shoppilot.gateway.cache.WriteBackPool;
 import com.shoppilot.gateway.config.GatewayProperties;
 import com.shoppilot.gateway.config.TenantDomainRegistry;
+import com.shoppilot.gateway.identity.TenantContext;
 import com.shoppilot.gateway.knowledge.HybridRetriever;
 import com.shoppilot.gateway.knowledge.KbEpoch;
 import com.shoppilot.gateway.llm.LlmGateway;
 import com.shoppilot.gateway.llm.LlmTypes;
+import com.shoppilot.gateway.memory.ConversationMemoryService;
 import com.shoppilot.gateway.orchestration.HandoffTrigger;
 import com.shoppilot.gateway.sentiment.SentimentGate;
 import com.shoppilot.gateway.store.StoreProfileService;
@@ -25,6 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +66,7 @@ final class TurnServices {
     final StyleService styleService;
     final StoreProfileService storeProfileService;
     final MeterRegistry registry;
+    final ConversationMemoryService memory;
     final Counter toolRoundExhaustedCounter;
     final Counter negativeSuppressedCounter;
     final Counter writeNudgeCounter;
@@ -89,6 +93,18 @@ final class TurnServices {
                  SessionStore sessionStore, FallbackService fallbackService, GatewayProperties properties,
                  WriteBackPool writeBackPool, PromptCatalog promptCatalog, SentimentGate sentimentGate,
                  StyleService styleService, StoreProfileService storeProfileService, MeterRegistry registry) {
+        this(triageEngine, cacheService, singleFlight, writeBackPolicy, kbEpoch, domainRegistry, retriever, llm,
+                dispatcher, sessionStore, fallbackService, properties, writeBackPool, promptCatalog, sentimentGate,
+                styleService, storeProfileService, registry, null);
+    }
+
+    TurnServices(TriageEngine triageEngine, CacheService cacheService, SingleFlight singleFlight,
+                 WriteBackPolicy writeBackPolicy, KbEpoch kbEpoch, TenantDomainRegistry domainRegistry,
+                 HybridRetriever retriever, LlmGateway llm, ToolDispatcher dispatcher,
+                 SessionStore sessionStore, FallbackService fallbackService, GatewayProperties properties,
+                 WriteBackPool writeBackPool, PromptCatalog promptCatalog, SentimentGate sentimentGate,
+                 StyleService styleService, StoreProfileService storeProfileService, MeterRegistry registry,
+                 ConversationMemoryService memory) {
         this.triageEngine = triageEngine;
         this.cacheService = cacheService;
         this.singleFlight = singleFlight;
@@ -107,6 +123,7 @@ final class TurnServices {
         this.styleService = styleService;
         this.storeProfileService = storeProfileService;
         this.registry = registry;
+        this.memory = memory;
         // 影子路由：默认关闭；开着也只记账，不改本对象里任何一个客户端。
         this.routingShadow = RoutingShadow.from(properties, registry);
         this.toolRoundExhaustedCounter = Counter.builder("shoppilot_tool_round_exhausted_total").register(registry);
@@ -180,11 +197,72 @@ final class TurnServices {
         AnswerEgressGuard.count(registry, "answer", guarded.hits());
         String answer = guarded.text();
         sink.token(answer);
+        if (TenantContext.present()) {
+            TenantContext.Identity identity = TenantContext.current();
+            persistTurn(identity.tenantId(), identity.customerId(), identity.conversationId(),
+                    null, query, answer, usage);
+        }
         // 降级出口也回填已经花掉的轮次（票 145 / R12 的第二处缺口）：此前恒报 0，
         // 而"办了 4 轮最后降级"的请求其实已经付过钱了。
         return new AgentResult(answer, Intent.ESCALATE, "FALLBACK", CacheService.Layer.NONE, List.of(), trace,
                 reason, ticket.orElse(null), false, usage.prompt(), usage.completion(), false, true,
-                promptCatalog.version(), List.of(), AgentResult.ContextComposition.NONE, List.of());
+                promptCatalog.version(), List.of(), AgentResult.ContextComposition.NONE, List.of(),
+                usage.chatPrompt(), usage.memoryPrompt(), usage.memoryCompletion());
+    }
+
+    /**
+     * 一轮结束的统一落库口：原文窗口照旧由 SessionStore 维护，同时把挤出的更早消息交给会话记忆滚动摘要。
+     */
+    SessionStore.Session persistTurn(String tenantId, String customerId, String conversationId,
+                                     SessionStore.Session session, String query, String answer,
+                                     TokenUsage usage) {
+        SessionStore.Session base = session == null
+                ? sessionStore.load(tenantId, customerId, conversationId) : session;
+        if (base == null) {
+            return null;
+        }
+        SessionStore.Session cleared = clearPending(base);
+        SessionStore.Session next = sessionStore.appendTurn(cleared, query, answer);
+        sessionStore.save(tenantId, customerId, next);
+        if (memory != null) {
+            List<SessionStore.Turn> combined = new ArrayList<>(
+                    cleared.turns() == null ? List.of() : cleared.turns());
+            combined.add(new SessionStore.Turn("user", query));
+            if (answer != null) {
+                combined.add(new SessionStore.Turn("assistant", answer));
+            }
+            int max = Math.max(1, properties.agent().historyTurns()) * 2;
+            List<SessionStore.Turn> evicted = combined.size() > max
+                    ? new ArrayList<>(combined.subList(0, combined.size() - max)) : List.of();
+            ConversationMemoryService.MemoryUpdate update = memory.updateAfterTurn(
+                    tenantId, customerId, conversationId, query, answer, evicted);
+            if (update != null && usage != null) {
+                usage.addMemory(update.promptTokens(), update.completionTokens());
+            }
+        }
+        return next;
+    }
+
+    /**
+     * 订单归属拒绝出口：返回安全拒绝，不落计划步骤、不记录工具执行 trace，也不产生工单。
+     */
+    AgentResult safeRefusal(TurnContext ctx, ToolName tool) {
+        return safeRefusal(ctx.query(), ctx.tenantId(), ctx.customerId(), ctx.conversationId(), ctx.session(),
+                ctx.trace(), ctx.sink(), ctx.usage(), tool);
+    }
+
+    AgentResult safeRefusal(String query, String tenantId, String customerId, String conversationId,
+                            SessionStore.Session session, List<AgentResult.TraceStep> trace, EventSink sink,
+                            TokenUsage usage, ToolName tool) {
+        String answer = "未在本店找到该订单，请核对订单号后再试。";
+        step(trace, sink, AgentState.REPLY, "ownership-denied");
+        sink.token(answer);
+        persistTurn(tenantId, customerId, conversationId, session, query, answer, usage);
+        return new AgentResult(answer, tool == null ? Intent.ACTION_ORDER : tool.intent(), "REFUSE_SAFE",
+                CacheService.Layer.NONE, List.of(), trace, null, null, false, usage.prompt(),
+                usage.completion(), false, false, promptCatalog.version(), List.of(),
+                AgentResult.ContextComposition.NONE, List.of(), usage.chatPrompt(),
+                usage.memoryPrompt(), usage.memoryCompletion());
     }
 
     /**

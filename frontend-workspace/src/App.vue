@@ -15,11 +15,13 @@ import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import {
   channelPushPublicKey,
   claimTicket,
+  deleteConversationMemory,
   demoLogin,
   describe,
   describeKnowledge,
   feedbackReviewQueue,
   fileRevision,
+  getConversationMemory,
   listChannelConversations,
   listChannels,
   listKnowledgeRevisions,
@@ -52,6 +54,7 @@ import {
   type ChannelConversation,
   type ChannelProbe,
   type ChannelSaveResult,
+  type ConversationMemory,
   type WebhookProbeResult,
   type FeedbackItem,
   type KnowledgeRevision,
@@ -134,6 +137,12 @@ const conversationNote = ref('')
 const conversationInFlight = ref('')
 const selectedConversationId = ref('')
 const conversationReply = ref('')
+const conversationMemory = ref<ConversationMemory | null>(null)
+const conversationMemoryLoading = ref(false)
+const conversationMemoryError = ref('')
+const conversationMemoryNote = ref('')
+const conversationMemoryDeleting = ref(false)
+let conversationMemoryRequest = 0
 const selectedConversation = computed(() =>
   conversations.value.find((c) => c.conversationId === selectedConversationId.value) ?? null,
 )
@@ -522,6 +531,7 @@ function signOut() {
   clearStoredSession()
   conversations.value = []
   selectedConversationId.value = ''
+  resetConversationMemory()
   tickets.value = []
   selectedId.value = ''
   loadError.value = ''
@@ -1014,6 +1024,7 @@ async function refreshConversations() {
   if (!session.value || !hasCapability(session.value.capabilities, 'conversations')) {
     conversations.value = []
     conversationLoading.value = false
+    resetConversationMemory()
     return
   }
   conversationLoading.value = true
@@ -1022,6 +1033,7 @@ async function refreshConversations() {
   if (result.status !== 200) {
     conversationError.value = describe(result, '')
     conversations.value = []
+    resetConversationMemory()
     return
   }
   const list = (result.body as { conversations?: ChannelConversation[] }).conversations ?? []
@@ -1036,14 +1048,77 @@ async function refreshConversations() {
     conversationReply.value = ''
   }
   const chosen = list.find((c) => c.conversationId === selectedConversationId.value)
+  void refreshConversationMemory()
   if (chosen?.unread) void readConversation(chosen.conversationId)
 }
 
+function resetConversationMemory() {
+  conversationMemoryRequest += 1
+  conversationMemory.value = null
+  conversationMemoryLoading.value = false
+  conversationMemoryError.value = ''
+  conversationMemoryNote.value = ''
+  conversationMemoryDeleting.value = false
+}
+
+async function refreshConversationMemory() {
+  const conversation = selectedConversation.value
+  const request = ++conversationMemoryRequest
+  conversationMemoryError.value = ''
+  conversationMemoryNote.value = ''
+  if (!session.value || !conversation || !hasCapability(session.value.capabilities, 'conversations')) {
+    conversationMemory.value = null
+    conversationMemoryLoading.value = false
+    return
+  }
+  if (conversationMemory.value?.conversationId !== conversation.conversationId) {
+    conversationMemory.value = null
+  }
+  conversationMemoryLoading.value = true
+  const result = await getConversationMemory(
+    session.value,
+    conversation.conversationId,
+    conversation.customerId,
+  )
+  if (request !== conversationMemoryRequest
+      || selectedConversation.value?.conversationId !== conversation.conversationId) return
+  conversationMemoryLoading.value = false
+  if (result.status === 200) {
+    conversationMemory.value = result.body as ConversationMemory
+    return
+  }
+  conversationMemory.value = null
+  conversationMemoryError.value = describe(result, '')
+}
+
+async function deleteSelectedConversationMemory() {
+  const conversation = selectedConversation.value
+  if (!session.value || !conversation || conversationMemoryDeleting.value) return
+  conversationMemoryDeleting.value = true
+  conversationMemoryError.value = ''
+  conversationMemoryNote.value = ''
+  const result = await deleteConversationMemory(
+    session.value,
+    conversation.conversationId,
+    conversation.customerId,
+  )
+  conversationMemoryDeleting.value = false
+  if (selectedConversationId.value !== conversation.conversationId) return
+  if (result.status >= 200 && result.status < 300) {
+    conversationMemory.value = result.body as ConversationMemory
+    conversationMemoryNote.value = '摘要与槽位已删除，审计已记录；会话可继续。'
+    return
+  }
+  conversationMemoryError.value = describe(result, '')
+}
+
 function selectConversation(id: string) {
+  resetConversationMemory()
   selectedConversationId.value = id
   conversationReply.value = ''
   conversationError.value = ''
   conversationNote.value = ''
+  void refreshConversationMemory()
   void readConversation(id)
 }
 
@@ -1205,7 +1280,9 @@ function notifyConversation(conversation: ChannelConversation) {
     window.focus()
     if (!session.value || !hasCapability(session.value.capabilities, 'conversations')) return
     view.value = 'conversations'
+    resetConversationMemory()
     selectedConversationId.value = conversation.conversationId
+    void refreshConversationMemory()
     void readConversation(conversation.conversationId)
     notification.close()
   }
@@ -1309,6 +1386,7 @@ async function sendConversationReply() {
     conversationReply.value = ''
     // 回执按渠道（B9-A）：只有飞书能说「已发送到飞书」；网页会话只记入会话。
     conversationNote.value = replyNote(conversation.channel)
+    void refreshConversationMemory()
     return
   }
   conversationError.value = describe(result, '')
@@ -1623,6 +1701,11 @@ function clearStoredSession() {
             :notifications-enabled="notificationsEnabled"
             :sound-enabled="soundEnabled"
             :conversation-in-flight="conversationInFlight"
+            :memory="conversationMemory"
+            :memory-loading="conversationMemoryLoading"
+            :memory-error="conversationMemoryError"
+            :memory-note="conversationMemoryNote"
+            :memory-deleting="conversationMemoryDeleting"
             @refresh="refreshConversations"
             @toggle-notifications="toggleNotifications"
             @toggle-sound="toggleSound"
@@ -1630,6 +1713,8 @@ function clearStoredSession() {
             @takeover="runConversation('takeover')"
             @release="runConversation('release')"
             @reply="sendConversationReply"
+            @refresh-memory="refreshConversationMemory"
+            @delete-memory="deleteSelectedConversationMemory"
           />
 
           <RefundsView

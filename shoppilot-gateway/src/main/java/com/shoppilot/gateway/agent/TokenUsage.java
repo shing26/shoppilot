@@ -15,27 +15,50 @@ import com.shoppilot.gateway.llm.LlmTypes;
  */
 final class TokenUsage {
 
-    private int promptTokens;
-    private int completionTokens;
+    private int chatPromptTokens;
+    private int chatCompletionTokens;
+    private int memoryPromptTokens;
+    private int memoryCompletionTokens;
 
     TokenUsage(int promptTokens, int completionTokens) {
-        this.promptTokens = promptTokens;
-        this.completionTokens = completionTokens;
+        this.chatPromptTokens = promptTokens;
+        this.chatCompletionTokens = completionTokens;
     }
 
     void add(LlmTypes.Reply reply) {
         if (reply == null) {
             return;
         }
-        promptTokens += reply.promptTokens();
-        completionTokens += reply.completionTokens();
+        chatPromptTokens += reply.promptTokens();
+        chatCompletionTokens += reply.completionTokens();
+    }
+
+    void addMemory(int promptTokens, int completionTokens) {
+        memoryPromptTokens += Math.max(0, promptTokens);
+        memoryCompletionTokens += Math.max(0, completionTokens);
     }
 
     int prompt() {
-        return promptTokens;
+        return chatPromptTokens + memoryPromptTokens;
     }
 
     int completion() {
-        return completionTokens;
+        return chatCompletionTokens + memoryCompletionTokens;
+    }
+
+    int chatPrompt() {
+        return chatPromptTokens;
+    }
+
+    int chatCompletion() {
+        return chatCompletionTokens;
+    }
+
+    int memoryPrompt() {
+        return memoryPromptTokens;
+    }
+
+    int memoryCompletion() {
+        return memoryCompletionTokens;
     }
 }

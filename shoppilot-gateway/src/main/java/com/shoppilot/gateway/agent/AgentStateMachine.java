@@ -10,6 +10,7 @@ import com.shoppilot.gateway.knowledge.HybridRetriever;
 import com.shoppilot.gateway.knowledge.KbEpoch;
 import com.shoppilot.gateway.llm.LlmException;
 import com.shoppilot.gateway.llm.LlmGateway;
+import com.shoppilot.gateway.memory.ConversationMemoryService;
 import com.shoppilot.gateway.sentiment.SentimentGate;
 import com.shoppilot.gateway.store.StoreProfileProperties;
 import com.shoppilot.gateway.store.StoreProfileService;
@@ -48,7 +49,6 @@ public class AgentStateMachine {
                 styleService, new StoreProfileService(new StoreProfileProperties(Map.of())), registry);
     }
 
-    @Autowired
     public AgentStateMachine(TriageEngine triageEngine, CacheService cacheService, SingleFlight singleFlight,
                              WriteBackPolicy writeBackPolicy, KbEpoch kbEpoch, TenantDomainRegistry domainRegistry,
                              HybridRetriever retriever,
@@ -57,9 +57,24 @@ public class AgentStateMachine {
                              WriteBackPool writeBackPool, PromptCatalog promptCatalog, SentimentGate sentimentGate,
                              StyleService styleService, StoreProfileService storeProfileService,
                              MeterRegistry registry) {
+        this(triageEngine, cacheService, singleFlight, writeBackPolicy, kbEpoch, domainRegistry, retriever, llm,
+                dispatcher, sessionStore, fallbackService, properties, writeBackPool, promptCatalog, sentimentGate,
+                styleService, storeProfileService, registry, null);
+    }
+
+    @Autowired
+    public AgentStateMachine(TriageEngine triageEngine, CacheService cacheService, SingleFlight singleFlight,
+                             WriteBackPolicy writeBackPolicy, KbEpoch kbEpoch, TenantDomainRegistry domainRegistry,
+                             HybridRetriever retriever,
+                             LlmGateway llm, ToolDispatcher dispatcher, SessionStore sessionStore,
+                             FallbackService fallbackService, GatewayProperties properties,
+                             WriteBackPool writeBackPool, PromptCatalog promptCatalog, SentimentGate sentimentGate,
+                             StyleService styleService, StoreProfileService storeProfileService,
+                             MeterRegistry registry, ConversationMemoryService memory) {
         this.orchestrator = new TurnOrchestrator(new TurnServices(triageEngine, cacheService, singleFlight,
                 writeBackPolicy, kbEpoch, domainRegistry, retriever, llm, dispatcher, sessionStore, fallbackService,
-                properties, writeBackPool, promptCatalog, sentimentGate, styleService, storeProfileService, registry));
+                properties, writeBackPool, promptCatalog, sentimentGate, styleService, storeProfileService, registry,
+                memory));
     }
 
     public AgentResult run(String query, String idempotencyToken, EventSink sink) {

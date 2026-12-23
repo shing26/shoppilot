@@ -244,7 +244,8 @@ public class ChatController {
                                boolean slotAsked, int promptTokens, int completionTokens, boolean toolUsed,
                                List<AgentResult.TraceStep> trace, String promptVersion, String channel,
                                List<AgentResult.PlanStep> plan, AgentResult.ContextComposition context,
-                               List<AgentResult.CitationDetail> citationDetails, boolean degraded) {
+                               List<AgentResult.CitationDetail> citationDetails, boolean degraded,
+                               int chatPromptTokens, int memoryPromptTokens, int memoryCompletionTokens) {
 
         static ChatResponse of(String answerId, AgentResult result, String channel) {
             Intent intent = result.intent();
@@ -257,7 +258,8 @@ public class ChatController {
                     result.plan() == null ? List.of() : result.plan(),
                     result.context() == null ? AgentResult.ContextComposition.NONE : result.context(),
                     result.citationDetails() == null ? List.of() : result.citationDetails(),
-                    result.degraded());
+                    result.degraded(), result.chatPromptTokens(), result.memoryPromptTokens(),
+                    result.memoryCompletionTokens());
         }
     }
 }

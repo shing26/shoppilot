@@ -34,6 +34,11 @@ public class OpsAuthorizationInterceptor implements HandlerInterceptor {
     static final String OPERATIONS_PREFIX = "/api/v1/support/ops/operations";
     static final String CHANNELS_PREFIX = "/api/v1/support/ops/channels";
     static final String TENANTS_PREFIX = "/api/v1/support/ops/tenants";
+    /**
+     * 评测专用面（AC-MEM-1）：复位、outbox/审计只读与摘要故障注入会改/看平台状态，
+     * 必须与既有平台动作一样只认 {@code X-Ops-Token}，不能让任意租户 AGENT 触达。
+     */
+    static final String EVAL_PREFIX = "/api/v1/support/ops/eval";
 
     /**
      * 平台动作面：故障注入、清缓存、纪元、演示复位、负缓存、检索探针与模型故障。
@@ -150,7 +155,7 @@ public class OpsAuthorizationInterceptor implements HandlerInterceptor {
     }
 
     private static boolean isPlatformOnly(String path) {
-        return PLATFORM_ONLY_PATHS.contains(path);
+        return PLATFORM_ONLY_PATHS.contains(path) || underPrefix(path, EVAL_PREFIX);
     }
 
     private static boolean underPrefix(String path, String prefix) {

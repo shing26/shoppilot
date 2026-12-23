@@ -401,6 +401,56 @@ export function replyConversation(
   )
 }
 
+// ── 会话记忆（AC-MEM-1）────────────────────────────────────────────────────
+
+/** 摘要之外保留的结构化槽位；业务查询来源的槽位优先于买家自述。 */
+export interface MemorySlot {
+  value: string
+  source: string
+  trusted: boolean
+}
+
+export interface ConversationMemory {
+  conversationId: string
+  summary: string
+  slots: Record<string, MemorySlot>
+  status: string
+  deleted: boolean
+  updatedAt: string | null
+}
+
+export interface ConversationMemoryDeleteResult extends ConversationMemory {
+  audit?: string
+}
+
+/** 坐席查看当前会话的摘要与槽位；买家令牌在服务端被拒绝。 */
+export function getConversationMemory(
+  session: Session,
+  conversationId: string,
+  customerId: string,
+): Promise<ApiResult<ConversationMemory>> {
+  const query = `?customerId=${encodeURIComponent(customerId)}`
+  return api<ConversationMemory>(
+    'GET',
+    `/memory/${encodeURIComponent(conversationId)}${query}`,
+    { token: session.token },
+  )
+}
+
+/** 删除摘要与槽位，保留检查点并写入 summary.delete 审计。 */
+export function deleteConversationMemory(
+  session: Session,
+  conversationId: string,
+  customerId: string,
+): Promise<ApiResult<ConversationMemoryDeleteResult>> {
+  const query = `?customerId=${encodeURIComponent(customerId)}`
+  return api<ConversationMemoryDeleteResult>(
+    'DELETE',
+    `/memory/${encodeURIComponent(conversationId)}${query}`,
+    { token: session.token },
+  )
+}
+
 // ── 知识飞轮（round44 票 190 / ADR 0078）─────────────────────────────────────
 //
 // 五个口都是 round43 票 186 在网关 `/api/v1/support/ops` 下开好的代理口，

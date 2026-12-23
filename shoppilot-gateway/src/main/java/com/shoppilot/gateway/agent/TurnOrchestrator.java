@@ -19,6 +19,7 @@ import com.shoppilot.gateway.orchestration.ToolSurfaceDecision;
 import com.shoppilot.gateway.orchestration.ToolSurfacePolicy;
 import com.shoppilot.gateway.sentiment.SentimentGate;
 import com.shoppilot.gateway.style.StyleService;
+import com.shoppilot.gateway.triage.T0RuleLayer;
 import com.shoppilot.gateway.triage.TriageEngine;
 import com.shoppilot.gateway.triage.TriageResult;
 import com.shoppilot.tool.Intent;
@@ -134,6 +135,16 @@ final class TurnOrchestrator {
         TurnServices.step(trace, sink, AgentState.TRIAGE, "开始判定");
         TriageEngine.Outcome outcome = services.triageEngine.triage(query, domain, tenantId);
         TriageResult triage = outcome.result();
+        String memoryOrder = services.memory == null ? null
+                : services.memory.orderNo(tenantId, customerId, conversationId).orElse(null);
+        if (domain == Domain.ECOMMERCE && memoryOrder != null
+                && (triage.intent() == null || triage.intent() == Intent.UNKNOWN)) {
+            Intent inferred = inferMemoryIntent(query);
+            if (inferred != null) {
+                triage = TriageResult.dynamic(inferred, "MEMORY", true);
+                TurnServices.step(trace, sink, AgentState.TRIAGE, "memory-route intent=" + inferred);
+            }
+        }
         TurnServices.step(trace, sink, AgentState.TRIAGE,
                 "layer=" + triage.layer() + " intent=" + triage.intent() + " admissible=" + triage.cacheAdmissible());
         // ADR 0072 H1：Router 仍是确定性纯函数；只有“上一轮售前 + 本轮需要售后工具”才算同诉求升级。
@@ -187,7 +198,7 @@ final class TurnOrchestrator {
                     + (previousRole == null ? "NONE" : previousRole.name())
                     + "->" + requested.name() + " reason=" + blockedReason.name());
             RouteContext.set(new RouteContext.Snapshot(requested, trail,
-                    SlotSupport.confirmedSlots(triage.intent(), query),
+                    SlotSupport.confirmedSlots(triage.intent(), query, memoryOrder),
                     triage.intent() == null ? null : triage.intent().name(), blockedReason,
                     services.promptCatalog.version(), HandoffGraph.POLICY_VERSION));
             sink.meta(conversationId, Intent.ESCALATE, CacheService.Layer.NONE);
@@ -195,7 +206,8 @@ final class TurnOrchestrator {
                     "handoff blocked reason=" + blockedReason.name(), styleTier, usage);
         }
 
-        RouteContext.set(new RouteContext.Snapshot(route, trail, SlotSupport.confirmedSlots(triage.intent(), query),
+        RouteContext.set(new RouteContext.Snapshot(route, trail,
+                SlotSupport.confirmedSlots(triage.intent(), query, memoryOrder),
                 triage.intent() == null ? null : triage.intent().name(), null,
                 services.promptCatalog.version(), HandoffGraph.POLICY_VERSION));
 
@@ -242,7 +254,8 @@ final class TurnOrchestrator {
                         false, false, services.promptCatalog.version(), List.of(),
                         new AgentResult.ContextComposition(List.copyOf(entry.sourceRuleIds()), 0, 0),
                         ComposeHandler.citationDetailsOf(entry.sourceRuleIds(), entry.sourceHeadings(),
-                                entry.sourceDocs()));
+                                entry.sourceDocs()), usage.chatPrompt(), usage.memoryPrompt(),
+                        usage.memoryCompletion());
             }
             if (lookup.negative()) {
                 sink.meta(conversationId, triage.intent(), CacheService.Layer.NONE);
@@ -270,7 +283,8 @@ final class TurnOrchestrator {
                             services.promptCatalog.version(), List.of(),
                             AgentResult.ContextComposition.NONE,
                             ComposeHandler.citationDetailsOf(entry.sourceRuleIds(), entry.sourceHeadings(),
-                                    entry.sourceDocs()));
+                                    entry.sourceDocs()), usage.chatPrompt(), usage.memoryPrompt(),
+                            usage.memoryCompletion());
                 }
                 return services.fallback(AgentState.CACHE_READ, trace, sink,
                         FallbackReason.INTENT_UNRESOLVED, query, null, styleTier, usage);
@@ -337,8 +351,12 @@ final class TurnOrchestrator {
         List<String> planned = List.of("查询订单详情", "查询实时物流", "汇总订单与物流结果");
         sink.plan(planned);
         TurnServices.step(trace, sink, AgentState.PLAN, "compound=order+logistics");
+        String memoryOrder = memoryOrder(ctx);
         long detailStarted = System.nanoTime();
-        ToolDispatcher.Dispatch detail = compoundDispatch(ToolName.QUERY_ORDER_DETAIL, ctx);
+        ToolDispatcher.Dispatch detail = compoundDispatch(ToolName.QUERY_ORDER_DETAIL, ctx, memoryOrder);
+        if (detail.refused()) {
+            return services.safeRefusal(ctx, ToolName.QUERY_ORDER_DETAIL);
+        }
         if (detail.needsSlot() || detail.fabricated()) {
             return slots.askSlot(ctx, detail);
         }
@@ -346,8 +364,12 @@ final class TurnOrchestrator {
             return services.fallback(AgentState.TOOL_EXEC, trace, sink, FallbackReason.TOOL_UNAVAILABLE, query,
                     detail.json(), ctx.styleTier(), usage);
         }
+        memoryOrder = memoryOrder(ctx);
         long logisticsStarted = System.nanoTime();
-        ToolDispatcher.Dispatch logistics = compoundDispatch(ToolName.QUERY_LOGISTICS, ctx);
+        ToolDispatcher.Dispatch logistics = compoundDispatch(ToolName.QUERY_LOGISTICS, ctx, memoryOrder);
+        if (logistics.refused()) {
+            return services.safeRefusal(ctx, ToolName.QUERY_LOGISTICS);
+        }
         if (logistics.needsSlot() || logistics.fabricated()) {
             return slots.askSlot(ctx, logistics);
         }
@@ -366,27 +388,40 @@ final class TurnOrchestrator {
         List<AgentResult.PlanStep> planSteps = List.of(
                 new AgentResult.PlanStep(ToolName.QUERY_ORDER_DETAIL.apiName(), detail.status().name(),
                         (System.nanoTime() - detailStarted) / 1_000_000,
-                        SlotSupport.extractSlots(ToolName.QUERY_ORDER_DETAIL, query), 1, false),
+                        SlotSupport.extractSlots(ToolName.QUERY_ORDER_DETAIL, query, memoryOrder), 1, false),
                 new AgentResult.PlanStep(ToolName.QUERY_LOGISTICS.apiName(), logistics.status().name(),
                         (System.nanoTime() - logisticsStarted) / 1_000_000,
-                        SlotSupport.extractSlots(ToolName.QUERY_LOGISTICS, query), 1, false));
+                        SlotSupport.extractSlots(ToolName.QUERY_LOGISTICS, query, memoryOrder), 1, false));
         return new AgentResult(answer, triage.intent(), triage.layer(), CacheService.Layer.NONE, List.of(),
                 trace, null, null, false, usage.prompt(), usage.completion(), true, false,
-                services.promptCatalog.version(), planSteps, AgentResult.ContextComposition.NONE, List.of());
+                services.promptCatalog.version(), planSteps, AgentResult.ContextComposition.NONE, List.of(),
+                usage.chatPrompt(), usage.memoryPrompt(), usage.memoryCompletion());
     }
 
-    private ToolDispatcher.Dispatch compoundDispatch(ToolName tool, TurnContext ctx) {
+    private ToolDispatcher.Dispatch compoundDispatch(ToolName tool, TurnContext ctx, String memoryOrder) {
         LlmTypes.ToolCall call = new LlmTypes.ToolCall("compound-" + tool.apiName(), tool.apiName(),
-                SlotSupport.extractSlots(tool, ctx.query()));
+                SlotSupport.extractSlots(tool, ctx.query(), memoryOrder));
         ToolDispatcher.Dispatch dispatch = services.dispatcher.dispatch(call, ctx.idempotencyToken(),
-                SlotSupport.dialogueText(ctx.query(), ctx.session()),
+                SlotSupport.dialogueText(ctx.query(), ctx.session(), memoryOrder),
                 SlotSupport.requestFingerprint(ctx.query(), ctx.idempotencyToken()));
+        if (dispatch.refused()) {
+            return dispatch;
+        }
         TurnServices.step(ctx.trace(), ctx.sink(), AgentState.TOOL_EXEC, tool + "=" + dispatch.status());
         if (!dispatch.needsSlot() && !dispatch.fabricated()) {
             ctx.sink().toolExecuting(tool, dispatch.label());
             ctx.sink().toolResult(tool, dispatch.status(), TurnServices.summarize(dispatch));
+            if (services.memory != null) {
+                services.memory.processToolResult(ctx.tenantId(), ctx.customerId(), ctx.conversationId(),
+                        tool, dispatch.status(), dispatch.json());
+            }
         }
         return dispatch;
+    }
+
+    private String memoryOrder(TurnContext ctx) {
+        return services.memory == null ? null
+                : services.memory.orderNo(ctx.tenantId(), ctx.customerId(), ctx.conversationId()).orElse(null);
     }
 
     private static boolean isCompoundOrderQuery(Intent intent, String query) {
@@ -453,8 +488,14 @@ final class TurnOrchestrator {
         sink.plan(plannedStepsFor(intent));
         String rolePrompt = ctx.route().promptSegment();
         List<LlmTypes.Message> messages = new ArrayList<>();
-        messages.add(LlmTypes.Message.system(
-                rolePrompt.isBlank() ? ctx.systemPrompt() : ctx.systemPrompt() + "\n" + rolePrompt));
+        String memoryReference = services.memory == null ? ""
+                : services.memory.promptReference(ctx.tenantId(), ctx.customerId(), ctx.conversationId());
+        StringBuilder systemPrompt = new StringBuilder(
+                rolePrompt.isBlank() ? ctx.systemPrompt() : ctx.systemPrompt() + "\n" + rolePrompt);
+        if (!memoryReference.isBlank()) {
+            systemPrompt.append('\n').append(memoryReference);
+        }
+        messages.add(LlmTypes.Message.system(systemPrompt.toString()));
         TurnServices.appendHistory(messages, ctx.session());
 
         RetrieveHandler.Retrieval retrieval = retrieve.retrieve(ctx, messages);
@@ -467,7 +508,8 @@ final class TurnOrchestrator {
             persist.completeTurn(ctx, answer);
             return ModelRun.solo(new AgentResult(answer, intent, triage.layer(), CacheService.Layer.NONE,
                     List.of(), trace, null, null, false, usage.prompt(), usage.completion(), false, false,
-                    services.promptCatalog.version(), List.of(), AgentResult.ContextComposition.NONE, List.of()));
+                    services.promptCatalog.version(), List.of(), AgentResult.ContextComposition.NONE, List.of(),
+                    usage.chatPrompt(), usage.memoryPrompt(), usage.memoryCompletion()));
         }
         if (retrieval.emptyRecall() != null) {
             return ModelRun.solo(services.fallback(AgentState.RETRIEVE, trace, sink,
@@ -496,6 +538,32 @@ final class TurnOrchestrator {
                 loop.toolUsed(), retrieved != null && retrieved.degraded(), services.promptCatalog.version(),
                 List.copyOf(loop.planSteps()),
                 ComposeHandler.contextComposition(retrieved, ctx.session(), messages),
-                ComposeHandler.citationDetailsOf(retrieved)), written);
+                ComposeHandler.citationDetailsOf(retrieved), usage.chatPrompt(), usage.memoryPrompt(),
+                usage.memoryCompletion()), written);
+    }
+
+    private static Intent inferMemoryIntent(String query) {
+        if (query == null || query.isBlank()) {
+            return null;
+        }
+        String text = query.trim();
+        if (T0RuleLayer.isExplicitRefundRequest(text)) {
+            return Intent.ACTION_REFUND;
+        }
+        if (text.contains("地址") && (text.contains("改") || text.contains("换"))) {
+            return Intent.ACTION_ADDRESS;
+        }
+        if (text.contains("物流") || text.contains("快递") || text.contains("运单")
+                || text.contains("签收") || text.contains("配送")) {
+            return Intent.ACTION_LOGISTICS;
+        }
+        if (text.contains("那单") || text.contains("这单") || text.contains("订单号")
+                || text.contains("单号") || text.contains("订单") || text.contains("金额")
+                || text.contains("状态") || text.contains("详情") || text.contains("进度")
+                || text.contains("到哪一步") || text.contains("最新") || text.contains("再说一次")
+                || text.contains("还是这个") || text.contains("刚才")) {
+            return Intent.ACTION_ORDER;
+        }
+        return null;
     }
 }

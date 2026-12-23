@@ -48,19 +48,31 @@ final class SlotSupport {
 
     /** 槽位抽取：能正则定死的绝不打模型，这一条同时服务派生路径与续办路径。 */
     static Map<String, Object> extractSlots(ToolName tool, String query) {
+        return extractSlots(tool, query, null);
+    }
+
+    static Map<String, Object> extractSlots(ToolName tool, String query, String memoryOrder) {
         Map<String, Object> arguments = new LinkedHashMap<>();
-        Matcher matcher = ORDER_NO.matcher(query);
-        if (matcher.find()) {
-            arguments.put("orderNo", matcher.group(1));
+        String safeQuery = query == null ? "" : query;
+        String latestOrder = null;
+        Matcher matcher = ORDER_NO.matcher(safeQuery);
+        while (matcher.find()) {
+            latestOrder = matcher.group(1);
+        }
+        if (latestOrder == null && memoryOrder != null && !memoryOrder.isBlank()) {
+            latestOrder = memoryOrder.trim();
+        }
+        if (latestOrder != null) {
+            arguments.put("orderNo", latestOrder);
         }
         if (tool == ToolName.MODIFY_DELIVERY_ADDRESS) {
-            Matcher phone = PHONE.matcher(query);
+            Matcher phone = PHONE.matcher(safeQuery);
             if (phone.find()) {
                 arguments.put("receiverPhone", phone.group(1));
             }
         }
-        if (tool == ToolName.APPLY_REFUND && !query.isBlank()) {
-            arguments.put("reason", query.length() > 60 ? query.substring(0, 60) : query);
+        if (tool == ToolName.APPLY_REFUND && !safeQuery.isBlank()) {
+            arguments.put("reason", safeQuery.length() > 60 ? safeQuery.substring(0, 60) : safeQuery);
         }
         return arguments;
     }
@@ -70,16 +82,27 @@ final class SlotSupport {
      * 电话进 payload 前打码，避免编排观测面变成第二份 PII 账本。
      */
     static Map<String, String> confirmedSlots(Intent intent, String query) {
+        return confirmedSlots(intent, query, null);
+    }
+
+    static Map<String, String> confirmedSlots(Intent intent, String query, String memoryOrder) {
         Map<String, String> slots = new LinkedHashMap<>();
-        if (query == null || query.isBlank()) {
+        String safeQuery = query == null ? "" : query;
+        String latestOrder = null;
+        Matcher order = ORDER_NO.matcher(safeQuery);
+        while (order.find()) {
+            latestOrder = order.group(1);
+        }
+        if (latestOrder != null) {
+            slots.put("orderNo", latestOrder);
+        } else if (memoryOrder != null && !memoryOrder.isBlank()) {
+            slots.put("orderNo", memoryOrder.trim());
+        }
+        if (safeQuery.isBlank()) {
             return slots;
         }
-        Matcher order = ORDER_NO.matcher(query);
-        if (order.find()) {
-            slots.put("orderNo", order.group(1));
-        }
         if (intent == Intent.ACTION_ADDRESS) {
-            Matcher phone = PHONE.matcher(query);
+            Matcher phone = PHONE.matcher(safeQuery);
             if (phone.find()) {
                 slots.put("receiverPhone", maskPhone(phone.group(1)));
             }
@@ -107,6 +130,10 @@ final class SlotSupport {
     }
 
     static String dialogueText(String query, SessionStore.Session session) {
+        return dialogueText(query, session, null);
+    }
+
+    static String dialogueText(String query, SessionStore.Session session, String memoryOrder) {
         StringBuilder text = new StringBuilder(query == null ? "" : query);
         if (session != null && session.turns() != null) {
             for (SessionStore.Turn turn : session.turns()) {
@@ -114,6 +141,9 @@ final class SlotSupport {
                     text.append('\n').append(turn.text() == null ? "" : turn.text());
                 }
             }
+        }
+        if (memoryOrder != null && !memoryOrder.isBlank() && !text.toString().contains(memoryOrder.trim())) {
+            text.append('\n').append(memoryOrder.trim());
         }
         return text.toString();
     }
@@ -141,7 +171,8 @@ final class SlotSupport {
         return new AgentResult(question, dispatch.tool().intent(), "SLOT", CacheService.Layer.NONE,
                 List.of(), ctx.trace(), null, null, true, ctx.usage().prompt(), ctx.usage().completion(),
                 false, false, services.promptCatalog.version(), List.of(),
-                AgentResult.ContextComposition.NONE, List.of());
+                AgentResult.ContextComposition.NONE, List.of(), ctx.usage().chatPrompt(),
+                ctx.usage().memoryPrompt(), ctx.usage().memoryCompletion());
     }
 
     /**
@@ -176,11 +207,15 @@ final class SlotSupport {
      * @return null 表示不接管；否则 gap 非空即追问，槽位齐备且是读工具时才允许代为执行
      */
     DerivedCall derive(Intent intent, String query) {
+        return derive(intent, query, null);
+    }
+
+    DerivedCall derive(Intent intent, String query, String memoryOrder) {
         ToolName tool = ToolName.forIntent(intent);
         if (tool == null) {
             return null;
         }
-        Map<String, Object> slots = extractSlots(tool, query);
+        Map<String, Object> slots = extractSlots(tool, query, memoryOrder);
         List<String> missing = services.dispatcher.missingSlots(tool, slots);
         List<String> confident = GATEWAY_CONFIDENT_SLOTS.getOrDefault(tool, List.of());
         List<String> actionable = missing.stream().filter(confident::contains).toList();
@@ -201,12 +236,14 @@ final class SlotSupport {
                               StyleService.Tier styleTier, TokenUsage usage) {
         TurnServices.step(trace, sink, AgentState.SLOT_ASK, "合并补充信息");
         ToolName tool = ToolName.fromApiName(session.pendingTool());
+        String memoryOrder = services.memory == null ? null
+                : services.memory.orderNo(tenantId, customerId, conversationId).orElse(null);
         if (tool == null) {
             services.sessionStore.save(tenantId, customerId, TurnServices.clearPending(session));
             return services.fallback(AgentState.SLOT_ASK, trace, sink, FallbackReason.INTENT_UNRESOLVED, query,
                     "待办工具已失效", styleTier, usage);
         }
-        Map<String, Object> arguments = extractSlots(tool, query);
+        Map<String, Object> arguments = extractSlots(tool, query, memoryOrder);
         List<String> missing = services.dispatcher.missingSlots(tool, arguments);
         if (!missing.isEmpty()) {
             String slot = missing.get(0);
@@ -223,11 +260,15 @@ final class SlotSupport {
                     session.handoffTrail()));
             return new AgentResult(question, tool.intent(), "SESSION", CacheService.Layer.NONE, List.of(), trace,
                     null, null, true, usage.prompt(), usage.completion(), false, false,
-                    services.promptCatalog.version(), List.of(), AgentResult.ContextComposition.NONE, List.of());
+                    services.promptCatalog.version(), List.of(), AgentResult.ContextComposition.NONE, List.of(),
+                    usage.chatPrompt(), usage.memoryPrompt(), usage.memoryCompletion());
         }
         LlmTypes.ToolCall call = new LlmTypes.ToolCall("resumed", tool.apiName(), arguments);
         ToolDispatcher.Dispatch dispatch = services.dispatcher.dispatch(call, idempotencyToken,
-                dialogueText(query, session), requestFingerprint(query, idempotencyToken));
+                dialogueText(query, session, memoryOrder), requestFingerprint(query, idempotencyToken));
+        if (dispatch.refused()) {
+            return services.safeRefusal(query, tenantId, customerId, conversationId, session, trace, sink, usage, tool);
+        }
         TurnServices.step(trace, sink, AgentState.TOOL_EXEC, tool + "=" + dispatch.status());
         if (dispatch.duplicate()) {
             sink.duplicateSubmit(tool, "该请求已处理过，本次未重复执行");
@@ -236,6 +277,10 @@ final class SlotSupport {
         }
         sink.toolResult(tool, dispatch.status(), TurnServices.summarize(dispatch));
         if (dispatch.status() == ToolStatus.PENDING_APPROVAL) {
+            if (services.memory != null) {
+                services.memory.processToolResult(tenantId, customerId, conversationId, tool,
+                        dispatch.status(), dispatch.json());
+            }
             return compose.pendingApprovalAnswer(dispatch, session, query, sink, trace, tenantId, customerId,
                     "SESSION", List.of(), usage);
         }
@@ -255,8 +300,12 @@ final class SlotSupport {
             reflectedTools.add(tool);
             firstFailure = dispatch.json();
             services.noteReflection(tool, 2, trace, sink);
-            dispatch = services.dispatcher.dispatch(call, idempotencyToken, dialogueText(query, session),
+            dispatch = services.dispatcher.dispatch(call, idempotencyToken, dialogueText(query, session, memoryOrder),
                     requestFingerprint(query, idempotencyToken));
+            if (dispatch.refused()) {
+                return services.safeRefusal(query, tenantId, customerId, conversationId, session, trace, sink,
+                        usage, tool);
+            }
             TurnServices.step(trace, sink, AgentState.TOOL_EXEC, tool + "=retry " + dispatch.status());
             sink.toolExecuting(tool, dispatch.label());
             sink.toolResult(tool, dispatch.status(), TurnServices.summarize(dispatch));
@@ -268,9 +317,14 @@ final class SlotSupport {
         }
         List<LlmTypes.Message> messages = new ArrayList<>();
         messages.add(LlmTypes.Message.system(systemPrompt));
+        String finalJson = dispatch.json();
+        if (services.memory != null) {
+            finalJson = services.memory.processToolResult(tenantId, customerId, conversationId, tool,
+                    dispatch.status(), dispatch.json()).modelJson();
+        }
         // 反思过的那一枪把两次事实都摆给模型：失败枪不是业务事实，重试结果才是（票 144 规则二）。
-        String businessResult = firstFailure == null ? dispatch.json()
-                : "【第一次调用】\n" + firstFailure + "\n【重试后】\n" + dispatch.json();
+        String businessResult = firstFailure == null ? finalJson
+                : "【第一次调用】\n" + firstFailure + "\n【重试后】\n" + finalJson;
         messages.add(LlmTypes.Message.user(query + "\n\n【业务系统返回】\n" + businessResult));
         try {
             // 票 217：续办追问的第二跳同样逐 token 直推买家，必须过同一个流式守卫。
@@ -291,11 +345,11 @@ final class SlotSupport {
             AnswerEgressGuard.Result guarded = AnswerEgressGuard.sanitize(reply.content());
             AnswerEgressGuard.count(services.registry, "slot_resume", guarded.hits());
             String answer = guarded.text();
-            services.sessionStore.save(tenantId, customerId,
-                    services.sessionStore.appendTurn(TurnServices.clearPending(session), query, answer));
+            services.persistTurn(tenantId, customerId, conversationId, session, query, answer, usage);
             return new AgentResult(answer, tool.intent(), "SESSION", CacheService.Layer.NONE, List.of(),
                     trace, null, null, false, usage.prompt(), usage.completion(), true, false,
-                    services.promptCatalog.version(), List.of(), AgentResult.ContextComposition.NONE, List.of());
+                    services.promptCatalog.version(), List.of(), AgentResult.ContextComposition.NONE, List.of(),
+                    usage.chatPrompt(), usage.memoryPrompt(), usage.memoryCompletion());
         } catch (LlmException failure) {
             return services.fallback(AgentState.REPLY, trace, sink, TurnServices.mapLlmFailure(failure), query,
                     failure.getMessage(), styleTier, usage);
