@@ -15,9 +15,11 @@
 </template>
 
 <style scoped>
-.service-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
-.service-card li { display: grid; gap: 1px; }
-.service-card strong { font-size: 13px; }
-.service-card li span { color: var(--ink-3); font-size: 12px; }
-.side-fine { margin: 12px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.service-card { padding: 13px 16px; border-radius: var(--radius-panel); }
+.service-card h2 { margin: 0 0 9px; font-size: 12px; }
+.service-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.service-card li { display: grid; grid-template-columns: 86px 1fr; gap: 8px; align-items: baseline; }
+.service-card strong { font-size: 11px; }
+.service-card li span { color: var(--ink-3); font-size: 11px; }
+.side-fine { display: none; }
 </style>

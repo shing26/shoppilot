@@ -43,6 +43,7 @@ const emit = defineEmits<{
   submitFeedback: []
   cancelFeedback: []
   openSession: []
+  handoff: []
 }>()
 
 // ── 滚动跟随（round45 票 191）──────────────────────────────────────────────
@@ -172,6 +173,7 @@ function durationOf(answerId: string) {
         <button class="link session-trigger" type="button" @click="emit('openSession')">会话详情</button>
       </div>
     </header>
+    <slot />
 
     <section
       ref="threadEl"
@@ -199,7 +201,8 @@ function durationOf(answerId: string) {
       <details v-if="m.trace?.length" class="agent-run">
         <summary>
           <span class="agent-dot" :class="{ running: m.pending }"></span>
-          <span class="agent-title">查看处理过程</span>
+          <span class="agent-title">执行步骤</span>
+          <span class="agent-chain">识别意图 → 查询缓存 → 检索政策条款 → 调用工具 → 汇总结果与引用</span>
           <span class="agent-chevron">›</span>
         </summary>
         <div class="agent-body">
@@ -301,6 +304,11 @@ function durationOf(answerId: string) {
           <p class="cite-foot">只列本次回答引用到的条款，不代表整份文档都已生效。</p>
         </div>
       </details>
+      <div v-if="m.citations?.length" class="cite-chips" aria-label="引用条款">
+        <span v-for="(c, j) in m.citations.slice(0, 4)" :key="j" class="cite-chip">
+          引用 · {{ c.heading || c.ruleId || '未标注条款' }}
+        </span>
+      </div>
       <!--
         显式反馈（round45 票 191）：入口一直在后端（ADR 0039），页面却只有「重试」。
         点踩会进人工复核队列，是知识飞轮的真实起点；点赞只计数、不审。
@@ -318,6 +326,7 @@ function durationOf(answerId: string) {
           <button class="rate-btn" type="button" :disabled="feedbackInFlight" @click="emit('rate', i, 'UP')">有用</button>
           <button class="rate-btn" type="button" :disabled="feedbackInFlight" @click="emit('rate', i, 'DOWN')">没用</button>
         </template>
+        <button class="rate-btn handoff-btn" type="button" :disabled="asking" @click="emit('handoff')">转人工</button>
       </div>
       <form
         v-if="feedbackDraft?.index === i && feedbackDraft.verdict === 'DOWN'"
@@ -346,16 +355,17 @@ function durationOf(answerId: string) {
 .thread-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .thread-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 12px 20px; border-bottom: 1px solid var(--line); flex: none;
-  background: var(--panel);
+  padding: 10px 22px 6px; flex: none; background: transparent;
 }
 .thread-id { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.thread-id > div { display: flex; align-items: baseline; gap: 7px; }
 .live-dot {
   width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none;
   box-shadow: 0 0 0 3px var(--green-soft, #ecfdf3);
 }
-.thread-id strong { display: block; font-size: 13px; line-height: 1.3; }
-.thread-id small { display: block; color: var(--ink-3); font-size: 12px; }
+.thread-id strong { display: block; font-size: 12px; line-height: 1.3; font-weight: 500; color: var(--ink-2); }
+.thread-id small { display: block; color: var(--ink-3); font-size: 11px; }
+.thread-id small::before { content: '·'; margin-right: 6px; }
 .thread-context { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .order-chip {
   display: inline-flex; align-items: center; gap: 5px;
@@ -370,22 +380,24 @@ function durationOf(answerId: string) {
 }
 .session-trigger:hover { text-decoration: underline; }
 .day-divider {
-  display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12px;
-  letter-spacing: .06em; text-transform: uppercase;
+  display: none;
 }
 .day-divider::before, .day-divider::after {
   content: ''; height: 1px; background: var(--line-2); flex: 1;
 }
-.thread { display: flex; flex-direction: column; gap: 16px; padding: 24px 24px 8px; flex: 1; min-height: 0; overflow-y: auto; }
-.msg { max-width: 88%; }
-.msg.user { align-self: flex-end; text-align: right; }
-.msg-who { font-size: 12px; color: var(--ink-3); margin-bottom: 4px; letter-spacing: 0.02em; }
+.thread { display: flex; flex-direction: column; gap: 11px; padding: 12px 22px 16px; flex: 1; min-height: 0; overflow-y: auto; }
+.msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.msg.user { align-self: flex-end; align-items: flex-end; text-align: right; max-width: 72%; }
+.msg.assistant { align-self: stretch; width: 100%; }
+.msg-who { display: none; }
 .bubble {
-  border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 10px 14px;
-  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel-2); text-align: left;
-  font-size: 14px; line-height: 1.65;
+  order: 1;
+  border: 1px solid var(--line); border-radius: 10px; padding: 11px 15px;
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); text-align: left;
+  font-size: 13px; line-height: 1.65;
 }
-.msg.user .bubble { background: var(--ink); border-color: var(--ink); color: #fff; }
+.msg.assistant .bubble { box-sizing: border-box; width: 100%; }
+.msg.user .bubble { background: var(--teal); border-color: var(--teal); color: #fff; }
 .bubble.streaming::after { content: '▍'; color: var(--teal); margin-left: 2px; animation: blink 1s steps(2, start) infinite; }
 .msg.user .bubble.streaming::after { color: #fff; }
 @keyframes blink { 50% { opacity: 0; } }
@@ -403,26 +415,36 @@ function durationOf(answerId: string) {
 .typing { color: var(--ink-3); }
 .typing::after { content: '…'; }
 .agent-run {
-  margin: 10px 0 0; text-align: left; border: 1px solid var(--line);
-  border-radius: var(--radius-md); background: var(--panel); font-size: 12px; overflow: hidden;
+  order: 0;
+  width: 100%; box-sizing: border-box;
+  margin: 0 0 6px; text-align: left; border: none;
+  border-radius: 0; background: transparent; font-size: 11px; overflow: visible;
 }
 .agent-run summary {
-  cursor: pointer; color: var(--ink-2); display: flex; align-items: center; gap: 8px;
-  user-select: none; list-style: none; padding: 10px 12px;
+  cursor: pointer; color: var(--ink-3); display: flex; align-items: center; gap: 7px;
+  user-select: none; list-style: none; padding: 3px 0;
 }
 .agent-run summary::-webkit-details-marker { display: none; }
-.agent-run[open] summary { border-bottom: 1px solid var(--line); }
+.agent-run[open] summary { border-bottom: none; }
+.agent-chain {
+  flex: 1; min-width: 0;
+  color: var(--ink-3); font-size: 10px; letter-spacing: .01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .agent-dot {
   width: 8px; height: 8px; border-radius: 50%; background: var(--teal);
   box-shadow: 0 0 0 3px var(--teal-soft); flex: none;
 }
 .agent-dot.running { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(15, 118, 110, .12); } }
-.agent-title { color: var(--ink); font-weight: 600; }
+.agent-title { color: var(--ink-2); font-weight: 500; }
 .agent-overview { margin: 0; color: var(--ink-3); font-size: 12px; }
 .agent-chevron { margin-left: auto; color: var(--ink-3); transition: transform .15s ease; }
 .agent-run[open] .agent-chevron { transform: rotate(90deg); }
-.agent-body { padding: 10px 12px 12px; display: grid; gap: 12px; }
+.agent-body {
+  margin-top: 5px; padding: 10px 12px 12px; display: grid; gap: 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel-2);
+}
 .agent-plan {
   list-style: none; margin: 0; padding: 8px 10px; display: grid; gap: 5px;
   background: var(--teal-wash); border: 1px solid var(--teal-line-2); border-radius: var(--radius-sm);
@@ -450,7 +472,9 @@ function durationOf(answerId: string) {
   content: ''; position: absolute; left: -16px; top: 6px; width: 4px; height: 4px;
   border-radius: 50%; background: var(--teal-line);
 }
-.server-run { border-style: dashed; }
+.server-run { order: 4 !important; margin: 3px 0 0; }
+.server-run summary { padding: 4px 0; }
+.server-run .agent-body { margin-top: 4px; }
 .server-hint { color: var(--ink-3); font-size: 12px; }
 .server-steps { list-style: none; margin: 0; padding: 0 0 0 3px; display: grid; gap: 4px; }
 .server-steps li { display: flex; align-items: flex-start; gap: 8px; color: var(--ink-2); line-height: 1.45; }
@@ -458,27 +482,31 @@ function durationOf(answerId: string) {
 .run-error { margin: 0; color: var(--amber-ink); font-size: 12px; }
 .server-cites ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
 .server-cites li { display: flex; align-items: baseline; gap: 8px; color: var(--ink-2); line-height: 1.45; }
-.msg-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; text-align: left; }
+.msg-actions { order: 3; display: flex; align-items: center; gap: 10px; margin-top: 6px; text-align: left; }
 .msg-actions .fine { margin: 0; }
 .fallback {
+  order: 2;
   color: var(--amber-ink); background: var(--amber-soft); border: 1px solid var(--amber-line);
   border-radius: var(--radius-md); padding: 8px 10px; font-size: 13px; margin: 8px 0 0;
   text-align: left;
 }
 .cites {
+  order: 5;
   margin: 8px 0 0; text-align: left; font-size: 13px;
-  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel);
-  overflow: hidden;
+  border: none; background: transparent; overflow: visible;
 }
 .cites summary {
-  cursor: pointer; list-style: none; padding: 9px 12px;
+  cursor: pointer; list-style: none; padding: 3px 0;
   display: flex; align-items: baseline; gap: 8px; color: var(--ink-2);
 }
 .cites summary::-webkit-details-marker { display: none; }
 .cites-title { font-weight: 600; color: var(--ink); }
 .cites-meta { color: var(--ink-3); font-size: 12px; margin-left: auto; }
-.cites[open] summary { border-bottom: 1px solid var(--teal-line-2); }
-.cite-body { padding: 10px 12px 12px; display: grid; gap: 10px; }
+.cites[open] summary { border-bottom: 1px solid var(--line-2); }
+.cite-body {
+  margin-top: 5px; padding: 10px 12px; display: grid; gap: 10px;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel-2);
+}
 .cite-group h4 {
   margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--ink-3);
   font-family: var(--mono); overflow-wrap: anywhere;
@@ -487,14 +515,20 @@ function durationOf(answerId: string) {
 .cite-group li { color: var(--ink-2); }
 .cite-rule { color: var(--ink-3); margin-left: 6px; font-size: 12px; }
 .cite-foot { margin: 0; color: var(--ink-3); font-size: 12px; }
+.cite-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cite-chip {
+  padding: 3px 9px; border-radius: var(--radius-full);
+  background: var(--teal-soft); color: var(--teal-ink); font-size: 11px; line-height: 1.5;
+}
 .rate {
+  order: 6;
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-top: 6px; text-align: left; font-size: 12px;
+  margin-top: 2px; text-align: left; font-size: 11px;
 }
 .rate-ask { color: var(--ink-3); }
 .rate-btn {
   border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
-  border-radius: var(--radius-full, 999px); padding: 2px 10px; font: inherit; font-size: 12px;
+  border-radius: 6px; padding: 4px 13px; min-height: 28px; font: inherit; font-size: 11px;
   cursor: pointer;
 }
 .rate-btn:hover:not(:disabled) {
@@ -502,7 +536,7 @@ function durationOf(answerId: string) {
 }
 .rate-btn:disabled { cursor: default; opacity: .6; }
 .rate-done { color: var(--ink-3); }
-.rate-reason { display: flex; align-items: center; gap: 8px; margin-top: 8px; text-align: left; }
+.rate-reason { order: 7; display: flex; align-items: center; gap: 8px; margin-top: 8px; text-align: left; }
 .rate-reason input {
   flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-md);
   padding: 6px 10px; font: inherit; font-size: 13px; background: var(--panel); color: var(--ink);
@@ -515,7 +549,7 @@ function durationOf(answerId: string) {
   border-radius: var(--radius-md); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
 }
 .rate-submit:disabled { opacity: .6; cursor: default; }
-.rate-error { margin: 6px 0 0; color: var(--rose); font-size: 12px; text-align: left; }
+.rate-error { order: 8; margin: 6px 0 0; color: var(--rose); font-size: 12px; text-align: left; }
 
 @media (max-width: 960px) {
   .thread { max-height: 62vh; }
@@ -526,6 +560,8 @@ function durationOf(answerId: string) {
   .session-trigger { min-height: 40px; display: inline-flex; align-items: center; padding: 0 6px; }
   .order-chip { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
   .thread { padding: 16px 14px 6px; }
-  .msg { max-width: 96%; }
+  .msg { max-width: 100%; }
+  .msg.user { max-width: 90%; }
+  .agent-chain { display: none; }
 }
 </style>

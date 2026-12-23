@@ -123,9 +123,32 @@ const refundTarget = ref<RefundItem | null>(null)
 const refundDecision = ref<'APPROVE' | 'REJECT'>('APPROVE')
 const refundDialogNote = ref('')
 const refundDialogError = ref('')
+const lastRefundReceipt = ref<{
+  refundId: number
+  orderNo: string
+  amountFen: number
+  decision: 'APPROVE' | 'REJECT'
+  note: string
+} | null>(null)
+
+const WORKSPACE_VIEWS: readonly WorkspaceView[] = [
+  'queue',
+  'refunds',
+  'quality',
+  'channels',
+  'conversations',
+  'knowledge',
+  'operations',
+  'staff',
+  'activation',
+]
+const requestedView = (() => {
+  const raw = new URLSearchParams(window.location.search).get('view')
+  return raw && (WORKSPACE_VIEWS as readonly string[]).includes(raw) ? raw as WorkspaceView : null
+})()
 
 // ADR 0073：工作台是三视图控制台；质量视图只读，不做任何干预动作。
-const view = ref<WorkspaceView>('queue')
+const view = ref<WorkspaceView>(requestedView ?? 'queue')
 const staff = ref<StaffAccount[]>([])
 const staffLoading = ref(false)
 const staffError = ref('')
@@ -411,7 +434,7 @@ const accessDeniedMessage = computed(() => {
     return '渠道连接只对管理员开放；当前账号是坐席。'
   }
   if (view.value === 'operations') {
-    return '运营视图只对管理员开放。'
+    return '运营视图只对管理员开放；入口按后端 capabilities 渲染，真正的边界在后端校验。'
   }
   return '当前账号没有访问这个功能的权限。'
 })
@@ -461,7 +484,7 @@ async function acceptSession(logged: Session) {
   password.value = ''
   showLogin.value = false
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(normalized))
-  if (!canView(normalized.capabilities, view.value)) {
+  if (!canView(normalized.capabilities, view.value) && !requestedView) {
     view.value = firstVisibleView(normalized.capabilities) ?? 'queue'
   }
   const tasks: Promise<unknown>[] = []
@@ -544,6 +567,7 @@ function signOut() {
   refundError.value = ''
   refundNote.value = ''
   refundTarget.value = null
+  lastRefundReceipt.value = null
   channel.value = null
   channelError.value = ''
   channelNote.value = ''
@@ -1507,11 +1531,11 @@ async function refreshRefunds() {
 }
 
 /** 资金动作的确认框：把金额、订单、责任人摆出来，不用浏览器原生 confirm。 */
-function openRefund(refund: RefundItem, decision: 'APPROVE' | 'REJECT') {
+function openRefund(refund: RefundItem, decision: 'APPROVE' | 'REJECT', note = '') {
   if (!session.value || refundInFlight.value) return
   refundTarget.value = refund
   refundDecision.value = decision
-  refundDialogNote.value = ''
+  refundDialogNote.value = note
   refundDialogError.value = ''
 }
 
@@ -1525,19 +1549,38 @@ function closeRefund() {
 async function confirmRefund() {
   const refund = refundTarget.value
   if (!refund || !session.value || refundInFlight.value) return
+  const decision = refundDecision.value
+  const note = refundDialogNote.value.trim()
   refundInFlight.value = refund.refundId
   refundNote.value = ''
   refundDialogError.value = ''
-  const result = await reviewRefund(refund.refundId, refundDecision.value, refundDialogNote.value.trim(), session.value)
+  const result = await reviewRefund(refund.refundId, decision, note, session.value)
   refundInFlight.value = 0
   if (result.status >= 200 && result.status < 300) {
+    lastRefundReceipt.value = {
+      refundId: refund.refundId,
+      orderNo: refund.orderNo,
+      amountFen: refund.amountFen,
+      decision,
+      note,
+    }
     refundTarget.value = null
     refundDialogNote.value = ''
-    refundNote.value = describe(result, refundDecision.value === 'APPROVE' ? '已放行' : '已驳回')
+    refundNote.value = describe(result, decision === 'APPROVE' ? '已放行' : '已驳回')
     await refreshRefunds()
     return
   }
   refundDialogError.value = describe(result, '')
+}
+
+function openTicketFromRefund(ticketId: string) {
+  selectView('queue')
+  selectTicket(ticketId)
+}
+
+function openTicketFromConversation(ticketId = '') {
+  selectView('queue')
+  if (ticketId) selectTicket(ticketId)
 }
 
 onMounted(() => {
@@ -1550,7 +1593,7 @@ onMounted(() => {
     navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage)
   }
   if (session.value) {
-    if (!canView(session.value.capabilities, view.value)) {
+    if (!canView(session.value.capabilities, view.value) && !requestedView) {
       view.value = firstVisibleView(session.value.capabilities) ?? 'queue'
     }
     if (hasCapability(session.value.capabilities, 'tickets')) void refresh()
@@ -1652,18 +1695,21 @@ function clearStoredSession() {
 
         <div class="work-area">
           <section v-if="!currentViewAllowed" class="access-denied" role="alert">
-            <p class="denied-code">403 · 权限不足</p>
-            <h2>这个账号不能访问「{{ VIEW_LABEL[view] }}」</h2>
-            <p>{{ accessDeniedMessage }}</p>
-            <div class="denied-actions">
-              <button
-                v-if="session.capabilities.includes('tickets')"
-                class="primary"
-                type="button"
-                @click="selectView('queue')"
-              >返回工单队列</button>
-              <button class="ghost" type="button" @click="signOut">换一个账号</button>
+            <div class="denied-card">
+              <span class="denied-mark" aria-hidden="true">!</span>
+              <h2>这个账号不能访问「{{ VIEW_LABEL[view] }}」</h2>
+              <p>{{ accessDeniedMessage }} 需要该视图权限时，请联系店铺管理员开通。</p>
+              <div class="denied-actions">
+                <button
+                  v-if="session.capabilities.includes('tickets')"
+                  class="primary"
+                  type="button"
+                  @click="selectView('queue')"
+                >返回工单队列</button>
+                <button class="ghost" type="button" @click="signOut">换账号</button>
+              </div>
             </div>
+            <p class="denied-note">买家的 403 与坐席的 403 不是同一句话。</p>
           </section>
 
           <QueueView
@@ -1715,6 +1761,7 @@ function clearStoredSession() {
             @reply="sendConversationReply"
             @refresh-memory="refreshConversationMemory"
             @delete-memory="deleteSelectedConversationMemory"
+            @open-queue="openTicketFromConversation"
           />
 
           <RefundsView
@@ -1723,12 +1770,15 @@ function clearStoredSession() {
             :refund-error="refundError"
             :refund-in-flight="refundInFlight"
             :refund-tickets="refundTickets"
+            :receipt="lastRefundReceipt"
             @open="openRefund"
+            @open-ticket="openTicketFromRefund"
           />
 
           <KnowledgeView
             v-else-if="view === 'knowledge'"
             v-model:draft="draft"
+            :tenant-id="session.tenantId"
             :feedback="feedback"
             :feedback-loading="feedbackLoading"
             :feedback-error="feedbackError"
@@ -1845,7 +1895,7 @@ function clearStoredSession() {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 212px minmax(0, 1fr);
   gap: 0;
   align-items: stretch;
 }
@@ -1855,30 +1905,49 @@ function clearStoredSession() {
   gap: 16px;
   align-content: start;
   overflow-y: auto;
-  padding: 20px 24px 32px;
+  padding: 18px 24px 24px;
 }
 .access-denied {
-  max-width: 560px;
-  margin: 56px auto;
-  padding: 28px;
+  min-height: calc(100dvh - 98px);
   display: grid;
-  gap: 10px;
+  align-content: center;
+  justify-items: center;
+  gap: 22px;
+}
+.denied-card {
+  width: min(370px, 100%);
+  padding: 34px 30px 30px;
+  text-align: center;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-1);
 }
-.denied-code {
-  margin: 0;
+.denied-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--rose-soft);
   color: var(--rose);
-  font-size: 12px;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
 }
-.access-denied h2 { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); }
-.access-denied p { margin: 0; color: var(--ink-2); line-height: var(--leading-base); }
-.denied-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.denied-card h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+}
+.denied-card p { margin: 0; color: var(--ink-2); line-height: 1.65; font-size: 13px; }
+.denied-actions { display: grid; width: 100%; gap: 8px; margin-top: 8px; }
+.denied-actions button { width: 100%; min-height: 38px; }
+.denied-note { color: var(--ink-3); font-size: 12px; text-align: center; margin: 0; }
 
 @media (max-width: 960px) {
   .shell { height: auto; min-height: 100dvh; overflow: visible; }

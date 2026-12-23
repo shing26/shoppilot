@@ -19,140 +19,119 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{ demoEnter: []; submit: [] }>()
-
-function toggleLogin() {
-  showLogin.value = !showLogin.value
-}
 </script>
 
 <template>
-  <section class="gate">
-    <div class="gate-brand">
-      <div class="gate-mark">AC</div>
-      <p class="eyebrow">买家服务</p>
-      <h1>订单、政策与售后，<br>在同一条对话里说清楚</h1>
-      <p class="lede">
-        政策咨询、订单核验与售后办理在同一条对话里完成。需要转人工时直接转，
-        并留下一个可追踪的工单号。
-      </p>
-      <p class="gate-foot">本店客服在线 · 办理类问题先核验归属</p>
-    </div>
-
-    <div class="gate-form">
-      <p class="eyebrow">开始咨询</p>
-      <h2>登录{{ storeLabel === '本店' ? '店铺客服' : storeLabel }}</h2>
-      <p class="form-lede">登录后可查看订单、工单进度与历史对话；演示档可直接进入。</p>
-      <div class="gate-actions">
-        <button class="primary big" type="button" @click="toggleLogin">
-          {{ showLogin ? '收起账号登录' : '用买家账号登录' }}
-        </button>
-        <button class="ghost" type="button" :disabled="demoLoading || !hasStoreCode" @click="emit('demoEnter')">
-          {{ demoLoading ? '正在进入…' : '一键体验买家' }}
-        </button>
+  <section class="gate-card">
+    <header class="gate-brand">
+      <span class="gate-mark">AC</span>
+      <div>
+        <strong>买家服务</strong>
+        <span class="online-chip">本店客服在线</span>
       </div>
+    </header>
 
-      <form v-if="showLogin" class="login" @submit.prevent="emit('submit')">
-        <label>买家账号
-          <input v-model="username" type="text" autocomplete="username" placeholder="例如 buyer" />
-        </label>
-        <label>口令
-          <input v-model="password" type="password" autocomplete="current-password" placeholder="演示口令见 .env" />
-        </label>
-        <button class="primary" type="submit" :disabled="!hasStoreCode || !username.trim() || !password">登录</button>
-      </form>
+    <h1>订单、政策与售后，<br />在同一条对话里说清楚</h1>
+    <p class="lede">
+      政策咨询、订单核验与售后办理在同一条对话里完成。需要转人工时直接转，
+      并留下一个可追踪的工单号。
+    </p>
+    <p class="verify-line">办理类问题先核验归属</p>
 
-      <p v-if="!hasStoreCode" class="err">
-        缺少店铺码：请通过店铺链接进入（例如 <span class="mono">/buyer/?store=T001</span>）
-      </p>
-      <p v-else-if="guestError" class="err">{{ guestError }}</p>
-      <p v-else-if="autoGuest" class="fine">正在为你进入店铺…</p>
+    <button class="primary demo-btn" type="button" :disabled="demoLoading || !hasStoreCode" @click="emit('demoEnter')">
+      {{ demoLoading ? '正在进入…' : '一键体验买家' }}
+    </button>
+    <p class="demo-note">演示档可一键进入；正式部署请用买家账号登录。</p>
+
+    <p v-if="!hasStoreCode" class="err">
+      缺少店铺码：请通过店铺链接进入（例如 <span class="mono">/buyer/?store=T001</span>）
+    </p>
+    <p v-else-if="guestError" class="err">{{ guestError }}</p>
+    <p v-else-if="autoGuest && !showLogin" class="fine">正在为你进入店铺…</p>
+
+    <div class="divider"></div>
+
+    <button v-if="!showLogin" class="ghost reveal-btn" type="button" @click="showLogin = true">
+      用买家账号登录
+    </button>
+    <form v-if="showLogin" class="login" @submit.prevent="emit('submit')">
+      <h2>用买家账号登录</h2>
+      <label>买家账号
+        <input v-model="username" type="text" autocomplete="username" placeholder="例如 buyer" />
+      </label>
+      <label>口令
+        <input v-model="password" type="password" autocomplete="current-password" placeholder="演示口令见 .env" />
+      </label>
+      <button class="primary login-btn" type="submit" :disabled="!hasStoreCode || !username.trim() || !password">登录</button>
       <p v-if="loginError" class="err">{{ loginError }}</p>
-      <p class="fine">演示档可一键进入；正式部署请用买家账号登录。</p>
-    </div>
+      <p class="scope-note">登录后可查看订单、工单进度与历史对话 · 店铺 {{ storeLabel }}</p>
+    </form>
   </section>
 </template>
 
 <style scoped>
-.gate {
+.gate-card {
   box-sizing: border-box;
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(380px, 0.95fr);
-  max-width: 1040px;
-  width: 100%;
-  margin: 48px auto 0;
+  width: min(600px, 100%);
+  margin: 22px auto;
+  padding: 32px 34px 30px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
-  overflow: hidden;
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-1);
 }
-.gate-brand {
-  background: var(--chrome);
-  color: var(--chrome-ink);
-  padding: 44px;
-  display: flex;
-  flex-direction: column;
-}
+.gate-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; }
 .gate-mark {
-  width: 32px; height: 32px; border-radius: 8px;
+  width: 36px; height: 36px; border-radius: 9px;
   background: var(--teal); color: #fff;
   display: grid; place-items: center;
-  font-size: 12px; font-weight: 700; letter-spacing: 0.4px;
-  margin-bottom: 28px;
+  font-size: 13px; font-weight: 700; letter-spacing: .3px;
 }
-.gate-brand .eyebrow { color: var(--teal-line); margin: 0 0 12px; }
-.gate-brand h1 {
-  margin: 0 0 16px;
+.gate-brand strong { display: block; font-size: 14px; line-height: 1.25; }
+.online-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-line);
+  color: var(--teal-ink);
+  font-size: 10px;
+}
+.online-chip::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--teal); }
+.gate-card h1 {
+  margin: 0 0 12px;
   font-family: var(--serif);
-  font-size: 32px;
+  font-size: 28px;
   font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
+  line-height: 1.4;
+  letter-spacing: -.01em;
 }
-.gate-brand .lede {
-  margin: 0 0 28px;
-  color: var(--chrome-muted);
-  font-size: 14px;
-  line-height: 1.75;
-  max-width: 400px;
+.lede { margin: 0 0 12px; color: var(--ink-2); font-size: 13px; line-height: 1.7; }
+.verify-line { margin: 0 0 18px; color: var(--teal); font-size: 12px; font-weight: 600; }
+.demo-btn { width: 100%; min-height: 40px; font-size: 13px; }
+.demo-note { margin: 8px 0 20px; text-align: center; color: var(--ink-3); font-size: 11px; }
+.divider { height: 1px; background: var(--line); margin: 20px 0 18px; }
+.reveal-btn { width: 100%; min-height: 38px; margin-top: 8px; }
+.login { display: grid; gap: 12px; }
+.login h2 { margin: 0 0 2px; font-size: 14px; }
+.login label { display: grid; gap: 5px; color: var(--ink-2); font-size: 12px; }
+.login input { width: 100%; box-sizing: border-box; min-height: 38px; }
+.login-btn {
+  min-height: 42px;
+  margin-top: 8px;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
 }
-.gate-foot {
-  margin: 24px 0 0;
-  color: var(--chrome-muted);
-  font-size: 12px;
-}
-.gate-form {
-  padding: 44px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.gate-form h2 {
-  margin: 0 0 8px;
-  font-family: var(--serif);
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
-}
-.form-lede { margin: 0 0 24px; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
-.gate-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.big { padding: 9px 18px; font-size: 14px; }
-.login {
-  display: grid; gap: 10px; margin: 24px 0 0; text-align: left;
-  padding-top: 20px; border-top: 1px solid var(--line);
-}
-.login label { display: grid; gap: 5px; font-size: 13px; color: var(--ink-2); }
-.login input { width: 100%; box-sizing: border-box; }
-.login button { margin-top: 2px; }
+.login-btn:hover:not(:disabled) { background: var(--chrome); border-color: var(--chrome); }
+.scope-note { margin: 2px 0 0; text-align: center; color: var(--ink-3); font-size: 11px; }
+.fine { margin: 0; }
 
 @media (max-width: 640px) {
-  .gate { grid-template-columns: 1fr; margin: 16px 0 0; }
-  .gate-brand { padding: 24px 20px; }
-  .gate-brand h1 { font-size: 25px; }
-  .gate-foot { display: none; }
-  .gate-form { padding: 24px 20px; }
-  .gate-actions { flex-direction: column; align-items: stretch; }
-  .gate-actions .link { align-self: center; margin-top: 10px; }
+  .gate-card { margin: 12px 0; padding: 24px 20px; }
+  .gate-card h1 { font-size: 24px; }
 }
 </style>

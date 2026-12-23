@@ -1,0 +1,160 @@
+{
+  "results": [
+    {
+      "name": "home.dual-entry",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "home.maintainer-collapsed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "home.maintainer-expanded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "buyer.login-gate",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "buyer.empty-welcome",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "buyer.answer-citations",
+      "ok": true,
+      "detail": "chips=4"
+    },
+    {
+      "name": "buyer.rate-row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "buyer.rate-up",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "buyer.handoff-ticket",
+      "ok": true,
+      "detail": " → | 22401 | 待付款 | 家居日用 | ¥195.35 |  | 12-23 09:05 下单 · 查看详情与物流 |  | 问问这单 → | 查看全部订单 | 售后进度 | 工单 #T…304213-p | 等待处理 | 买家提交 | 坐席领取 | 处理结论 |  | 等待坐席领取，当前 预计 24 小时内回复。 |  | 查看处理记录 → | 会话详情 → | 服务范围 | 订单与物流 | 查状态、金额、轨迹 | 退换与理赔 | 按店铺政策办理 | 人工接管 | 答不了就转，给可追踪工单"
+    },
+    {
+      "name": "buyer.weak-network-loading",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "queue.empty-state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "queue.claim",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "queue.resolve",
+      "ok": true,
+      "detail": "已处理完成 + 结单结论可见（targeted re-check）"
+    },
+    {
+      "name": "refund.note-required",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "refund.approve",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "refund.reject-note-required",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "refund.reject",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "conversation.memory-card",
+      "ok": true,
+      "detail": "会话记忆 | ACTIVE | 刷新记忆 |  | 仅坐席可见；业务查询结果优先于买家自述与摘要。 |  | 较早对话：买家咨询订单 90001 的售后事项。 |  | 订单号 | 买家自述 | 90001 | 删除摘要 | 渠道 | 网页访客 | 店铺 | T001 | 订单 | C001 | 去向 | 转人工队列 | 记入会话 |  | 已驳回 |  | ×"
+    },
+    {
+      "name": "conversation.memory-slot",
+      "ok": true,
+      "detail": "slots=1"
+    },
+    {
+      "name": "conversation.takeover-state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "conversation.delete-confirm",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "conversation.empty-state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "knowledge.review",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "knowledge.file",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "knowledge.publish",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "quality.tool-risk",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "quality.audit",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "quality.readonly",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "permission.agent-403",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "permission.buyer-403",
+      "ok": true,
+      "detail": "status=403 body={\"code\":\"role.denied\",\"message\":\"该端点需要运维凭证或坐席/管理员账号\",\"traceId\":\"6c9158e8-801b-48d7-94b0-e5e4d58642e8\"}"
+    },
+    {
+      "name": "permission.buyer-memory-403",
+      "ok": true,
+      "detail": "status=403"
+    }
+  ],
+  "errors": []
+}

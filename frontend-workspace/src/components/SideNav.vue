@@ -65,6 +65,7 @@ const can = (capability: Capability) => hasCapability(props.capabilities, capabi
     <div class="nav-foot">
       <strong>店铺 {{ tenantId }}</strong>
       <span>{{ roleLabel }} · 队列每 {{ refreshSeconds }} 秒自动刷新</span>
+      <small>菜单按后端 capabilities 渲染；无权视图有拒绝态。</small>
     </div>
   </aside>
 </template>
@@ -125,6 +126,12 @@ const can = (capability: Capability) => hasCapability(props.capabilities, capabi
 }
 .nav-foot strong { font-size: 12px; color: var(--chrome-ink); }
 .nav-foot span { color: var(--chrome-muted); font-size: 12px; }
+.nav-foot small {
+  margin-top: 12px;
+  color: var(--chrome-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
 
 @media (max-width: 960px) {
   /* 最多七个视图：三列三行比一行七列好按，也不会把「渠道会话」压成两个字一行。 */

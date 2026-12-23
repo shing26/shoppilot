@@ -1,15 +1,15 @@
 <script setup lang="ts">
 /**
- * 侧栏「最近订单 / 最近工单」（round44 票 188 从 `App.vue` 拆出）。
+ * 侧栏「订单 / 工单 / 售后进度」（round44 票 188 从 `App.vue` 拆出）。
  *
- * <p>只读展示 + 发事件：刷新、切换标签、点订单去问、点工单开抽屉都由 `App.vue` 执行——
- * 数据拉取与持久化状态不在这一层。
+ * <p>只读展示 + 发事件：刷新、切换标签、点订单去问、点工单开抽屉都由 `App.vue` 执行。
+ * 会话记忆仍是服务端与根组件的状态，这一层不缓存或改写订单/工单事实。
  */
 import { computed } from 'vue'
-import { countLabel } from 'frontend-shared'
+import { countLabel, shortTicketId } from 'frontend-shared'
 import type { MyOrder, OrderDetail, OrderLogistics } from '../api'
-import { PRIORITY_LABEL, STATUS_LABEL, type Ticket } from '../types'
-import { ORDER_STATUS_LABEL, formatTime, slaText } from '../lib/format'
+import { STATUS_LABEL, type Ticket } from '../types'
+import { formatTime, slaText } from '../lib/format'
 import OrderCard from './OrderCard.vue'
 
 const sideTab = defineModel<'orders' | 'tickets'>('sideTab', { required: true })
@@ -24,13 +24,11 @@ const props = defineProps<{
   orderError: string
   ticketError: string
   now: number
-  /** 展开中的订单号；空串表示全部收起。详情数据由 `App.vue` 拉取后下传。 */
   expandedOrderNo: string
   orderDetail: OrderDetail | null
   orderLogistics: OrderLogistics | null
   orderDetailLoading: boolean
   orderDetailError: string
-  /** 本次对话识别到的订单号；用于「本次涉及的订单」上下文卡。 */
   orderContextNo: string
 }>()
 
@@ -43,12 +41,9 @@ const emit = defineEmits<{
   openSession: []
 }>()
 
-// P0 侧栏：默认只露出 2 条，避免工单历史把聊天淹没。
 const visibleOrders = computed(() => (showAllOrders.value ? props.orders : props.orders.slice(0, 2)))
-const visibleTickets = computed(() => (showAllTickets.value ? props.tickets : props.tickets.slice(0, 2)))
-const contextOrder = computed(() =>
-  props.orderContextNo ? props.orders.find((order) => order.orderNo === props.orderContextNo) ?? null : null,
-)
+const visibleTickets = computed(() => (showAllTickets.value ? props.tickets : props.tickets.slice(0, 4)))
+const nextTicket = computed(() => props.tickets[0] ?? null)
 
 function pickTab(tab: 'orders' | 'tickets') {
   sideTab.value = tab
@@ -69,7 +64,7 @@ function refreshActive() {
 </script>
 
 <template>
-  <section class="side-card side-activity">
+  <section class="side-activity">
     <div class="side-tabbar">
       <div class="side-tabs" role="tablist" aria-label="订单与工单">
         <button
@@ -93,40 +88,12 @@ function refreshActive() {
           工单<span class="tab-count">{{ countLabel(tickets.length) }}</span>
         </button>
       </div>
-      <button
-        class="link tab-refresh"
-        type="button"
-        :disabled="ordersLoading || ticketsLoading"
-        @click="refreshActive"
-      >
-        刷新
-      </button>
     </div>
 
     <template v-if="sideTab === 'orders'">
       <div class="section-head">
-        <h2>本次涉及的订单</h2>
-        <span class="section-note">来自对话上下文</span>
-      </div>
-      <div v-if="contextOrder" class="context-order">
-        <div class="context-top">
-          <strong class="mono">{{ contextOrder.orderNo }}</strong>
-          <span class="pill">{{ ORDER_STATUS_LABEL[contextOrder.status] ?? contextOrder.status }}</span>
-        </div>
-        <p class="context-meta">
-          {{ contextOrder.categoryName }}
-          <span>¥{{ (contextOrder.amountFen / 100).toFixed(2) }}</span>
-        </p>
-        <button class="link context-link" type="button" @click="emit('toggleOrder', contextOrder.orderNo)">
-          查看订单详情与物流 →
-        </button>
-      </div>
-      <p v-else class="context-empty">
-        本次对话还没有关联订单。展开任一订单后提问，客服会带上这单的上下文。
-      </p>
-
-      <div class="section-head orders-head">
-        <h2>全部订单</h2>
+        <h2>最近订单</h2>
+        <button class="link" type="button" :disabled="ordersLoading" @click="emit('refreshOrders')">刷新</button>
       </div>
       <p v-if="orderError" class="err">{{ orderError }}</p>
       <p v-else-if="ordersLoading" class="empty">正在读取订单…</p>
@@ -148,11 +115,36 @@ function refreshActive() {
       <button v-if="orders.length > 2" class="link side-more" type="button" @click="toggleOrders">
         {{ showAllOrders ? '收起' : '查看全部订单' }}
       </button>
+
+      <section class="aftercare-progress">
+        <header class="progress-head">
+          <div>
+            <strong>售后进度</strong>
+            <span v-if="nextTicket" class="mono">工单 #{{ shortTicketId(nextTicket.id) }}</span>
+          </div>
+          <span v-if="nextTicket" class="status-pill">{{ STATUS_LABEL[nextTicket.status] ?? nextTicket.status }}</span>
+        </header>
+        <template v-if="nextTicket">
+          <ol class="progress-steps" :aria-label="'工单 ' + nextTicket.id + ' 售后进度'">
+            <li class="done"><i></i><span>买家提交</span></li>
+            <li :class="{ done: !!nextTicket.assignee }"><i></i><span>坐席领取</span></li>
+            <li :class="{ done: nextTicket.status === 'RESOLVED' }"><i></i><span>处理结论</span></li>
+          </ol>
+          <p>
+            <template v-if="nextTicket.status === 'RESOLVED'">处理已完成，结论已回到买家。</template>
+            <template v-else-if="nextTicket.assignee">坐席已领取，结论会回到这里；点开看处理记录。</template>
+            <template v-else>等待坐席领取，当前 {{ slaText(nextTicket, now) }}。</template>
+          </p>
+          <button class="link" type="button" @click="emit('openTicket', nextTicket)">查看处理记录 →</button>
+        </template>
+        <p v-else class="empty">转人工后，售后进度会在这里更新。</p>
+      </section>
     </template>
 
     <template v-else>
       <div class="section-head">
-        <h2>售后进度</h2>
+        <h2>售后工单</h2>
+        <button class="link" type="button" :disabled="ticketsLoading" @click="refreshActive">刷新</button>
       </div>
       <p v-if="ticketError" class="err">{{ ticketError }}</p>
       <p v-else-if="ticketsLoading" class="empty">正在读取…</p>
@@ -167,146 +159,127 @@ function refreshActive() {
           @keyup.enter="emit('openTicket', t)"
         >
           <div class="ticket-top">
-            <strong class="mono ticket-number" :title="'工单号 ' + t.id">{{ t.id }}</strong>
-            <span class="pill">{{ STATUS_LABEL[t.status] ?? t.status }}</span>
+            <strong class="mono ticket-number" :title="'工单号 ' + t.id">#{{ shortTicketId(t.id) }}</strong>
+            <span class="status-pill">{{ STATUS_LABEL[t.status] ?? t.status }}</span>
           </div>
           <p class="ticket-query">{{ t.userQuery }}</p>
-          <div class="ticket-timeline">
-            <span class="step done">已提交 <time>{{ formatTime(t.createdAt) }}</time></span>
-            <span v-if="t.escalatedAt" class="step warn">已加急跟进 <time>{{ formatTime(t.escalatedAt) }}</time></span>
-            <span class="step" :class="{ done: t.status === 'RESOLVED' }">
-              {{ STATUS_LABEL[t.status] ?? t.status }}<template v-if="t.status !== 'RESOLVED'"> · {{ slaText(t, now) }}</template>
-            </span>
-          </div>
-          <div class="ticket-meta">
-            <span>{{ PRIORITY_LABEL[t.priority ?? 'normal'] ?? t.priority }}</span>
-            <span>{{ t.assignee ?? '待分配' }}</span>
-            <span class="ticket-open">查看进度 →</span>
-          </div>
+          <p class="ticket-time">{{ formatTime(t.createdAt) }} · {{ t.assignee ?? '等待领取' }}</p>
         </article>
       </div>
       <p v-else class="empty">你还没有需要人工处理的工单</p>
-      <button v-if="tickets.length > 2" class="link side-more" type="button" @click="toggleTickets">
+      <button v-if="tickets.length > 4" class="link side-more" type="button" @click="toggleTickets">
         {{ showAllTickets ? '收起' : '查看全部工单' }}
       </button>
     </template>
 
-    <!-- 会话号等信息按需在抽屉里看，不再常驻侧栏。 -->
     <button class="link session-detail" type="button" @click="emit('openSession')">会话详情 →</button>
   </section>
 </template>
 
 <style scoped>
+.side-activity { display: grid; gap: 12px; align-content: start; }
 .side-tabbar {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 14px;
-  border-bottom: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  padding: 4px;
 }
-.side-tabs {
-  display: flex; gap: 20px; padding: 0; margin: 0;
-  border-bottom: none;
-}
+.side-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 4px; }
 .side-tab {
-  border: none; background: transparent; color: var(--ink-3);
-  border-radius: 0; padding: 8px 2px 9px; cursor: pointer; font-size: 13px;
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
 }
-.tab-refresh { margin-bottom: 10px; font-size: 12px; flex: none; }
 .side-tab.active {
   color: var(--ink);
-  border-bottom-color: var(--teal);
+  background: var(--panel-2);
+  border-color: var(--line);
   font-weight: 600;
 }
-.tab-count {
-  min-width: 18px; padding: 0 5px; border-radius: var(--radius-xs); background: var(--panel-2);
-  border: 1px solid var(--line);
-  color: var(--ink-3); font-size: 12px; line-height: 18px; text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.side-tab.active .tab-count { background: var(--teal-soft); border-color: var(--teal-line); color: var(--teal-ink); }
-.side-activity .section-head { margin-bottom: 8px; }
-.side-activity .section-head h2 { font-size: 12px; }
-.section-note { color: var(--ink-3); font-size: 12px; margin-left: auto; }
-.context-order {
-  border: 1px solid var(--teal-line);
-  background: var(--teal-wash);
-  border-radius: var(--radius-md);
-  padding: 14px 20px;
-  margin-bottom: 16px;
-}
-.context-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.context-top strong { font-size: 12px; overflow-wrap: anywhere; }
-.context-meta {
-  display: flex; justify-content: space-between; gap: 8px;
-  margin: 4px 0 6px; color: var(--ink-2); font-size: 12px;
-}
-.context-meta span { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.context-link { font-size: 12px; }
-.context-empty {
-  margin: 0 0 16px;
-  padding: 14px 20px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-md);
-  color: var(--ink-3);
-  font-size: 12px;
-  line-height: 1.6;
-}
-.orders-head { padding-top: 2px; }
-.side-more { display: block; margin: 8px auto 0; font-size: 12px; }
-/* 只留侧栏这一层滚动（round46 票 192）：卡片内部的第二个滚动区会把展开的深度卡裁掉。 */
+.tab-count { color: var(--ink-3); font-size: 10px; font-variant-numeric: tabular-nums; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.section-head h2 { margin: 0; font-size: 12px; font-weight: 600; }
+.section-head .link { font-size: 11px; }
+.side-more { justify-self: center; font-size: 11px; }
 .order-list { display: grid; gap: 8px; }
-.ticket-list { display: grid; gap: 10px; }
+.order-list :deep(.order-card) {
+  border-color: var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  padding: 12px 15px;
+}
+.order-list :deep(.order-top strong) { font-family: var(--font); font-size: 13px; font-weight: 600; }
+.order-list :deep(.order-top .pill) { font-size: 10px; }
+.order-list :deep(.order-meta) { margin-top: 3px; font-size: 11px; }
+.order-list :deep(.order-meta strong) { font-size: 12px; }
+.order-list :deep(.order-foot) { margin-top: 4px; font-size: 11px; }
+.order-list :deep(.order-ask) { margin-top: 4px; font-size: 11px; }
+.aftercare-progress {
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+.progress-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.progress-head > div { min-width: 0; display: grid; gap: 2px; }
+.progress-head strong { font-size: 12px; }
+.progress-head .mono { color: var(--ink-3); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.progress-head .status-pill { font-size: 10px; padding: 1px 7px; color: var(--amber-ink); background: var(--amber-soft); border-color: var(--amber-line); }
+.progress-steps {
+  list-style: none;
+  margin: 15px 0 10px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  position: relative;
+}
+.progress-steps::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 16%;
+  right: 16%;
+  height: 2px;
+  background: var(--line);
+}
+.progress-steps li { position: relative; display: grid; justify-items: center; gap: 5px; color: var(--ink-3); font-size: 10px; }
+.progress-steps i {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--panel); border: 2px solid var(--line); z-index: 1;
+}
+.progress-steps li.done i { background: var(--teal); border-color: var(--teal); }
+.progress-steps li.done { color: var(--ink-2); }
+.aftercare-progress > p { margin: 0 0 6px; color: var(--ink-3); font-size: 10px; line-height: 1.45; }
+.aftercare-progress > .link { font-size: 11px; }
+.ticket-list { display: grid; gap: 8px; }
 .ticket-card {
-  box-sizing: border-box;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px 20px;
-  border-left: 3px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  padding: 11px 14px;
+  cursor: pointer;
 }
-.ticket-card.clickable { cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
-.ticket-card.clickable:hover { border-color: var(--teal-line); border-left-color: var(--teal); background: var(--panel-2); }
-.ticket-card.clickable:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
-.ticket-open { margin-left: auto; color: var(--teal); white-space: nowrap; }
-.ticket-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.ticket-top strong { font-size: 13px; flex: 1; min-width: 0; }
-.ticket-top .pill { flex: none; }
-.ticket-number {
-  letter-spacing: .01em;
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ticket-query { margin: 6px 0 8px; color: var(--ink); overflow-wrap: anywhere; }
-.ticket-timeline { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; color: var(--ink-3); font-size: 12px; }
-.step { position: relative; padding-left: 10px; }
-.step::before { content: ''; position: absolute; left: 0; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--line); }
-.step.done::before { background: var(--teal); }
-.step.warn { color: var(--amber-ink); }
-.step.warn::before { background: var(--amber); }
-.step time { margin-left: 4px; font-variant-numeric: tabular-nums; }
-.ticket-meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ticket-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ticket-number { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-query { margin: 6px 0 4px; font-size: 12px; line-height: 1.45; }
+.ticket-time { margin: 0; color: var(--ink-3); font-size: 10px; }
 .session-detail {
-  margin-top: 16px; padding-top: 12px;
-  width: 100%; text-align: left;
+  justify-self: stretch;
+  text-align: left;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  padding-top: 10px;
+  font-size: 11px;
 }
 @media (max-width: 640px) {
-  /* 触屏目标 ≥40px（round47 票 196）；桌面密度不变。 */
   .side-tab { min-height: 40px; }
   .session-detail { min-height: 40px; }
-  .ticket-card { padding: 20px; }
-  .tab-refresh {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-height: 40px; min-width: 44px; padding: 0 8px;
-  }
-  .section-head .link {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-height: 40px; min-width: 44px; padding: 0 8px;
-  }
 }
 </style>

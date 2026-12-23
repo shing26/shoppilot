@@ -663,10 +663,9 @@ const HELP_CATEGORIES = computed<HelpCategory[]>(() => {
     ]
   }
   return [
-    { key: 'refund', title: '退货退款', hint: '无理由、运费与退款进度', questions: ['七天无理由怎么退', '退货运费谁承担'] },
-    { key: 'logistics', title: '物流与签收', hint: '查件、改地址与签收异常', questions: ['查一下订单 90001 的物流', '签收时发现破损怎么办'] },
-    { key: 'promo', title: '优惠与价保', hint: '优惠券、价保与活动规则', questions: ['优惠券没用上能补吗', '下单后降价能价保吗'] },
-    { key: 'account', title: '账号与订单', hint: '地址、合并发货与账号问题', questions: ['怎么修改收货地址', '订单能合并发货吗'] },
+    { key: 'logistics', title: '查订单与物流', hint: '状态、金额与轨迹', questions: ['查一下订单 90001 的物流', '签收时发现破损怎么办'] },
+    { key: 'aftercare', title: '退换与理赔', hint: '按店铺政策办理', questions: ['七天无理由怎么退', '生鲜坏果怎么理赔'] },
+    { key: 'human', title: '转人工可追踪', hint: '答不了就转，给一张可追踪工单', questions: ['转人工', '我要转人工'] },
   ]
 })
 
@@ -1053,6 +1052,13 @@ async function ask() {
   await runAnswer(text, index)
 }
 
+/** 「转人工」快捷入口：复用同一条提问链路，不新增后端动作。 */
+function askHandoff() {
+  if (!session.value || asking.value) return
+  query.value = '转人工'
+  void ask()
+}
+
 function stopAnswer() {
   inFlight.value?.abort()
 }
@@ -1204,60 +1210,96 @@ function persistChat() {
     <template v-else>
       <div class="buyer-layout">
         <div ref="buyerMain" class="buyer-main">
-          <section v-if="!messages.length" class="welcome">
-            <div class="welcome-head">
-              <p class="eyebrow">帮助中心 · {{ storeLabel }}</p>
-              <h1>今天需要处理什么？</h1>
-              <p class="welcome-lede">
-                选择一类问题，或直接在下方描述。涉及订单时，客服会先核验归属再办理；
-                需要人工时会转成一张可追踪的工单。
-              </p>
-            </div>
-            <div class="help-grid" aria-label="常见问题分类">
-              <article v-for="category in HELP_CATEGORIES" :key="category.key" class="help-card">
-                <header class="help-head">
-                  <div>
-                    <h2>{{ category.title }}</h2>
-                    <p>{{ category.hint }}</p>
-                  </div>
-                </header>
-                <div class="help-questions">
+          <section class="chat-card">
+            <template v-if="!messages.length">
+              <header class="chat-top">
+                <span class="live-dot" aria-hidden="true"></span>
+                <strong>在线客服</strong>
+                <span>· {{ storeLabel }}</span>
+                <button class="link chat-session" type="button" @click="showSession = true">会话详情</button>
+              </header>
+              <div class="welcome">
+                <div class="welcome-head">
+                  <h1>有什么可以帮你？</h1>
+                  <p class="welcome-lede">
+                    我会先查店铺规则和订单；需要人工时直接转，不让你重复描述。
+                  </p>
+                </div>
+                <div class="help-chips" aria-label="常见问题分类">
                   <button
-                    v-for="q in category.questions"
-                    :key="q"
+                    v-for="category in HELP_CATEGORIES"
+                    :key="category.key"
                     type="button"
-                    class="quick-row"
+                    class="help-chip"
                     :disabled="asking"
-                    @click="askQuick(q)"
+                    @click="askQuick(category.questions[0])"
                   >
-                    <span class="quick-text">{{ q }}</span>
-                    <span class="quick-arrow" aria-hidden="true">→</span>
+                    {{ category.title }}
                   </button>
                 </div>
-              </article>
-            </div>
-            <div class="welcome-foot-row">
-              <p class="welcome-foot">回答会附上店铺政策依据；办理类问题会先核验订单归属。</p>
-              <p class="welcome-foot">直接说「转人工」，会生成可追踪的工单号。</p>
-            </div>
-          </section>
+                <div class="help-grid" aria-label="常见问题">
+                  <article v-for="category in HELP_CATEGORIES" :key="category.key" class="help-card">
+                    <header class="help-head">
+                      <h2>{{ category.title }}</h2>
+                      <p>{{ category.hint }}</p>
+                    </header>
+                    <div class="help-questions">
+                      <button
+                        v-for="q in category.questions"
+                        :key="q"
+                        type="button"
+                        class="quick-row"
+                        :disabled="asking"
+                        @click="askQuick(q)"
+                      >
+                        <span class="quick-text">{{ q }}</span>
+                        <span class="quick-arrow" aria-hidden="true">→</span>
+                      </button>
+                    </div>
+                  </article>
+                </div>
+                <div class="welcome-foot-row">
+                  <p class="welcome-foot">回答会附上店铺政策依据；办理类问题会先核验订单归属。</p>
+                  <p class="welcome-foot">直接说「转人工」，会生成可追踪的工单号。</p>
+                </div>
+              </div>
+            </template>
 
-          <ChatThread
-            v-if="messages.length"
-            v-model:feedback-reason="feedbackReason"
-            :messages="messages"
-            :auth-token="session?.token ?? ''"
-            :asking="asking"
-            :store-label="storeLabel"
-            :order-no="orderContextNo"
-            :feedback-draft="feedbackDraft"
-            :feedback-in-flight="feedbackInFlight"
-            @retry="retry"
-            @rate="rateMessage"
-            @submit-feedback="submitFeedback"
-            @cancel-feedback="cancelFeedback"
-            @open-session="showSession = true"
-          />
+            <ChatThread
+              v-else
+              v-model:feedback-reason="feedbackReason"
+              :messages="messages"
+              :auth-token="session?.token ?? ''"
+              :asking="asking"
+              :store-label="storeLabel"
+              :order-no="orderContextNo"
+              :feedback-draft="feedbackDraft"
+              :feedback-in-flight="feedbackInFlight"
+              @retry="retry"
+              @rate="rateMessage"
+              @submit-feedback="submitFeedback"
+              @cancel-feedback="cancelFeedback"
+              @open-session="showSession = true"
+              @handoff="askHandoff"
+            >
+              <div class="chat-intro">
+                <h1>有什么可以帮你？</h1>
+                <p>我会先查店铺规则和订单；需要人工时直接转，不让你重复描述。</p>
+                <div class="help-chips">
+                  <button
+                    v-for="category in HELP_CATEGORIES"
+                    :key="category.key"
+                    type="button"
+                    class="help-chip"
+                    :disabled="asking"
+                    @click="askQuick(category.questions[0])"
+                  >
+                    {{ category.title }}
+                  </button>
+                </div>
+              </div>
+            </ChatThread>
+          </section>
 
           <Composer v-model:query="query" :asking="asking" @submit="ask" @stop="stopAnswer" />
         </div>
@@ -1329,17 +1371,17 @@ function persistChat() {
 
 <style scoped>
 .wrap {
-  max-width: 1360px;
+  max-width: 1320px;
   margin: 0 auto;
-  padding: 0 32px 32px;
+  padding: 0 24px 24px;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
 .buyer-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) 384px;
+  gap: 16px;
   align-items: stretch;
   flex: 1;
   min-height: 0;
@@ -1348,90 +1390,140 @@ function persistChat() {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 176px);
-  min-height: 580px;
+  gap: 12px;
+  height: calc(100dvh - 212px);
+  min-height: 540px;
+}
+.chat-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
-  overflow: hidden;
 }
+.chat-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 20px 0;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.chat-top strong { color: var(--ink); font-weight: 500; }
+.live-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--teal);
+  box-shadow: 0 0 0 3px var(--teal-soft);
+}
+.chat-session { margin-left: auto; font-size: 11px; }
+.chat-intro {
+  flex: none;
+  padding: 14px 22px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.chat-intro h1 {
+  margin: 0 0 5px;
+  font-family: var(--serif);
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -.01em;
+}
+.chat-intro p { margin: 0; color: var(--ink-2); font-size: 12px; }
+.chat-intro .help-chips { margin: 11px 0 13px; }
+.help-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.help-chip {
+  min-height: 28px;
+  padding: 3px 12px;
+  border: 1px solid var(--teal-line-2);
+  border-radius: var(--radius-full);
+  background: var(--teal-wash);
+  color: var(--teal-ink);
+  font-size: 11px;
+  font-weight: 500;
+}
+.help-chip:hover:not(:disabled) { background: var(--teal-soft); border-color: var(--teal-line); }
 .buyer-side {
   position: sticky;
-  top: 80px;
+  top: 72px;
   display: grid;
-  gap: 14px;
+  gap: 12px;
   align-content: start;
-  max-height: calc(100dvh - 96px);
+  max-height: calc(100dvh - 84px);
   overflow-y: auto;
-  padding-right: 2px;
+  padding-right: 1px;
 }
 .welcome {
-  padding: 36px 44px 28px;
+  padding: 12px 22px 18px;
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  max-width: 980px;
+  justify-content: flex-start;
   overflow-y: auto;
 }
-.welcome-head { margin-bottom: 26px; }
+.welcome-head { margin-bottom: 2px; }
 .welcome h1 {
-  margin: 0 0 12px;
+  margin: 0 0 6px;
   font-family: var(--serif);
-  font-size: 30px;
+  font-size: 27px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   letter-spacing: -0.01em;
 }
 .welcome p { margin: 0; color: var(--ink-2); }
-.welcome-lede { max-width: 620px; line-height: 1.75; font-size: 14px; }
+.welcome-lede { max-width: 620px; line-height: 1.65; font-size: 12px; }
+.welcome .help-chips { margin: 12px 0 18px; }
 
 .help-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 20px;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 .help-card {
   border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--panel);
-  padding: 16px 18px 10px;
+  border-radius: var(--radius-lg);
+  background: var(--panel-2);
+  padding: 11px 14px 8px;
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 .help-head {
   display: block;
-  padding-bottom: 11px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--line-2);
 }
 .help-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .help-head p {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   color: var(--ink-3);
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: 11px;
+  line-height: 1.45;
 }
 .help-questions { display: grid; }
 .quick-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 18px;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  padding: 10px 2px;
+  min-height: 36px;
+  padding: 7px 2px;
   border: none;
   border-bottom: 1px solid var(--line-2);
   border-radius: 0;
   background: none;
   text-align: left;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--ink-2);
 }
 .help-questions .quick-row:last-child { border-bottom: none; }
@@ -1451,13 +1543,13 @@ function persistChat() {
 .welcome-foot-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 24px;
+  gap: 5px 20px;
   border-top: 1px solid var(--line);
-  padding-top: 14px;
+  padding-top: 11px;
 }
 .welcome-foot {
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: 11px;
 }
 .drawer-scrim,
 .side-drawer-head {
@@ -1514,16 +1606,19 @@ function persistChat() {
     background: rgba(30, 33, 31, 0.34);
   }
   .buyer-main { height: auto; min-height: 0; }
+  .chat-card { min-height: 620px; }
   .welcome { padding: 28px 24px; overflow: visible; }
 }
 
 @media (max-width: 640px) {
-  .wrap { padding: 0 24px 24px; }
+  .wrap { padding: 0 12px 16px; }
   .welcome { padding: 24px; }
   .welcome h1 { font-size: 26px; }
   .welcome-head { margin-bottom: 20px; }
   .help-grid { grid-template-columns: 1fr; }
-  .buyer-layout { gap: 20px; }
+  .chat-intro { padding: 12px 16px 0; }
+  .chat-intro h1 { font-size: 23px; }
+  .buyer-layout { gap: 16px; }
   .buyer-side { width: 100%; border-left: none; }
 }
 </style>
