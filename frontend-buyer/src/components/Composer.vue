@@ -41,51 +41,32 @@ function onEnter(event: KeyboardEvent) {
 
 <style scoped>
 .composer {
-  position: sticky; bottom: 0; z-index: 10;
-  padding: 14px 20px 16px; margin-top: auto;
+  flex: none;
+  padding: 10px 12px;
   background: var(--panel);
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
 }
-.composer-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 2px 9px;
-}
-.composer-head strong {
-  font-family: var(--serif);
-  font-size: 16px;
-  font-weight: 600;
-}
-.composer-head span {
-  color: var(--ink-3);
-  font-size: 12px;
-}
-.composer-box {
-  display: flex; gap: 10px; align-items: center;
-}
+.composer-head, .composer-hint { display: none; }
+.composer-box { display: flex; gap: 10px; align-items: center; }
 .composer input {
-  flex: 1; min-width: 0; height: 48px; box-sizing: border-box;
-  border-radius: var(--radius-lg); padding: 0 14px; background: var(--panel-2);
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  padding: 0 14px;
+  background: var(--panel);
   border-color: var(--line);
-  font-size: 14px;
+  font-size: 13px;
 }
-.composer input:focus { outline: none; border-color: var(--teal); box-shadow: var(--ring); background: var(--panel); }
-.composer button { height: 48px; padding: 0 22px; flex: none; }
+.composer input:focus { outline: none; border-color: var(--teal); box-shadow: var(--ring); }
+.composer button { height: 40px; padding: 0 22px; flex: none; }
 .stop { background: var(--panel); border-color: var(--line); color: var(--rose); }
-.composer-hint {
-  margin: 7px 2px 0;
-  color: var(--ink-3);
-  font-size: 12px;
-}
 
 @media (max-width: 640px) {
-  .composer { padding: 12px; }
-  .composer-head span { display: none; }
-  .composer input { height: 44px; }
-  .composer button { height: 44px; }
-  .composer button { padding: 0 14px; }
-  .composer-hint { display: none; }
+  .composer { padding: 8px; }
+  .composer input { height: 40px; }
+  .composer button { height: 40px; padding: 0 14px; }
 }
 </style>

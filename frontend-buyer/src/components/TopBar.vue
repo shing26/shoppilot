@@ -28,12 +28,13 @@ const identityLabel = computed(() => {
     <a class="brand" href="/" aria-label="返回 Aftercare 入口">
       <span class="logo">AC</span>
       <div>
-        <strong>{{ storeLabel }}</strong>
-        <small>Aftercare · 买家服务</small>
+        <strong>Aftercare</strong>
+        <small>买家服务</small>
       </div>
     </a>
     <div class="top-right">
-      <span v-if="hasSession" class="who" :title="'当前身份：' + identityLabel">{{ identityLabel }}</span>
+      <span v-if="hasSession" class="who" :title="'当前身份：' + identityLabel">{{ who || '买家' }}</span>
+      <span v-if="hasSession" class="identity-chip">{{ identityLabel }}</span>
       <button
         v-if="hasSession"
         class="activity-trigger"
@@ -45,7 +46,7 @@ const identityLabel = computed(() => {
         <em v-if="activityCount">{{ activityCount }}</em>
       </button>
       <button v-if="hasSession" class="link" type="button" @click="emit('openPassword')">修改口令</button>
-      <button v-if="hasSession" class="link" type="button" @click="emit('signOut')">退出</button>
+      <button v-if="hasSession" class="link exit" type="button" @click="emit('signOut')">退出</button>
     </div>
   </header>
 </template>
@@ -59,25 +60,32 @@ const identityLabel = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 60px;
-  margin: 0 -24px;
-  padding: 0 24px;
-  background: var(--panel);
+  height: 56px;
+  margin: 0;
+  padding: 0 2px;
+  background: transparent;
   border-bottom: 1px solid var(--line);
-  backdrop-filter: none;
 }
 .brand { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
 .logo {
   width: 30px; height: 30px; border-radius: 8px; background: var(--teal); color: #fff;
   display: grid; place-items: center; font-size: 12px; font-weight: 650; letter-spacing: 0.3px;
 }
-.brand strong { display: block; font-size: 15px; line-height: 1.25; letter-spacing: -0.01em; }
-.brand small { color: var(--ink-3); font-size: 12px; }
+.brand strong { display: block; font-size: 15px; line-height: 1.15; letter-spacing: -0.01em; }
+.brand small { color: var(--ink-3); font-size: 11px; }
 .top-right { display: flex; align-items: center; gap: 10px; }
 .who {
-  font-size: 13px; color: var(--ink-2); max-width: 180px;
+  font-size: 12px; color: var(--ink-3); max-width: 160px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding-right: 10px; border-right: 1px solid var(--line);
+}
+.identity-chip {
+  font-size: 11px;
+  color: var(--teal-ink);
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-line);
+  border-radius: var(--radius-full);
+  padding: 2px 9px;
+  white-space: nowrap;
 }
 .activity-trigger {
   display: none;
@@ -106,10 +114,11 @@ const identityLabel = computed(() => {
 }
 
 @media (max-width: 640px) {
-  .topbar { height: 56px; margin: 0 -12px; padding: 0 12px; }
+  .topbar { height: 56px; padding: 0; }
   .brand { gap: 8px; }
   .brand small { display: none; }
   .who { display: none; }
+  .identity-chip { display: none; }
   .top-right { gap: 6px; }
   /* 触屏目标 ≥40px（round47 票 196）；桌面密度不变。 */
   .topbar .link {

@@ -273,3 +273,55 @@ describe('KnowledgeView 定位待复核反馈（B13）', () => {
     expect(html).toContain('data-feedback-id="fb-2"')
   })
 })
+
+describe('KnowledgeView 右栏详情卡（item 262 契约 6-3）', () => {
+  it('按契约顺序展示原回答框、缺口红字、附稿、依据条款、发布/退回、署名与闭环记录', async () => {
+    const item = feedback('fb-draft', {
+      reviewStatus: 'REVIEWED',
+      signals: 'negative',
+      ruleIds: `${'a'.repeat(64)},${'b'.repeat(64)}`,
+    })
+    const draftRevision = revision({
+      id: 'rev-draft',
+      feedbackId: 'fb-draft',
+      status: 'DRAFT',
+      publishedAt: null,
+      title: '生鲜理赔需要先拍照留存',
+      body: '生鲜坏果先拍照留存，再带订单申请理赔；照片随工单提交。',
+    })
+
+    const html = await render({
+      reviewed: [item],
+      reviewedTotal: 1,
+      revisions: [draftRevision],
+    })
+
+    // 6-3：右栏详情卡必须自带原回答框与缺口红字，而不是只在左列表写「缺口线索」。
+    expect(html).toContain('原回答（点踩对象）')
+    expect(html).toContain('缺口：答案没答到点上')
+    expect(html).toContain('class="gap-line"')
+    expect(html).toContain('附稿（发布后生效的新口径）')
+    expect(html).toContain('生鲜理赔需要先拍照留存')
+    expect(html).toContain('依据条款')
+    expect(html).toContain('class="clause-chip"')
+    expect(html).toContain('发布并生效')
+    expect(html).toContain('退回重写')
+    expect(html).toContain('发布署名取自登录账号')
+    expect(html).toContain('闭环记录')
+    // 已附稿的行不再误写成「正在附稿」。
+    expect(html).toContain('已附稿 · 待发布')
+    expect(html).not.toContain('正在附稿')
+  })
+
+  it('没有附稿时仍保留原回答框、条款空态与附稿入口，不伪造发布按钮', async () => {
+    const item = feedback('fb-pending', { reviewStatus: 'PENDING' })
+    const html = await render({ feedback: [item], reviewed: [] })
+
+    expect(html).toContain('原回答（点踩对象）')
+    expect(html).toContain('缺口：答案没答到点上')
+    expect(html).toContain('依据条款')
+    expect(html).toContain('尚未附稿')
+    expect(html).toContain('给这条附稿')
+    expect(html).not.toContain('发布并生效')
+  })
+})

@@ -43,13 +43,13 @@ onUnmounted(() => {
       </p>
       <p class="dialog-warn">这是不可逆的资金动作，责任人是当前登录账号；操作会记进审计。</p>
       <label class="field">
-        备注（可选）
-        <textarea v-model="note" rows="3" placeholder="例如：已核对订单与凭证" />
+        审核意见（必填）
+        <textarea v-model="note" rows="3" placeholder="写清放行或驳回的依据，买家与审计都能看到" />
       </label>
       <p v-if="error" class="err">{{ error }}</p>
       <div class="dialog-actions">
         <button class="ghost" type="button" :disabled="!!inFlight" @click="emit('close')">取消</button>
-        <button class="primary" type="button" :disabled="!!inFlight" @click="emit('confirm')">
+        <button class="primary" type="button" :disabled="!!inFlight || !note.trim()" @click="emit('confirm')">
           {{ inFlight ? '正在提交…' : (decision === 'APPROVE' ? '确认放行' : '确认驳回') }}
         </button>
       </div>

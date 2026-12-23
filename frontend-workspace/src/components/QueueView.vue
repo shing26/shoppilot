@@ -183,7 +183,7 @@ async function copySelectedId() {
       <span class="toolbar-count">{{ visibleTickets.length }} 张</span>
     </section>
     <p class="toolbar-hint">
-      按优先级排序；SLA 只标记超时，不承诺解决时限。
+      按优先级排序；SLA 只标记超时，不承诺解决时限。六队列：全部 / 转人工 / 退款 / 复核 / 回复 / 默认。
     </p>
 
     <div class="workspace" :class="{ 'show-detail': mobileDetail && selected }">
@@ -359,29 +359,24 @@ async function copySelectedId() {
 <style scoped>
 .summary {
   display: grid;
-  grid-template-columns: minmax(230px, 0.72fr) minmax(0, 1.65fr);
-  gap: 12px;
+  grid-template-columns: minmax(230px, 0.72fr) minmax(0, 2fr);
+  gap: 0;
   margin: 0;
-  background: none;
-  border: none;
-  border-radius: 0;
-  overflow: visible;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
 }
 .summary-lead {
   display: grid;
   grid-template-rows: 1fr auto;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  overflow: hidden;
+  background: transparent;
+  border-right: 1px solid var(--line-2);
 }
 .kpi-cluster {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  overflow: hidden;
+  background: transparent;
 }
 .kpi {
   text-align: left;
@@ -659,6 +654,7 @@ async function copySelectedId() {
   .queue-pane, .detail-pane { max-height: none; }
   .ticket-list { overflow: visible; }
   .summary { grid-template-columns: 1fr; }
+  .summary-lead { border-right: none; border-bottom: 1px solid var(--line-2); }
   .kpi.mini { min-height: 104px; }
   .workspace:not(.show-detail) .detail-pane { display: none; }
   .workspace.show-detail .queue-pane { display: none; }

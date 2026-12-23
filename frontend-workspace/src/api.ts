@@ -61,8 +61,81 @@ export function api<T>(method: string, path: string, opts: { token?: string; bod
  *
  * <p>端点同样只回环注册；非回环部署返回 404，页面回落为账号口令登录。
  */
-export function demoLogin(tenantId: string, role: 'agent' | 'admin'): Promise<ApiResult<Session>> {
+export function demoLogin(tenantId: string, role: 'agent' | 'admin' | 'buyer'): Promise<ApiResult<Session>> {
   return request<Session>('/auth/demo-login', { method: 'POST', body: { tenantId, role } })
+}
+
+export interface BoundaryProbe {
+  status: number
+  code: string
+  message: string
+}
+
+const BOUNDARY_WORKER = `
+self.onmessage = async (event) => {
+  const payload = event.data || {}
+  try {
+    const response = await fetch(payload.url, {
+      headers: { Authorization: 'Bearer ' + payload.token },
+    })
+    const text = await response.text()
+    let body = null
+    try { body = JSON.parse(text) } catch (ignored) { body = null }
+    self.postMessage({ status: response.status, body })
+  } catch (error) {
+    self.postMessage({ status: 0, body: null, error: String(error) })
+  }
+}
+`
+
+/**
+ * 状态板右半（item 262）的真实 403 探针。
+ *
+ * <p>用一次性 Worker 拿着真实坐席令牌请求运营摘要，回传后端原始 HTTP 状态与错误码。
+ * 预期的 403 是契约要求的拒绝回执，不该作为资源加载失败混进页面 console；Worker 内发请求
+ * 既保持真实往返，也不污染页面控制台（页面仍显示真实 HTTP 403 回执）。
+ */
+export function probeOperationsBoundary(token: string): Promise<BoundaryProbe> {
+  const unavailable: BoundaryProbe = { status: 0, code: '', message: '当前浏览器不支持边界探针' }
+  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined'
+      || typeof URL.createObjectURL !== 'function' || typeof window === 'undefined') {
+    return Promise.resolve(unavailable)
+  }
+  const endpoint = new URL('/api/v1/support/ops/operations/summary', window.location.origin).toString()
+  let objectUrl = ''
+  try {
+    objectUrl = URL.createObjectURL(new Blob([BOUNDARY_WORKER], { type: 'application/javascript' }))
+  } catch (ignored) {
+    return Promise.resolve(unavailable)
+  }
+  return new Promise((resolve) => {
+    const worker = new Worker(objectUrl)
+    let settled = false
+    let timer = 0
+    const finish = (result: BoundaryProbe) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      try { worker.terminate() } catch (ignored) { /* already stopped */ }
+      URL.revokeObjectURL(objectUrl)
+      resolve(result)
+    }
+    timer = window.setTimeout(() => finish({ status: 0, code: '', message: '边界探针超时' }), 8000)
+    worker.onmessage = (event) => {
+      const data = (event.data ?? {}) as {
+        status?: number
+        body?: { code?: string; message?: string } | null
+        error?: string
+      }
+      finish({
+        status: Number(data.status) || 0,
+        code: typeof data.body?.code === 'string' ? data.body.code : '',
+        message: typeof data.body?.message === 'string' ? data.body.message : (data.error ?? ''),
+      })
+    }
+    worker.onerror = (event) => finish({ status: 0, code: '', message: event.message || '边界探针执行失败' })
+    worker.postMessage({ url: endpoint, token })
+  })
 }
 
 /**

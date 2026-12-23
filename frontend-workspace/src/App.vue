@@ -45,6 +45,7 @@ import {
   testWebhook,
   messageOf,
   operationsSummary,
+  probeOperationsBoundary,
   qualityReport,
   releaseTicket,
   resolveTicket,
@@ -79,6 +80,7 @@ import ConversationsView from './components/ConversationsView.vue'
 import RefundsView from './components/RefundsView.vue'
 import ChannelsView from './components/ChannelsView.vue'
 import QualityView from './components/QualityView.vue'
+import StateBoardView from './components/StateBoardView.vue'
 import OperationsView from './components/OperationsView.vue'
 import StaffView from './components/StaffView.vue'
 import ActivateAccountView from './components/ActivateAccountView.vue'
@@ -103,6 +105,13 @@ const loginError = ref('')
 const queue = ref<string>('ALL')
 const statusFilter = ref<StatusFilter>('ALL')
 const tickets = ref<Ticket[]>([])
+/**
+ * 最近一次「全部」队列读数（item 262 P1-1）。
+ *
+ * <p>渠道会话要靠现存工单做关联；切到某个筛选队列后 `tickets` 只剩子集，
+ * 这里保留完整读数，避免会话页误判「没有关联工单」。不额外发请求。
+ */
+const allTickets = ref<Ticket[]>([])
 const loadError = ref('')
 const loading = ref(false)
 const actionNote = ref('')
@@ -123,9 +132,39 @@ const refundTarget = ref<RefundItem | null>(null)
 const refundDecision = ref<'APPROVE' | 'REJECT'>('APPROVE')
 const refundDialogNote = ref('')
 const refundDialogError = ref('')
+const lastRefundReceipt = ref<{
+  refundId: number
+  orderNo: string
+  amountFen: number
+  decision: 'APPROVE' | 'REJECT'
+  note: string
+} | null>(null)
+
+const WORKSPACE_VIEWS: readonly WorkspaceView[] = [
+  'queue',
+  'refunds',
+  'quality',
+  'channels',
+  'conversations',
+  'knowledge',
+  'operations',
+  'staff',
+  'activation',
+]
+const requestedView = (() => {
+  const raw = new URLSearchParams(window.location.search).get('view')
+  return raw && (WORKSPACE_VIEWS as readonly string[]).includes(raw) ? raw as WorkspaceView : null
+})()
+/** 状态板（契约第 8 页）：`?board=state` 或 `?view=state` 直接进入一板两态。 */
+const stateBoardMode = (() => {
+  const params = new URLSearchParams(window.location.search)
+  return params.get('board') === 'state' || params.get('view') === 'state'
+})()
+const boardDenial = ref<{ status: number; code: string; message: string } | null>(null)
+const boardChecking = ref(false)
 
 // ADR 0073：工作台是三视图控制台；质量视图只读，不做任何干预动作。
-const view = ref<WorkspaceView>('queue')
+const view = ref<WorkspaceView>(requestedView ?? 'queue')
 const staff = ref<StaffAccount[]>([])
 const staffLoading = ref(false)
 const staffError = ref('')
@@ -411,7 +450,7 @@ const accessDeniedMessage = computed(() => {
     return '渠道连接只对管理员开放；当前账号是坐席。'
   }
   if (view.value === 'operations') {
-    return '运营视图只对管理员开放。'
+    return '运营视图只对管理员开放；入口按后端 capabilities 渲染，真正的边界在后端校验。'
   }
   return '当前账号没有访问这个功能的权限。'
 })
@@ -461,7 +500,7 @@ async function acceptSession(logged: Session) {
   password.value = ''
   showLogin.value = false
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(normalized))
-  if (!canView(normalized.capabilities, view.value)) {
+  if (!canView(normalized.capabilities, view.value) && !requestedView) {
     view.value = firstVisibleView(normalized.capabilities) ?? 'queue'
   }
   const tasks: Promise<unknown>[] = []
@@ -533,6 +572,7 @@ function signOut() {
   selectedConversationId.value = ''
   resetConversationMemory()
   tickets.value = []
+  allTickets.value = []
   selectedId.value = ''
   loadError.value = ''
   actionNote.value = ''
@@ -544,6 +584,7 @@ function signOut() {
   refundError.value = ''
   refundNote.value = ''
   refundTarget.value = null
+  lastRefundReceipt.value = null
   channel.value = null
   channelError.value = ''
   channelNote.value = ''
@@ -597,6 +638,7 @@ async function refresh(options: RefreshOptions = {}) {
     return
   }
   tickets.value = result.body as Ticket[]
+  if (queue.value === 'ALL') allTickets.value = tickets.value
   const keep = selectedId.value
   if (!keep || !filtered.value.some((ticket) => ticket.id === keep)) {
     selectedId.value = filtered.value[0]?.id ?? ''
@@ -756,7 +798,7 @@ async function refreshKnowledge() {
     revisions.value = []
     return
   }
-  // 先拿修订稿：下面要用 `revisions.feedbackId` 把已附稿的反馈从可附稿列表里滤掉。
+  // 先拿修订稿：右栏详情卡与修订面板都要按 feedbackId 对上修订。
   await refreshKnowledgeRevisions()
   await refreshFeedbackQueue()
 }
@@ -785,11 +827,9 @@ async function refreshFeedbackQueue() {
   if (reviewed.status === 200 && Array.isArray(reviewed.body)) {
     // 五步条读的是「复核过多少条」，不是「还剩多少条可附稿」。
     reviewedTotal.value = reviewed.body.length
-    // 有 DRAFT/PUBLISHED 修订稿的 = 已经附过稿，不再列；REJECTED 的留给用户重新起草。
-    const drafted = new Set(
-      revisions.value.filter((revision) => revision.status !== 'REJECTED').map((revision) => revision.feedbackId),
-    )
-    reviewedFeedback.value = reviewed.body.filter((item) => !drafted.has(item.id))
+    // 已复核的全部保留在列表里：右栏详情卡要靠它持续显示附稿、依据条款与发布/退回入口，
+    // 不能因为已经附过稿就把这条反馈从页面上抹掉（发布/退回仍走修订卡与确认框）。
+    reviewedFeedback.value = reviewed.body
   }
   // REVIEWED 读失败时保留会话内已有的副本：刷新的主职责（待复核队列）已经成功，
   // 不该因为第二个读口不可用就把可附稿列表清空。
@@ -873,10 +913,10 @@ async function submitDraft() {
   inFlight.value = ''
   if (result.status >= 200 && result.status < 300) {
     kbNote.value = '已附稿。它是草稿：发布前不进语料；发布后网关会持锁双写并推进纪元，即时生效。'
-    reviewedFeedback.value = reviewedFeedback.value.filter((item) => item.id !== feedbackId)
     draftFeedbackId.value = ''
     draft.value = emptyDraft()
     await refreshKnowledgeRevisions()
+    await refreshFeedbackQueue()
     return
   }
   kbError.value = describeKnowledge(result, '')
@@ -1507,11 +1547,11 @@ async function refreshRefunds() {
 }
 
 /** 资金动作的确认框：把金额、订单、责任人摆出来，不用浏览器原生 confirm。 */
-function openRefund(refund: RefundItem, decision: 'APPROVE' | 'REJECT') {
+function openRefund(refund: RefundItem, decision: 'APPROVE' | 'REJECT', note = '') {
   if (!session.value || refundInFlight.value) return
   refundTarget.value = refund
   refundDecision.value = decision
-  refundDialogNote.value = ''
+  refundDialogNote.value = note
   refundDialogError.value = ''
 }
 
@@ -1525,22 +1565,69 @@ function closeRefund() {
 async function confirmRefund() {
   const refund = refundTarget.value
   if (!refund || !session.value || refundInFlight.value) return
+  const decision = refundDecision.value
+  const note = refundDialogNote.value.trim()
   refundInFlight.value = refund.refundId
   refundNote.value = ''
   refundDialogError.value = ''
-  const result = await reviewRefund(refund.refundId, refundDecision.value, refundDialogNote.value.trim(), session.value)
+  const result = await reviewRefund(refund.refundId, decision, note, session.value)
   refundInFlight.value = 0
   if (result.status >= 200 && result.status < 300) {
+    lastRefundReceipt.value = {
+      refundId: refund.refundId,
+      orderNo: refund.orderNo,
+      amountFen: refund.amountFen,
+      decision,
+      note,
+    }
     refundTarget.value = null
     refundDialogNote.value = ''
-    refundNote.value = describe(result, refundDecision.value === 'APPROVE' ? '已放行' : '已驳回')
+    refundNote.value = describe(result, decision === 'APPROVE' ? '已放行' : '已驳回')
     await refreshRefunds()
     return
   }
   refundDialogError.value = describe(result, '')
 }
 
+function openTicketFromRefund(ticketId: string) {
+  selectView('queue')
+  selectTicket(ticketId)
+}
+
+async function openTicketFromConversation(ticketId = '') {
+  if (ticketId && !tickets.value.some((ticket) => ticket.id === ticketId)) {
+    if (queue.value !== 'ALL') {
+      queue.value = 'ALL'
+      await refresh()
+    }
+    statusFilter.value = 'ALL'
+  }
+  selectView('queue')
+  if (ticketId) selectTicket(ticketId)
+}
+
+/**
+ * 状态板右半的真实 403：用演示坐席登录拿到真实令牌，再请求运营摘要。
+ * 不写 sessionStorage，不改变当前坐席会话；结果原样呈现 HTTP 状态与错误码。
+ */
+async function verifyBoardDenial() {
+  boardChecking.value = true
+  const loginResult = await demoLogin('T001', 'agent')
+  if (loginResult.status !== 200) {
+    boardChecking.value = false
+    boardDenial.value = { status: loginResult.status, code: '', message: describe(loginResult, '') }
+    return
+  }
+  const logged = loginResult.body as Session
+  boardDenial.value = await probeOperationsBoundary(logged.token)
+  boardChecking.value = false
+}
+
 onMounted(() => {
+  if (stateBoardMode) {
+    void verifyBoardDenial()
+    return
+  }
   setUnauthorizedHandler(onUnauthorized)
   setRefreshHandler(renewSession)
   void registerServiceWorker().then(() => {
@@ -1550,7 +1637,7 @@ onMounted(() => {
     navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage)
   }
   if (session.value) {
-    if (!canView(session.value.capabilities, view.value)) {
+    if (!canView(session.value.capabilities, view.value) && !requestedView) {
       view.value = firstVisibleView(session.value.capabilities) ?? 'queue'
     }
     if (hasCapability(session.value.capabilities, 'tickets')) void refresh()
@@ -1604,7 +1691,8 @@ function clearStoredSession() {
 </script>
 
 <template>
-  <main class="shell">
+  <StateBoardView v-if="stateBoardMode" :denial="boardDenial" :checking="boardChecking" />
+  <main v-else class="shell">
     <TopBar
       :who="who"
       :has-session="!!session"
@@ -1652,18 +1740,21 @@ function clearStoredSession() {
 
         <div class="work-area">
           <section v-if="!currentViewAllowed" class="access-denied" role="alert">
-            <p class="denied-code">403 · 权限不足</p>
-            <h2>这个账号不能访问「{{ VIEW_LABEL[view] }}」</h2>
-            <p>{{ accessDeniedMessage }}</p>
-            <div class="denied-actions">
-              <button
-                v-if="session.capabilities.includes('tickets')"
-                class="primary"
-                type="button"
-                @click="selectView('queue')"
-              >返回工单队列</button>
-              <button class="ghost" type="button" @click="signOut">换一个账号</button>
+            <div class="denied-card">
+              <span class="denied-mark" aria-hidden="true">!</span>
+              <h2>这个账号不能访问「{{ VIEW_LABEL[view] }}」</h2>
+              <p>{{ accessDeniedMessage }} 需要该视图权限时，请联系店铺管理员开通。</p>
+              <div class="denied-actions">
+                <button
+                  v-if="session.capabilities.includes('tickets')"
+                  class="primary"
+                  type="button"
+                  @click="selectView('queue')"
+                >返回工单队列</button>
+                <button class="ghost" type="button" @click="signOut">换账号</button>
+              </div>
             </div>
+            <p class="denied-note">买家的 403 与坐席的 403 不是同一句话。</p>
           </section>
 
           <QueueView
@@ -1695,6 +1786,7 @@ function clearStoredSession() {
             v-else-if="view === 'conversations'"
             v-model:reply="conversationReply"
             :conversations="conversations"
+            :tickets="allTickets"
             :selected-conversation="selectedConversation"
             :selected-conversation-id="selectedConversationId"
             :conversation-loading="conversationLoading"
@@ -1715,6 +1807,7 @@ function clearStoredSession() {
             @reply="sendConversationReply"
             @refresh-memory="refreshConversationMemory"
             @delete-memory="deleteSelectedConversationMemory"
+            @open-queue="openTicketFromConversation"
           />
 
           <RefundsView
@@ -1723,12 +1816,15 @@ function clearStoredSession() {
             :refund-error="refundError"
             :refund-in-flight="refundInFlight"
             :refund-tickets="refundTickets"
+            :receipt="lastRefundReceipt"
             @open="openRefund"
+            @open-ticket="openTicketFromRefund"
           />
 
           <KnowledgeView
             v-else-if="view === 'knowledge'"
             v-model:draft="draft"
+            :tenant-id="session.tenantId"
             :feedback="feedback"
             :feedback-loading="feedbackLoading"
             :feedback-error="feedbackError"
@@ -1845,7 +1941,7 @@ function clearStoredSession() {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 212px minmax(0, 1fr);
   gap: 0;
   align-items: stretch;
 }
@@ -1855,30 +1951,49 @@ function clearStoredSession() {
   gap: 16px;
   align-content: start;
   overflow-y: auto;
-  padding: 20px 24px 32px;
+  padding: 18px 24px 24px;
 }
 .access-denied {
-  max-width: 560px;
-  margin: 56px auto;
-  padding: 28px;
+  min-height: calc(100dvh - 98px);
   display: grid;
-  gap: 10px;
+  align-content: center;
+  justify-items: center;
+  gap: 22px;
+}
+.denied-card {
+  width: min(370px, 100%);
+  padding: 34px 30px 30px;
+  text-align: center;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-1);
 }
-.denied-code {
-  margin: 0;
+.denied-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--rose-soft);
   color: var(--rose);
-  font-size: 12px;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
 }
-.access-denied h2 { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); }
-.access-denied p { margin: 0; color: var(--ink-2); line-height: var(--leading-base); }
-.denied-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.denied-card h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+}
+.denied-card p { margin: 0; color: var(--ink-2); line-height: 1.65; font-size: 13px; }
+.denied-actions { display: grid; width: 100%; gap: 8px; margin-top: 8px; }
+.denied-actions button { width: 100%; min-height: 38px; }
+.denied-note { color: var(--ink-3); font-size: 12px; text-align: center; margin: 0; }
 
 @media (max-width: 960px) {
   .shell { height: auto; min-height: 100dvh; overflow: visible; }

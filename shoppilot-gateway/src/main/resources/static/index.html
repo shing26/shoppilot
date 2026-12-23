@@ -17,6 +17,7 @@
     --accent: #146b55;
     --accent-ink: #0f5543;
     --accent-soft: #e6f0eb;
+  --accent-line: #bfd6cb;
     --warn: #9a4f27;
     --chrome: #232723;
     --chrome-ink: #f7f3eb;
@@ -41,10 +42,10 @@
     border-bottom: 1px solid var(--line);
   }
   .topbar-inner {
-    max-width: 1180px;
+    max-width: 1240px;
     margin: 0 auto;
-    padding: 0 32px;
-    height: 64px;
+    padding: 0 28px;
+    height: 60px;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -68,35 +69,36 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    color: var(--ink-3);
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
     font-size: 12px;
-    border: 1px solid var(--line);
     border-radius: 999px;
-    padding: 4px 11px;
+    padding: 4px 12px;
   }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
-  .dot.up { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .dot.up { background: var(--accent); box-shadow: 0 0 0 3px rgba(20, 107, 85, .18); }
   .dot.down { background: var(--warn); }
 
-  .shell { max-width: 1180px; margin: 0 auto; padding: 0 32px 40px; }
+  .shell { max-width: 1240px; margin: 0 auto; padding: 0 28px 32px; }
   .hero {
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(370px, .85fr);
-    gap: 56px;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 34px;
     align-items: center;
-    padding: 64px 0 52px;
+    padding: 16px 0 10px;
   }
   .eyebrow {
-    margin: 0 0 12px;
+    margin: 0 0 9px;
     color: var(--accent);
     font-size: 12px;
     font-weight: 650;
     letter-spacing: .06em;
   }
   .hero h1 {
-    margin: 0 0 18px;
+    margin: 0 0 9px;
     font-family: var(--serif);
-    font-size: clamp(36px, 4.3vw, 52px);
+    font-size: clamp(32px, 3.3vw, 42px);
     font-weight: 600;
     line-height: 1.25;
     letter-spacing: -.015em;
@@ -105,23 +107,23 @@
   .hero .lede {
     margin: 0;
     color: var(--ink-2);
-    font-size: 16px;
-    line-height: 1.8;
-    max-width: 640px;
+    font-size: 13.5px;
+    line-height: 1.68;
+    max-width: 620px;
   }
   .hero-actions {
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: 16px;
     flex-wrap: wrap;
-    margin-top: 28px;
+    margin-top: 13px;
   }
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 42px;
-    padding: 0 18px;
+    min-height: 40px;
+    padding: 0 16px;
     border: 1px solid var(--line);
     border-radius: 9px;
     background: var(--panel);
@@ -134,6 +136,8 @@
   .btn:hover { border-color: var(--accent); color: var(--accent); }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn.primary:hover { background: var(--accent-ink); color: #fff; }
+  .btn.dark { background: var(--chrome); border-color: var(--chrome); color: #fff; }
+  .btn.dark:hover { background: #171a17; border-color: #171a17; color: #fff; }
   .text-link {
     color: var(--accent);
     font-size: 14px;
@@ -141,16 +145,16 @@
     text-underline-offset: 3px;
   }
   .hero-note {
-    margin: 16px 0 0;
+    margin: 7px 0 0;
     color: var(--ink-3);
-    font-size: 13px;
+    font-size: 12px;
   }
 
   .trace-card {
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
-    padding: 24px;
+    padding: 14px 18px;
     box-shadow: 0 1px 2px rgba(30, 33, 31, .04);
   }
   .trace-head {
@@ -158,13 +162,13 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
-    padding-bottom: 16px;
+    padding-bottom: 9px;
     border-bottom: 1px solid var(--line);
   }
   .trace-head h2 {
     margin: 0 0 3px;
     font-family: var(--serif);
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 600;
     line-height: 1.35;
   }
@@ -179,17 +183,17 @@
   .trace {
     list-style: none;
     margin: 0;
-    padding: 22px 0 4px 24px;
+    padding: 9px 0 1px 22px;
     position: relative;
     display: grid;
-    gap: 18px;
+    gap: 6px;
   }
   .trace::before {
     content: "";
     position: absolute;
     left: 5px;
-    top: 20px;
-    bottom: 22px;
+    top: 14px;
+    bottom: 18px;
     width: 1px;
     background: var(--line);
   }
@@ -198,18 +202,18 @@
     content: "";
     position: absolute;
     left: -24px;
-    top: 5px;
-    width: 11px;
-    height: 11px;
+    top: 4px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     background: var(--panel);
-    border: 1px solid var(--ink-3);
+    border: 1px solid var(--accent);
   }
-  .trace b { color: var(--ink); font-size: 14px; font-weight: 550; }
-  .trace span { color: var(--ink-3); font-size: 13px; line-height: 1.55; }
+  .trace b { color: var(--ink); font-size: 13px; font-weight: 550; }
+  .trace span { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
   .trace-foot {
-    margin: 18px 0 0;
-    padding-top: 13px;
+    margin: 6px 0 0;
+    padding-top: 6px;
     border-top: 1px solid var(--line-2);
     color: var(--ink-3);
     font-size: 12px;
@@ -217,12 +221,12 @@
 
   .entries {
     display: grid;
-    grid-template-columns: minmax(0, 1.42fr) minmax(320px, .58fr);
-    gap: 16px;
+    grid-template-columns: minmax(0, 1.55fr) minmax(340px, .45fr);
+    gap: 14px;
     scroll-margin-top: 20px;
   }
   .entry-layer {
-    margin: 0 0 10px;
+    margin: 0 0 5px;
     color: var(--ink-3);
     font-size: 12px;
     letter-spacing: .04em;
@@ -231,22 +235,22 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
-    padding: 24px;
+    padding: 12px 16px;
     display: flex;
     flex-direction: column;
   }
   .entry.primary { border-top: 3px solid var(--accent); }
   .entry-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
   .entry h2 {
-    margin: 0 0 6px;
+    margin: 0 0 4px;
     font-family: var(--serif);
-    font-size: 22px;
+    font-size: 19px;
     font-weight: 600;
     line-height: 1.35;
   }
-  .entry p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.7; }
+  .entry p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.65; }
   .entry-kicker { flex: none; color: var(--ink-3); font-size: 12px; }
-  .stores { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
+  .stores { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
   .store-loading, .store-error, .store-empty { grid-column: 1 / -1; color: var(--ink-3); font-size: 13px; margin: 0; }
   .store-error { color: var(--warn); }
   .store {
@@ -254,7 +258,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 44px;
+    min-height: 36px;
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 0 12px;
@@ -264,19 +268,19 @@
   }
   .store:hover { border-color: var(--accent); background: var(--accent-soft); }
   .store span { color: var(--ink-3); font-family: var(--mono); font-size: 12px; }
-  .entry-actions { margin-top: auto; padding-top: 22px; display: flex; flex-wrap: wrap; gap: 10px; }
-  .entry .fine { margin-top: 14px; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+  .entry-actions { margin-top: auto; padding-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .entry .fine { margin-top: 12px; color: var(--ink-3); font-size: 12px; line-height: 1.55; }
   .workspace-summary {
     display: grid;
-    gap: 12px;
-    margin: 22px 0 0;
+    gap: 4px;
+    margin: 6px 0 0;
   }
   .workspace-summary div {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 16px;
-    padding-bottom: 9px;
+    padding-bottom: 4px;
     border-bottom: 1px solid var(--line-2);
   }
   .workspace-summary dt { color: var(--ink-3); font-size: 13px; }
@@ -286,17 +290,17 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0;
-    margin-top: 28px;
+    margin-top: 18px;
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
   }
-  .fact { padding: 18px 24px 18px 0; border-right: 1px solid var(--line-2); }
+  .fact { padding: 12px 20px 12px 0; border-right: 1px solid var(--line-2); }
   .fact:last-child { border-right: none; padding-right: 0; }
   .fact dt { color: var(--accent); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
   .fact dd { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.65; }
 
   details.ops {
-    margin-top: 20px;
+    margin-top: 10px;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
@@ -307,7 +311,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 14px 18px;
+    padding: 9px 14px;
     color: var(--ink-2);
     font-size: 13px;
   }
@@ -320,9 +324,9 @@
   .ops-body .note { flex-basis: 100%; margin: 3px 0 0; color: var(--ink-3); font-size: 12px; }
 
   footer {
-    max-width: 1180px;
+    max-width: 1240px;
     margin: 0 auto;
-    padding: 0 32px 32px;
+    padding: 0 28px 24px;
     display: flex;
     flex-wrap: wrap;
     gap: 7px 18px;
@@ -341,7 +345,7 @@
     .fact:last-child { border-bottom: none; }
   }
   @media (max-width: 560px) {
-    .topbar-inner, .shell, footer { padding-left: 24px; padding-right: 24px; }
+    .topbar-inner, .shell, footer { padding-left: 20px; padding-right: 20px; }
     .shell { padding-bottom: 28px; }
     .hero { padding-top: 30px; }
     .hero h1 { font-size: 34px; }
@@ -433,7 +437,6 @@
       <div class="stores" id="store-cards" aria-live="polite">
         <p class="store-loading" id="store-loading">正在读取店铺目录…</p>
       </div>
-      <p class="fine" id="store-note">正式部署由店铺链接或登录态决定所属店铺；买家不需要选择内部编号。</p>
     </article>
 
     <article class="entry">
@@ -445,54 +448,39 @@
       </div>
       <dl class="workspace-summary">
         <div><dt>准入</dt><dd>坐席 / 管理员账号</dd></div>
-        <div><dt>动作</dt><dd>领取、处理、结单</dd></div>
-        <div><dt>边界</dt><dd>资金动作人工审核</dd></div>
       </dl>
       <div class="entry-actions">
-        <a class="btn primary" href="/workspace/">进入工作台</a>
+        <a class="btn dark" href="/workspace/">进入坐席工作台 →</a>
       </div>
-      <p class="fine">工作台内不提供故障注入或令牌编辑；平台动作只走运维凭证。</p>
     </article>
   </section>
 
-  <section class="facts" aria-label="运行口径">
-    <dl class="fact">
-      <dt>身份</dt>
-      <dd>账号、角色与所属店铺来自登录令牌，页面不能自报。</dd>
-    </dl>
-    <dl class="fact">
-      <dt>数据</dt>
-      <dd>演示档工单与对话不跨重启保留；持久档以部署配置为准。</dd>
-    </dl>
-    <dl class="fact">
-      <dt>办理</dt>
-      <dd>回答附政策条款依据；退款等资金动作由人工审核后生效。</dd>
-    </dl>
-  </section>
-
-  <!-- 维护者工具不与产品入口并列：折叠区里只留运行时观测台与只读探针。 -->
   <details class="ops" id="maintainer-tools">
     <summary>
-      <strong>维护者工具</strong>
-      <span>运行时观测台与只读探针，不属于产品入口</span>
+      <strong>维护者工具（排障时展开）</strong>
+      <span>运行时观测台 · 平台运营控制台 · 嵌入式客服 widget</span>
       <span class="chev">›</span>
     </summary>
     <div class="ops-body">
       <a class="btn" href="/console.html">运行时观测台</a>
+      <a class="btn" href="/platform/">平台运营控制台</a>
+      <a class="btn" href="/widget/">嵌入式客服 widget</a>
       <a class="btn" href="/actuator/health/readiness" target="_blank" rel="noreferrer">readiness</a>
       <a class="btn" href="/actuator/prometheus" target="_blank" rel="noreferrer">metrics</a>
       <a class="btn" href="/admin/debug">/admin/debug</a>
-      <p class="note">运行时观测台会展示令牌、故障注入与缓存操作，仅供维护者排障；演示时请在买家端与坐席台之后打开。</p>
+      <p class="note">运行时观测台会展示令牌、故障注入与缓存操作，仅供维护者排障；租户·邀请码·平台审计只走平台控制台，渠道形态见 widget。</p>
     </div>
   </details>
 </main>
 
 <footer>
-  <span id="status-line">正在读取网关就绪状态…</span>
-  <span class="sep">|</span>
-  <span>演示档数据不跨重启保留；正式档以部署配置为准</span>
-  <span class="sep">|</span>
-  <span class="mono">Aftercare</span>
+  <span>维护者工具（排障时展开）</span><span class="sep">·</span>
+  <span>运行时观测台</span><span class="sep">·</span>
+  <span>平台运营控制台</span><span class="sep">·</span>
+  <span>租户 · 邀请码 · 平台审计</span><span class="sep">·</span>
+  <span>嵌入式客服 widget</span><span class="sep">·</span>
+  <span>渠道形态，贴进商家页面</span>
+  <span style="margin-left:auto" id="status-line">正在读取网关就绪状态…</span>
 </footer>
 
 <script>
@@ -504,7 +492,7 @@
       tools.scrollIntoView({ block: 'nearest' })
     }
   }
-  (async () => {
+  ;(async () => {
     const dot = document.getElementById('status-dot')
     const text = document.getElementById('status-text')
     const line = document.getElementById('status-line')
@@ -514,15 +502,13 @@
       const up = body && body.status === 'UP'
       dot.classList.add(up ? 'up' : 'down')
       text.textContent = up ? '网关就绪' : '网关未就绪'
-      line.textContent = up
-        ? '网关已就绪；模型、检索与下游依赖的分项健康以 readiness 详情为准。'
-        : '网关可达但未就绪：请查看 readiness 的失败分项。'
+      line.textContent = up ? '演示数据' : '网关可达但未就绪：请查看 readiness 的失败分项。'
     } catch (err) {
       dot.classList.add('down')
       text.textContent = '网关不可达'
       line.textContent = '读不到网关：确认服务已启动（默认 127.0.0.1:8082）。'
     }
-  })()
+  })();
   // 店铺入口来自平台目录的唯一写源；读不到就如实显示，不回退到写死的 T001–T004。
   (async () => {
     const root = document.getElementById('store-cards')
