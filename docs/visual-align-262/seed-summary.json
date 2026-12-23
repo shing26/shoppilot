@@ -1,0 +1,20 @@
+{
+  "runId": "r1223205813",
+  "pendingRefundOrders": [
+    "90001",
+    "90002"
+  ],
+  "refundConversations": {
+    "90001": "refund-r1223205813-90001",
+    "90002": "refund-r1223205813-90002"
+  },
+  "pendingFeedbackId": "FB1798030740695-m",
+  "readyFeedbackId": "FB1798030740295-l",
+  "draftFeedbackId": "FB1798030739886-k",
+  "draftRevisionId": "KR1798030739924-b",
+  "effectiveFeedbackId": "FB1798030694335-j",
+  "effectiveRevisionId": "KR1798030694375-a",
+  "linkedConversationId": "web:linked-r1223205813",
+  "linkedTicketId": "T1798030742905-19",
+  "agentConversationId": "web:agent-r1223205813"
+}

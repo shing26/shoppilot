@@ -8,6 +8,7 @@
 import { computed } from 'vue'
 import type { QualityReport } from '../api'
 import { formatTime, ratioText, secondsText } from '../lib/format'
+import { riskText, riskTone, roleText, toolLabel } from '../lib/quality'
 
 const props = defineProps<{
   quality: QualityReport | null
@@ -23,22 +24,6 @@ const maxBlocked = computed(() => Math.max(1, ...props.blockedReasonEntries.map(
 
 function barWidth(count: number, max: number): string {
   return `${Math.max(8, Math.round((count / max) * 100))}%`
-}
-
-function riskText(value: unknown): string {
-  const risk = String(value ?? '').toUpperCase()
-  if (risk === 'LOW') return '低'
-  if (risk === 'MEDIUM' || risk === 'MED') return '中'
-  if (risk === 'HIGH') return '高'
-  return String(value ?? '—')
-}
-
-function riskTone(value: unknown): string {
-  const risk = String(value ?? '').toUpperCase()
-  if (risk === 'LOW') return 'low'
-  if (risk === 'MEDIUM' || risk === 'MED') return 'medium'
-  if (risk === 'HIGH') return 'high'
-  return 'unknown'
 }
 
 function yesNo(value: unknown): string {
@@ -150,10 +135,10 @@ function actionLabel(action: string): string {
               <thead><tr><th>工具</th><th>风险</th><th>HITL</th><th>角色</th><th>次数</th></tr></thead>
               <tbody>
                 <tr v-for="(row, index) in quality.toolRisk.rows" :key="index">
-                  <td>{{ String(row.tool ?? '—') }}</td>
+                  <td>{{ toolLabel(row.tool) }}</td>
                   <td><span class="risk-chip" :class="riskTone(row.risk)">{{ riskText(row.risk) }}</span></td>
                   <td>{{ yesNo(row.hitl) }}</td>
-                  <td>{{ String(row.role ?? '—') }}</td>
+                  <td>{{ roleText(row.role) }}</td>
                   <td class="num">{{ row.count }}</td>
                 </tr>
               </tbody>

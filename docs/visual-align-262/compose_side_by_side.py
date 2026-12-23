@@ -17,6 +17,7 @@ PAGES = [
     ("conversations", "sample-aftercare-conversations.png", "impl-conversations.png"),
     ("knowledge", "sample-aftercare-knowledge.png", "impl-knowledge.png"),
     ("quality", "sample-aftercare-quality.png", "impl-quality.png"),
+    ("state", "sample-aftercare-state.png", "impl-state.png"),
 ]
 
 
@@ -33,17 +34,6 @@ def main() -> None:
         impl = Image.open(SHOTS / impl_name).convert("RGB")
         side_by_side(sample, impl).save(OUT / f"side-by-side-{key}.png")
         print("wrote", f"side-by-side-{key}.png", sample.size, impl.size)
-
-    sample = Image.open(SAMPLES / "sample-aftercare-state.png").convert("RGB")
-    buyer = Image.open(SHOTS / "state-buyer-login.png").convert("RGB")
-    agent = Image.open(SHOTS / "state-agent-403.png").convert("RGB")
-    board = Image.new("RGB", (buyer.width + agent.width, max(buyer.height, agent.height)), "#ffffff")
-    board.paste(buyer, (0, 0))
-    board.paste(agent, (buyer.width, 0))
-    board.save(SHOTS / "impl-state.png")
-    side_by_side(sample, board).save(OUT / "side-by-side-state.png")
-    print("wrote", "side-by-side-state.png", sample.size, board.size)
-
 
 if __name__ == "__main__":
     main()

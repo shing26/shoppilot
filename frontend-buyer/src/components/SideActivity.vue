@@ -93,7 +93,17 @@ function refreshActive() {
     <template v-if="sideTab === 'orders'">
       <div class="section-head">
         <h2>最近订单</h2>
-        <button class="link" type="button" :disabled="ordersLoading" @click="emit('refreshOrders')">刷新</button>
+        <span class="head-links">
+          <button
+            v-if="orders.length > 2"
+            class="link"
+            type="button"
+            @click="toggleOrders"
+          >
+            {{ showAllOrders ? '收起' : '查看全部订单' }}
+          </button>
+          <button class="link" type="button" :disabled="ordersLoading" @click="emit('refreshOrders')">刷新</button>
+        </span>
       </div>
       <p v-if="orderError" class="err">{{ orderError }}</p>
       <p v-else-if="ordersLoading" class="empty">正在读取订单…</p>
@@ -112,9 +122,6 @@ function refreshActive() {
         />
       </div>
       <p v-else class="empty">你还没有订单</p>
-      <button v-if="orders.length > 2" class="link side-more" type="button" @click="toggleOrders">
-        {{ showAllOrders ? '收起' : '查看全部订单' }}
-      </button>
 
       <section class="aftercare-progress">
         <header class="progress-head">
@@ -132,10 +139,10 @@ function refreshActive() {
           </ol>
           <p>
             <template v-if="nextTicket.status === 'RESOLVED'">处理已完成，结论已回到买家。</template>
-            <template v-else-if="nextTicket.assignee">坐席已领取，结论会回到这里；点开看处理记录。</template>
+            <template v-else-if="nextTicket.assignee">坐席已领取，结论会回到这里；</template>
             <template v-else>等待坐席领取，当前 {{ slaText(nextTicket, now) }}。</template>
+            <button class="link inline-link" type="button" @click="emit('openTicket', nextTicket)">查看处理记录 →</button>
           </p>
-          <button class="link" type="button" @click="emit('openTicket', nextTicket)">查看处理记录 →</button>
         </template>
         <p v-else class="empty">转人工后，售后进度会在这里更新。</p>
       </section>
@@ -177,17 +184,19 @@ function refreshActive() {
 </template>
 
 <style scoped>
-.side-activity { display: grid; gap: 12px; align-content: start; }
+.side-activity { display: grid; gap: 8px; align-content: start; }
+.side-activity .link,
+.side-activity :deep(.link) { min-height: 0; line-height: 1.45; }
 .side-tabbar {
   display: flex;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--panel);
-  padding: 4px;
+  padding: 3px;
 }
 .side-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 4px; }
 .side-tab {
-  min-height: 34px;
+  min-height: 30px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
@@ -206,24 +215,25 @@ function refreshActive() {
 }
 .tab-count { color: var(--ink-3); font-size: 10px; font-variant-numeric: tabular-nums; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.head-links { display: inline-flex; align-items: baseline; gap: 10px; }
 .section-head h2 { margin: 0; font-size: 12px; font-weight: 600; }
 .section-head .link { font-size: 11px; }
 .side-more { justify-self: center; font-size: 11px; }
-.order-list { display: grid; gap: 8px; }
+.order-list { display: grid; gap: 6px; }
 .order-list :deep(.order-card) {
   border-color: var(--line);
   border-radius: var(--radius-lg);
   background: var(--panel);
-  padding: 12px 15px;
+  padding: 8px 12px;
 }
 .order-list :deep(.order-top strong) { font-family: var(--font); font-size: 13px; font-weight: 600; }
 .order-list :deep(.order-top .pill) { font-size: 10px; }
 .order-list :deep(.order-meta) { margin-top: 3px; font-size: 11px; }
 .order-list :deep(.order-meta strong) { font-size: 12px; }
 .order-list :deep(.order-foot) { margin-top: 4px; font-size: 11px; }
-.order-list :deep(.order-ask) { margin-top: 4px; font-size: 11px; }
+.order-list :deep(.order-ask) { margin-top: 2px; font-size: 11px; }
 .aftercare-progress {
-  padding: 13px 16px;
+  padding: 9px 13px;
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--panel);
@@ -235,7 +245,7 @@ function refreshActive() {
 .progress-head .status-pill { font-size: 10px; padding: 1px 7px; color: var(--amber-ink); background: var(--amber-soft); border-color: var(--amber-line); }
 .progress-steps {
   list-style: none;
-  margin: 15px 0 10px;
+  margin: 9px 0 6px;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -257,8 +267,8 @@ function refreshActive() {
 }
 .progress-steps li.done i { background: var(--teal); border-color: var(--teal); }
 .progress-steps li.done { color: var(--ink-2); }
-.aftercare-progress > p { margin: 0 0 6px; color: var(--ink-3); font-size: 10px; line-height: 1.45; }
-.aftercare-progress > .link { font-size: 11px; }
+.aftercare-progress > p { margin: 0; color: var(--ink-3); font-size: 10px; line-height: 1.5; }
+.inline-link { margin-left: 2px; font-size: 10px; color: var(--teal); }
 .ticket-list { display: grid; gap: 8px; }
 .ticket-card {
   border: 1px solid var(--line);
@@ -275,7 +285,7 @@ function refreshActive() {
   justify-self: stretch;
   text-align: left;
   border-top: 1px solid var(--line);
-  padding-top: 10px;
+  padding-top: 6px;
   font-size: 11px;
 }
 @media (max-width: 640px) {

@@ -37,8 +37,8 @@ const initial = computed(() => props.label.slice(0, 1))
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
-  padding: 13px 20px;
-  margin: 12px 0;
+  padding: 10px 20px;
+  margin: 8px 0;
 }
 .avatar {
   width: 38px;

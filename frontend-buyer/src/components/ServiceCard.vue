@@ -15,9 +15,9 @@
 </template>
 
 <style scoped>
-.service-card { padding: 13px 16px; border-radius: var(--radius-panel); }
-.service-card h2 { margin: 0 0 9px; font-size: 12px; }
-.service-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.service-card { padding: 9px 13px; border-radius: var(--radius-panel); }
+.service-card h2 { margin: 0 0 6px; font-size: 12px; }
+.service-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .service-card li { display: grid; grid-template-columns: 86px 1fr; gap: 8px; align-items: baseline; }
 .service-card strong { font-size: 11px; }
 .service-card li span { color: var(--ink-3); font-size: 11px; }

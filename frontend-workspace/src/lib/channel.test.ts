@@ -61,11 +61,12 @@ describe('replyNote', () => {
   })
 })
 
-describe('收件箱提示与空态', () => {
+describe('渠道会话提示与空态', () => {
   it('提示同时覆盖飞书与网页访客，且写明网页回复只记入会话', () => {
     expect(CHANNEL_INBOX_HINT).toContain('飞书')
     expect(CHANNEL_INBOX_HINT).toContain('网页访客')
     expect(CHANNEL_INBOX_HINT).toContain('只记入会话')
+    expect(CHANNEL_INBOX_HINT).not.toContain('收件箱')
   })
 
   it('空态同时覆盖两种来源，不再只写飞书', () => {

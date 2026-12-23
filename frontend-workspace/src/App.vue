@@ -45,6 +45,7 @@ import {
   testWebhook,
   messageOf,
   operationsSummary,
+  probeOperationsBoundary,
   qualityReport,
   releaseTicket,
   resolveTicket,
@@ -79,6 +80,7 @@ import ConversationsView from './components/ConversationsView.vue'
 import RefundsView from './components/RefundsView.vue'
 import ChannelsView from './components/ChannelsView.vue'
 import QualityView from './components/QualityView.vue'
+import StateBoardView from './components/StateBoardView.vue'
 import OperationsView from './components/OperationsView.vue'
 import StaffView from './components/StaffView.vue'
 import ActivateAccountView from './components/ActivateAccountView.vue'
@@ -103,6 +105,13 @@ const loginError = ref('')
 const queue = ref<string>('ALL')
 const statusFilter = ref<StatusFilter>('ALL')
 const tickets = ref<Ticket[]>([])
+/**
+ * 最近一次「全部」队列读数（item 262 P1-1）。
+ *
+ * <p>渠道会话要靠现存工单做关联；切到某个筛选队列后 `tickets` 只剩子集，
+ * 这里保留完整读数，避免会话页误判「没有关联工单」。不额外发请求。
+ */
+const allTickets = ref<Ticket[]>([])
 const loadError = ref('')
 const loading = ref(false)
 const actionNote = ref('')
@@ -146,6 +155,13 @@ const requestedView = (() => {
   const raw = new URLSearchParams(window.location.search).get('view')
   return raw && (WORKSPACE_VIEWS as readonly string[]).includes(raw) ? raw as WorkspaceView : null
 })()
+/** 状态板（契约第 8 页）：`?board=state` 或 `?view=state` 直接进入一板两态。 */
+const stateBoardMode = (() => {
+  const params = new URLSearchParams(window.location.search)
+  return params.get('board') === 'state' || params.get('view') === 'state'
+})()
+const boardDenial = ref<{ status: number; code: string; message: string } | null>(null)
+const boardChecking = ref(false)
 
 // ADR 0073：工作台是三视图控制台；质量视图只读，不做任何干预动作。
 const view = ref<WorkspaceView>(requestedView ?? 'queue')
@@ -556,6 +572,7 @@ function signOut() {
   selectedConversationId.value = ''
   resetConversationMemory()
   tickets.value = []
+  allTickets.value = []
   selectedId.value = ''
   loadError.value = ''
   actionNote.value = ''
@@ -621,6 +638,7 @@ async function refresh(options: RefreshOptions = {}) {
     return
   }
   tickets.value = result.body as Ticket[]
+  if (queue.value === 'ALL') allTickets.value = tickets.value
   const keep = selectedId.value
   if (!keep || !filtered.value.some((ticket) => ticket.id === keep)) {
     selectedId.value = filtered.value[0]?.id ?? ''
@@ -780,7 +798,7 @@ async function refreshKnowledge() {
     revisions.value = []
     return
   }
-  // 先拿修订稿：下面要用 `revisions.feedbackId` 把已附稿的反馈从可附稿列表里滤掉。
+  // 先拿修订稿：右栏详情卡与修订面板都要按 feedbackId 对上修订。
   await refreshKnowledgeRevisions()
   await refreshFeedbackQueue()
 }
@@ -809,11 +827,9 @@ async function refreshFeedbackQueue() {
   if (reviewed.status === 200 && Array.isArray(reviewed.body)) {
     // 五步条读的是「复核过多少条」，不是「还剩多少条可附稿」。
     reviewedTotal.value = reviewed.body.length
-    // 有 DRAFT/PUBLISHED 修订稿的 = 已经附过稿，不再列；REJECTED 的留给用户重新起草。
-    const drafted = new Set(
-      revisions.value.filter((revision) => revision.status !== 'REJECTED').map((revision) => revision.feedbackId),
-    )
-    reviewedFeedback.value = reviewed.body.filter((item) => !drafted.has(item.id))
+    // 已复核的全部保留在列表里：右栏详情卡要靠它持续显示附稿、依据条款与发布/退回入口，
+    // 不能因为已经附过稿就把这条反馈从页面上抹掉（发布/退回仍走修订卡与确认框）。
+    reviewedFeedback.value = reviewed.body
   }
   // REVIEWED 读失败时保留会话内已有的副本：刷新的主职责（待复核队列）已经成功，
   // 不该因为第二个读口不可用就把可附稿列表清空。
@@ -897,10 +913,10 @@ async function submitDraft() {
   inFlight.value = ''
   if (result.status >= 200 && result.status < 300) {
     kbNote.value = '已附稿。它是草稿：发布前不进语料；发布后网关会持锁双写并推进纪元，即时生效。'
-    reviewedFeedback.value = reviewedFeedback.value.filter((item) => item.id !== feedbackId)
     draftFeedbackId.value = ''
     draft.value = emptyDraft()
     await refreshKnowledgeRevisions()
+    await refreshFeedbackQueue()
     return
   }
   kbError.value = describeKnowledge(result, '')
@@ -1578,12 +1594,40 @@ function openTicketFromRefund(ticketId: string) {
   selectTicket(ticketId)
 }
 
-function openTicketFromConversation(ticketId = '') {
+async function openTicketFromConversation(ticketId = '') {
+  if (ticketId && !tickets.value.some((ticket) => ticket.id === ticketId)) {
+    if (queue.value !== 'ALL') {
+      queue.value = 'ALL'
+      await refresh()
+    }
+    statusFilter.value = 'ALL'
+  }
   selectView('queue')
   if (ticketId) selectTicket(ticketId)
 }
 
+/**
+ * 状态板右半的真实 403：用演示坐席登录拿到真实令牌，再请求运营摘要。
+ * 不写 sessionStorage，不改变当前坐席会话；结果原样呈现 HTTP 状态与错误码。
+ */
+async function verifyBoardDenial() {
+  boardChecking.value = true
+  const loginResult = await demoLogin('T001', 'agent')
+  if (loginResult.status !== 200) {
+    boardChecking.value = false
+    boardDenial.value = { status: loginResult.status, code: '', message: describe(loginResult, '') }
+    return
+  }
+  const logged = loginResult.body as Session
+  boardDenial.value = await probeOperationsBoundary(logged.token)
+  boardChecking.value = false
+}
+
 onMounted(() => {
+  if (stateBoardMode) {
+    void verifyBoardDenial()
+    return
+  }
   setUnauthorizedHandler(onUnauthorized)
   setRefreshHandler(renewSession)
   void registerServiceWorker().then(() => {
@@ -1647,7 +1691,8 @@ function clearStoredSession() {
 </script>
 
 <template>
-  <main class="shell">
+  <StateBoardView v-if="stateBoardMode" :denial="boardDenial" :checking="boardChecking" />
+  <main v-else class="shell">
     <TopBar
       :who="who"
       :has-session="!!session"
@@ -1741,6 +1786,7 @@ function clearStoredSession() {
             v-else-if="view === 'conversations'"
             v-model:reply="conversationReply"
             :conversations="conversations"
+            :tickets="allTickets"
             :selected-conversation="selectedConversation"
             :selected-conversation-id="selectedConversationId"
             :conversation-loading="conversationLoading"

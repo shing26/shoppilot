@@ -1,5 +1,11 @@
 {
+  "runId": "r1223205813",
   "results": [
+    {
+      "name": "home.maintainer-tools-first-screen",
+      "ok": true,
+      "detail": "{'x': 48, 'y': 667.171875, 'width': 1184, 'height': 43.09375}"
+    },
     {
       "name": "home.dual-entry",
       "ok": true,
@@ -26,6 +32,11 @@
       "detail": ""
     },
     {
+      "name": "buyer.service-card-first-screen",
+      "ok": true,
+      "detail": "{'x': 872, 'y': 605.03125, 'width': 383, 'height': 107.96875}"
+    },
+    {
       "name": "buyer.answer-citations",
       "ok": true,
       "detail": "chips=4"
@@ -43,7 +54,7 @@
     {
       "name": "buyer.handoff-ticket",
       "ok": true,
-      "detail": " → | 22401 | 待付款 | 家居日用 | ¥195.35 |  | 12-23 09:05 下单 · 查看详情与物流 |  | 问问这单 → | 查看全部订单 | 售后进度 | 工单 #T…304213-p | 等待处理 | 买家提交 | 坐席领取 | 处理结论 |  | 等待坐席领取，当前 预计 24 小时内回复。 |  | 查看处理记录 → | 会话详情 → | 服务范围 | 订单与物流 | 查状态、金额、轨迹 | 退换与理赔 | 按店铺政策办理 | 人工接管 | 答不了就转，给可追踪工单"
+      "detail": "物流 |  | 问问这单 → | 22401 | 待付款 | 家居日用 | ¥195.35 |  | 12-23 13:12 下单 · 查看详情与物流 |  | 问问这单 → | 售后进度 | 工单 #T…80528-1c | 等待处理 | 买家提交 | 坐席领取 | 处理结论 |  | 等待坐席领取，当前 预计 24 小时内回复。查看处理记录 → |  | 会话详情 → | 服务范围 | 订单与物流 | 查状态、金额、轨迹 | 退换与理赔 | 按店铺政策办理 | 人工接管 | 答不了就转，给可追踪工单"
     },
     {
       "name": "buyer.weak-network-loading",
@@ -63,7 +74,7 @@
     {
       "name": "queue.resolve",
       "ok": true,
-      "detail": "已处理完成 + 结单结论可见（targeted re-check）"
+      "detail": ""
     },
     {
       "name": "refund.note-required",
@@ -86,17 +97,62 @@
       "detail": ""
     },
     {
+      "name": "conversation.linked-card-present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "conversation.linked-ticket-card",
+      "ok": true,
+      "detail": "关联工单  #T…42905-19 · 降级转人工 · 等待处理  领取与结单在工单队列完成，署名取登录账号。  查看工单 →"
+    },
+    {
+      "name": "conversation.status-landed",
+      "ok": true,
+      "detail": "已落工单"
+    },
+    {
+      "name": "conversation.facts-order-destination",
+      "ok": true,
+      "detail": "渠道 网页访客 店铺 T001 订单 90002 去向 转人工队列"
+    },
+    {
+      "name": "conversation.headline-real-order",
+      "ok": true,
+      "detail": "订单 90002 · 转人工队列"
+    },
+    {
       "name": "conversation.memory-card",
       "ok": true,
-      "detail": "会话记忆 | ACTIVE | 刷新记忆 |  | 仅坐席可见；业务查询结果优先于买家自述与摘要。 |  | 较早对话：买家咨询订单 90001 的售后事项。 |  | 订单号 | 买家自述 | 90001 | 删除摘要 | 渠道 | 网页访客 | 店铺 | T001 | 订单 | C001 | 去向 | 转人工队列 | 记入会话 |  | 已驳回 |  | ×"
+      "detail": "会话记忆 | ACTIVE | 刷新记忆 |  | 仅坐席可见；业务查询结果优先于买家自述与摘要。 |  | 较早对话：买家咨询订单 90002 的售后事项。 |  | 订单号 | 业务查询 | 90002 | 订单状态 | 业务查询 | REFUNDING | 金额 | 业务查询 | 19900 | 收货地址 | 业务查询 | 浙江省杭州市西湖区 文三路 1 号（138****1234） | 退"
     },
     {
       "name": "conversation.memory-slot",
       "ok": true,
-      "detail": "slots=1"
+      "detail": "slots=5"
+    },
+    {
+      "name": "conversation.memory-slot-source",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "conversation.takeover-button",
+      "ok": true,
+      "detail": ""
     },
     {
       "name": "conversation.takeover-state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "conversation.reply-recorded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "conversation.release",
       "ok": true,
       "detail": ""
     },
@@ -106,7 +162,37 @@
       "detail": ""
     },
     {
+      "name": "conversation.delete-cancel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "conversation.delete-confirmed",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "conversation.empty-state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "knowledge.detail-original-answer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "knowledge.detail-gap-red",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "knowledge.detail-clause-chips",
+      "ok": true,
+      "detail": "chips=5"
+    },
+    {
+      "name": "knowledge.detail-publish-button",
       "ok": true,
       "detail": ""
     },
@@ -131,6 +217,16 @@
       "detail": ""
     },
     {
+      "name": "quality.risk-human",
+      "ok": true,
+      "detail": "['低', '高']"
+    },
+    {
+      "name": "quality.no-internal-enums",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "quality.audit",
       "ok": true,
       "detail": ""
@@ -141,19 +237,59 @@
       "detail": ""
     },
     {
+      "name": "state.board-title",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "state.operations-highlight",
+      "ok": true,
+      "detail": "['运营']"
+    },
+    {
+      "name": "state.capabilities-note",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "state.real-403",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "state.denied-note",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "permission.agent-403",
       "ok": true,
       "detail": ""
     },
     {
+      "name": "permission.agent-tickets-200",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "permission.agent-operations-403",
+      "ok": true,
+      "detail": "status=403 body={\"code\":\"role.denied\",\"message\":\"该功能需要管理员账号\",\"traceId\":\"556c714f-1845-4a6c-956a-3164411aa6fa\"}"
+    },
+    {
       "name": "permission.buyer-403",
       "ok": true,
-      "detail": "status=403 body={\"code\":\"role.denied\",\"message\":\"该端点需要运维凭证或坐席/管理员账号\",\"traceId\":\"6c9158e8-801b-48d7-94b0-e5e4d58642e8\"}"
+      "detail": "status=403 body={\"code\":\"role.denied\",\"message\":\"该端点需要运维凭证或坐席/管理员账号\",\"traceId\":\"63822c8f-2b61-4804-b84b-32c8ba33d806\"}"
     },
     {
       "name": "permission.buyer-memory-403",
       "ok": true,
       "detail": "status=403"
+    },
+    {
+      "name": "conversation.memory-deleted-api",
+      "ok": true,
+      "detail": "status=200 deleted=True"
     }
   ],
   "errors": []

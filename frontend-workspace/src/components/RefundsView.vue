@@ -159,7 +159,7 @@ function submit(decision: 'APPROVE' | 'REJECT') {
         </div>
 
         <section class="handled">
-          <h3>今日已处理</h3>
+          <h3>今日已处理 <span class="receipt-note">本次会话回执</span></h3>
           <article v-if="receipt" class="handled-row">
             <div>
               <strong>订单 {{ receipt.orderNo }}</strong>
@@ -211,7 +211,7 @@ function submit(decision: 'APPROVE' | 'REJECT') {
           <span>审核意见 <em>必填</em></span>
           <textarea
             v-model="reviewNote"
-            rows="4"
+            rows="3"
             placeholder="写清放行或驳回的依据，买家与审计都能看到这条记录…"
             @input="noteError = ''"
           ></textarea>
@@ -234,7 +234,7 @@ function submit(decision: 'APPROVE' | 'REJECT') {
 </template>
 
 <style scoped>
-.refund-page { gap: 12px; }
+.refund-page { gap: 8px; }
 .page-title {
   display: flex;
   align-items: center;
@@ -262,7 +262,7 @@ function submit(decision: 'APPROVE' | 'REJECT') {
 .refund-flow {
   list-style: none;
   margin: 0;
-  padding: 14px 22px;
+  padding: 9px 18px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 22px;
@@ -300,16 +300,16 @@ function submit(decision: 'APPROVE' | 'REJECT') {
 .refund-layout {
   display: grid;
   grid-template-columns: minmax(330px, 396px) minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
   min-height: 0;
 }
 .queue-card, .review-card {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
-  padding: 18px 20px;
+  padding: 12px 16px;
 }
-.queue-card { display: flex; flex-direction: column; min-height: 536px; }
+.queue-card { display: flex; flex-direction: column; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .card-head h2 { margin: 0; font-size: 15px; }
 .card-head .count { color: var(--amber-ink); background: var(--amber-soft); border-color: var(--amber-line); }
@@ -320,7 +320,7 @@ function submit(decision: 'APPROVE' | 'REJECT') {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 12px;
   width: 100%;
-  padding: 14px 16px;
+  padding: 9px 12px;
   text-align: left;
   border: 1px solid transparent;
   border-left: 3px solid transparent;
@@ -344,47 +344,48 @@ function submit(decision: 'APPROVE' | 'REJECT') {
   color: var(--amber-ink);
   font-size: 11px;
 }
-.handled { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
-.handled h3, .review-record h3 { margin: 0 0 10px; font-size: 14px; }
+.handled { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.handled h3, .review-record h3 { margin: 0 0 6px; font-size: 14px; }
+.receipt-note { margin-left: 6px; color: var(--ink-3); font-size: 11px; font-weight: 400; }
 .handled-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .handled-row strong { font-size: 13px; }
 .handled-row p { margin: 4px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.55; }
 .handled-chip { background: var(--rose-soft); border-color: var(--rose-line); color: var(--rose); }
 .handled-chip.released { background: var(--teal-soft); border-color: var(--teal-line); color: var(--teal); }
-.queue-note { margin: auto 0 0; padding-top: 16px; color: var(--ink-3); font-size: 11px; }
-.review-card { display: grid; align-content: start; gap: 12px; }
+.queue-note { margin: auto 0 0; padding-top: 10px; color: var(--ink-3); font-size: 11px; }
+.review-card { display: grid; align-content: start; gap: 7px; }
 .review-card .eyebrow { margin-bottom: 4px; }
-.review-card h2 { font-family: var(--serif); font-size: 21px; font-weight: 600; }
+.review-card h2 { font-family: var(--serif); font-size: 19px; font-weight: 600; }
 .pending-chip { align-self: start; }
-.review-meta { margin: -5px 0 0; color: var(--ink-3); font-size: 12px; }
-.ticket-link { justify-self: start; font-size: 12px; }
+.review-meta { margin: -2px 0 0; color: var(--ink-3); font-size: 12px; }
+.ticket-link { justify-self: start; font-size: 12px; min-height: 0; line-height: 1.4; }
 .fact-box {
-  padding: 14px 16px;
+  padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--panel-2);
 }
-.fact-title { margin: 0 0 8px; color: var(--ink-3); font-size: 12px; }
-.fact-box dl { margin: 0; display: grid; gap: 5px; }
+.fact-title { margin: 0 0 4px; color: var(--ink-3); font-size: 12px; }
+.fact-box dl { margin: 0; display: grid; gap: 2px; }
 .fact-box dl div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; }
 .fact-box dt { color: var(--ink-3); font-size: 12px; }
 .fact-box dd { margin: 0; font-size: 12px; }
-.review-field { display: grid; gap: 6px; }
+.review-field { display: grid; gap: 4px; }
 .review-field > span { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
 .review-field em { color: var(--amber); font-size: 11px; font-style: normal; }
 .review-field textarea {
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
-  min-height: 80px;
+  min-height: 54px;
   font-size: 13px;
   line-height: 1.6;
 }
 .review-actions { display: flex; gap: 10px; }
-.review-actions button { min-width: 108px; min-height: 40px; }
+.review-actions button { min-width: 108px; min-height: 36px; }
 .reject { color: var(--rose); background: var(--panel); border-color: var(--rose-line); }
-.actor-note { margin: -2px 0 0; color: var(--ink-3); font-size: 11px; line-height: 1.55; }
-.review-record { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+.actor-note { margin: 0; color: var(--ink-3); font-size: 11px; line-height: 1.5; }
+.review-record { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
 .review-record p { margin: 0; color: var(--ink-2); font-size: 12px; }
 
 @media (max-width: 960px) {

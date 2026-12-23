@@ -6,10 +6,10 @@
  * （一个 SSE 连接、一个 AudioContext），不是这个视图的局部状态。这里只画与发事件。
  * 会话记忆面板（AC-MEM-1 / PR #38）完整保留：摘要、槽位、来源标注、刷新与删除二次确认。
  */
-import { CONVERSATION_STATUS_LABEL, labelOf } from 'frontend-shared'
 import { computed, ref } from 'vue'
 import type { ChannelConversation, ConversationMemory, MemorySlot } from '../api'
-import { formatTime } from '../lib/format'
+import type { Ticket } from '../types'
+import { formatTime, shortTicketId } from '../lib/format'
 import {
   CHANNEL_EMPTY,
   CHANNEL_INBOX_HINT,
@@ -17,6 +17,15 @@ import {
   replyActionLabel,
   replyPlaceholder,
 } from '../lib/channel'
+import {
+  conversationDestination,
+  conversationHeadline,
+  conversationStatusText,
+  conversationTraceNote,
+  extractOrderNo,
+  linkedTicketSummary,
+  resolveLinkedTicket,
+} from '../lib/conversation'
 
 const reply = defineModel<string>('reply', { required: true })
 
@@ -46,12 +55,15 @@ const props = withDefaults(defineProps<{
   memoryError?: string
   memoryNote?: string
   memoryDeleting?: boolean
+  /** 当前队列读到的真实工单；用于把消息里的工单号关联到现存工单。 */
+  tickets?: Ticket[]
 }>(), {
   memory: null,
   memoryLoading: false,
   memoryError: '',
   memoryNote: '',
   memoryDeleting: false,
+  tickets: () => [],
 })
 
 const confirmingDelete = ref(false)
@@ -61,19 +73,63 @@ const keyword = ref('')
 
 const CHANNEL_FILTERS = ['ALL', 'feishu', 'web']
 
+function conversationTitle(conversation: ChannelConversation): string {
+  const messages = conversation.messages ?? []
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const text = messages[index].text?.trim()
+    if (messages[index].role === 'user' && text) return text
+  }
+  return conversation.lastMessage?.trim() || '（暂无消息）'
+}
+
 const visibleConversations = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   return props.conversations.filter((conversation) => {
     if (channelFilter.value !== 'ALL' && conversation.channel !== channelFilter.value) return false
     if (statusFilter.value !== 'ALL' && conversation.status !== statusFilter.value) return false
     if (!q) return true
-    return [conversation.customerId, conversation.conversationId, conversation.lastMessage]
-      .some((value) => value.toLowerCase().includes(q))
+    const haystack = [
+      conversation.customerId,
+      conversation.conversationId,
+      conversation.lastMessage ?? '',
+      conversationTitle(conversation),
+      ...(conversation.messages ?? []).map((message) => message.text ?? ''),
+    ].join(' ').toLowerCase()
+    return haystack.includes(q)
   })
 })
 
 const slotEntries = computed<[string, MemorySlot][]>(() =>
   Object.entries(props.memory?.slots ?? {}),
+)
+
+const linkedByConversation = computed(() => {
+  const map = new Map<string, Ticket>()
+  for (const conversation of props.conversations) {
+    const linked = resolveLinkedTicket(conversation, props.tickets)
+    if (linked) map.set(conversation.conversationId, linked)
+  }
+  return map
+})
+
+const linkedTicket = computed(() =>
+  resolveLinkedTicket(props.selectedConversation, props.tickets),
+)
+
+const selectedOrderNo = computed(() =>
+  extractOrderNo(props.selectedConversation, props.memory),
+)
+
+const selectedHeadline = computed(() =>
+  props.selectedConversation
+    ? conversationHeadline(props.selectedConversation, linkedTicket.value, props.memory)
+    : '',
+)
+
+const selectedDestination = computed(() =>
+  props.selectedConversation
+    ? conversationDestination(props.selectedConversation, linkedTicket.value)
+    : '',
 )
 
 const SLOT_LABELS: Record<string, string> = {
@@ -101,8 +157,16 @@ function slotSourceLabel(slot: MemorySlot): string {
   return slot.source || '未知来源'
 }
 
+function linkedOf(conversation: ChannelConversation): Ticket | null {
+  return linkedByConversation.value.get(conversation.conversationId) ?? null
+}
+
 function statusText(conversation: ChannelConversation): string {
-  return conversation.handoffTicketId ? '已落工单' : labelOf(CONVERSATION_STATUS_LABEL, conversation.status)
+  return conversationStatusText(linkedOf(conversation))
+}
+
+function traceNote(conversation: ChannelConversation): string {
+  return conversationTraceNote(conversation, linkedOf(conversation))
 }
 
 function messageRole(role: string): string {
@@ -186,10 +250,10 @@ function goToQueue(ticketId = '') {
               <time>{{ formatTime(c.lastAt) }}</time>
             </span>
           </div>
-          <p class="conversation-last">{{ c.lastMessage || '（暂无消息）' }}</p>
+          <p class="conversation-last">{{ conversationTitle(c) }}</p>
           <div class="conversation-meta">
-            <span>{{ c.handoffTicketId ? '已转人工 · 工单 ' + c.handoffTicketId : '客服已回复' }}</span>
-            <span class="status-pill" :class="{ agent: c.status === 'AGENT' }">{{ statusText(c) }}</span>
+            <span>{{ traceNote(c) }}</span>
+            <span class="status-pill" :class="{ agent: !!linkedOf(c) }">{{ statusText(c) }}</span>
           </div>
         </button>
 
@@ -202,13 +266,13 @@ function goToQueue(ticketId = '') {
           <header class="detail-head">
             <div>
               <p class="eyebrow">渠道会话</p>
-              <h2 class="detail-title">订单 · 去向</h2>
+              <h2 class="detail-title">{{ selectedHeadline }}</h2>
               <p class="detail-meta">
                 {{ channelLabel(selectedConversation.channel) }} · 店铺 {{ selectedConversation.tenantId }}
                 · {{ formatTime(selectedConversation.lastAt) }}
               </p>
             </div>
-            <span class="status-pill" :class="{ agent: selectedConversation.status === 'AGENT' }">
+            <span class="status-pill" :class="{ agent: !!linkedTicket }">
               {{ statusText(selectedConversation) }}
             </span>
           </header>
@@ -244,6 +308,27 @@ function goToQueue(ticketId = '') {
               </li>
             </ol>
           </section>
+
+          <section v-if="linkedTicket" class="linked-ticket">
+            <div>
+              <p class="fact-title">关联工单</p>
+              <strong class="mono" :title="linkedTicket.id">
+                #{{ shortTicketId(linkedTicket.id) }} · {{ linkedTicketSummary(linkedTicket) }}
+              </strong>
+              <p>领取与结单在工单队列完成，署名取登录账号。</p>
+            </div>
+            <button class="ghost" type="button" @click="goToQueue(linkedTicket.id)">查看工单 →</button>
+          </section>
+          <p v-else class="fine linked-empty">
+            尚无关联工单：消息里未出现现存工单号；需要人工处理时落一张工单。
+          </p>
+
+          <dl class="conv-facts">
+            <div><dt>渠道</dt><dd>{{ channelLabel(selectedConversation.channel) }}</dd></div>
+            <div><dt>店铺</dt><dd>{{ selectedConversation.tenantId }}</dd></div>
+            <div><dt>订单</dt><dd>{{ selectedOrderNo }}</dd></div>
+            <div><dt>去向</dt><dd>{{ selectedDestination }}</dd></div>
+          </dl>
 
           <section class="memory-card" aria-label="会话记忆">
             <header class="memory-head">
@@ -307,26 +392,10 @@ function goToQueue(ticketId = '') {
             <p v-if="memoryNote" class="memory-note" role="status">{{ memoryNote }}</p>
           </section>
 
-          <section v-if="selectedConversation.handoffTicketId" class="linked-ticket">
-            <div>
-              <p class="fact-title">关联工单</p>
-              <strong class="mono">#{{ selectedConversation.handoffTicketId }}</strong>
-              <p>领取与结单在工单队列完成，署名取登录账号。</p>
-            </div>
-            <button class="ghost" type="button" @click="goToQueue(selectedConversation.handoffTicketId ?? '')">查看工单 →</button>
-          </section>
-
-          <dl class="conv-facts">
-            <div><dt>渠道</dt><dd>{{ channelLabel(selectedConversation.channel) }}</dd></div>
-            <div><dt>店铺</dt><dd>{{ selectedConversation.tenantId }}</dd></div>
-            <div><dt>订单</dt><dd>{{ selectedConversation.customerId }}</dd></div>
-            <div><dt>去向</dt><dd>转人工队列</dd></div>
-          </dl>
-
           <div v-if="selectedConversation.status === 'AGENT'" class="conversation-reply">
             <textarea
               v-model="reply"
-              rows="3"
+              rows="2"
               :placeholder="replyPlaceholder(selectedConversation.channel)"
             ></textarea>
             <button class="primary" type="button" :disabled="!!conversationInFlight" @click="emit('reply')">
@@ -342,39 +411,40 @@ function goToQueue(ticketId = '') {
 </template>
 
 <style scoped>
-.conversation-page { gap: 12px; }
-.page-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.page-title div { display: flex; align-items: baseline; gap: 16px; }
-.page-title .title-side { align-items: center; gap: 10px; }
-.page-title h1 { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600; }
-.page-title span { color: var(--ink-3); font-size: 13px; }
-.filter-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.filter-field { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-3); }
-.filter-field select { min-height: 34px; }
+.conversation-page { gap: 6px; }
+.page-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.page-title div { display: flex; align-items: baseline; gap: 14px; }
+.page-title .title-side { align-items: center; gap: 8px; }
+.page-title h1 { margin: 0; font-family: var(--serif); font-size: 23px; font-weight: 600; }
+.page-title span { color: var(--ink-3); font-size: 12px; }
+.filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.filter-field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+.filter-field select { min-height: 32px; }
 .search-field {
-  flex: 1; min-width: 240px;
+  flex: 1; min-width: 220px;
   display: flex; align-items: center; gap: 7px;
   border: 1px solid var(--line); border-radius: var(--radius-md);
-  background: var(--panel); padding: 0 11px; height: 36px; color: var(--ink-3);
+  background: var(--panel); padding: 0 10px; height: 32px; color: var(--ink-3);
 }
 .search-field:focus-within { border-color: var(--teal); box-shadow: var(--ring); }
-.search-field input { flex: 1; min-width: 0; border: none; background: none; padding: 0; font-size: 13px; }
+.search-field input { flex: 1; min-width: 0; border: none; background: none; padding: 0; font-size: 12px; }
 .search-field input:focus { outline: none; box-shadow: none; }
-.head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.head-actions .ghost { min-height: 28px; padding: 0 9px; font-size: 12px; }
+.head-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+.head-actions .ghost { min-height: 26px; padding: 0 8px; font-size: 11px; }
+.conversation-page > .hint { margin: 0 0 2px; font-size: 11px; }
 .conversation-layout {
   display: grid;
-  grid-template-columns: minmax(330px, 396px) minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+  gap: 12px;
   align-items: start;
 }
 .conversation-list, .conversation-detail {
   background: var(--panel); border: 1px solid var(--line);
-  border-radius: var(--radius-panel); padding: 18px 20px;
+  border-radius: var(--radius-panel); padding: 12px 14px;
 }
-.conversation-list { display: grid; gap: 8px; min-height: 536px; align-content: start; }
-.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-.card-head h2 { margin: 0; font-size: 15px; }
+.conversation-list { display: grid; gap: 5px; align-content: start; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 2px; }
+.card-head h2 { margin: 0; font-size: 14px; }
 .conversation-card {
   position: relative;
   text-align: left;
@@ -383,7 +453,7 @@ function goToQueue(ticketId = '') {
   border-bottom: 1px solid var(--line-2);
   border-radius: 0;
   background: transparent;
-  padding: 13px 12px;
+  padding: 8px 10px;
   cursor: pointer;
 }
 .conversation-card:hover { background: var(--panel-2); }
@@ -395,72 +465,82 @@ function goToQueue(ticketId = '') {
 .conversation-tenant { color: var(--ink-3); font-size: 11px; white-space: nowrap; }
 .conversation-top time { color: var(--ink-3); font-size: 11px; }
 .conversation-last {
-  margin: 7px 0 8px; color: var(--ink); font-size: 14px; line-height: 1.5;
+  margin: 4px 0 5px; color: var(--ink); font-size: 13px; line-height: 1.45;
   overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.conversation-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--ink-3); font-size: 12px; }
+.conversation-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--ink-3); font-size: 11px; }
 .unread-pill {
   min-width: 18px; padding: 0 6px; border-radius: 999px;
   background: var(--rose); color: #fff; font-size: 11px; line-height: 18px; text-align: center;
 }
-.readonly-note { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 12px; line-height: 1.65; }
-.queue-link { justify-self: start; }
-.conversation-detail { display: grid; gap: 12px; align-content: start; }
-.detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.detail-head .eyebrow { margin-bottom: 4px; }
-.detail-title { margin: 0; font-family: var(--serif); font-size: 21px; font-weight: 600; }
-.detail-meta { margin: 5px 0 0; color: var(--ink-3); font-size: 12px; }
-.conversation-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.readonly-note { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 11px; line-height: 1.5; }
+.queue-link { justify-self: start; min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.conversation-detail { display: grid; gap: 5px; align-content: start; padding: 9px 12px; }
+.detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.detail-head .eyebrow { margin-bottom: 2px; font-size: 11px; }
+.detail-title { margin: 0; font-family: var(--serif); font-size: 18px; font-weight: 600; line-height: 1.25; }
+.detail-meta { margin: 3px 0 0; color: var(--ink-3); font-size: 11px; }
+.conversation-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.conversation-actions button { min-height: 26px; padding: 2px 9px; font-size: 11px; }
 .transcript-box {
-  padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg);
+  padding: 6px 9px; border: 1px solid var(--line); border-radius: var(--radius-lg);
   background: var(--panel-2);
 }
-.fact-title { margin: 0 0 8px; color: var(--ink-3); font-size: 12px; }
-.conversation-messages { list-style: none; margin: 0; padding: 0; display: grid; }
+.fact-title { margin: 0 0 3px; color: var(--ink-3); font-size: 11px; }
+.conversation-messages { list-style: none; margin: 0; padding: 0; display: grid; max-height: 86px; overflow-y: auto; }
 .conversation-messages li {
-  display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px;
-  padding: 12px 0; border-bottom: 1px solid var(--line-2);
+  display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px;
+  padding: 3px 0; border-bottom: 1px solid var(--line-2);
 }
 .conversation-messages li:last-child { border-bottom: none; padding-bottom: 0; }
-.message-role { color: var(--teal); font-size: 12px; font-weight: 600; }
+.message-role { color: var(--teal); font-size: 11px; font-weight: 600; }
 .conversation-messages li.user .message-role { color: var(--ink); }
 .conversation-messages li.system .message-role { color: var(--ink-3); }
-.conversation-messages p { margin: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.conversation-messages p { margin: 0; font-size: 11.5px; line-height: 1.42; overflow-wrap: anywhere; }
 .linked-ticket {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--teal);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 9px; border: 1px solid var(--line); border-left: 3px solid var(--teal);
   border-radius: var(--radius-lg); background: var(--panel-2);
 }
-.linked-ticket strong { font-size: 14px; }
-.linked-ticket p:last-child { margin: 5px 0 0; color: var(--ink-3); font-size: 12px; }
+.linked-ticket strong { font-size: 12px; }
+.linked-ticket p:last-child { margin: 2px 0 0; color: var(--ink-3); font-size: 10.5px; }
+.linked-ticket .ghost { flex: none; min-height: 24px; padding: 1px 9px; font-size: 11px; }
+.linked-empty { margin: 0; font-size: 11px; }
 .conv-facts {
-  margin: 0; padding: 14px 0 0; border-top: 1px solid var(--line);
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  margin: 0; padding: 4px 0 0; border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
 }
-.conv-facts dt { color: var(--ink-3); font-size: 11px; }
-.conv-facts dd { margin: 3px 0 0; font-size: 13px; }
-.conversation-reply { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
-.conversation-reply textarea { width: 100%; box-sizing: border-box; resize: vertical; }
-.conversation-reply button { justify-self: start; }
+.conv-facts dt { color: var(--ink-3); font-size: 10px; }
+.conv-facts dd { margin: 1px 0 0; font-size: 11.5px; overflow-wrap: anywhere; }
+.conversation-reply {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px;
+  border-top: 1px solid var(--line); padding-top: 5px;
+}
+.conversation-reply textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 36px; font-size: 11.5px; }
+.conversation-reply button { justify-self: start; min-height: 28px; padding: 2px 9px; font-size: 11px; }
 
 /* 会话记忆面板：沿用 AC-MEM-1 的全部接线与文案，仅按暖纸卡片密度重排。 */
-.memory-card { padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }
-.memory-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.memory-head h3 { margin: 0; font-size: 13px; }
-.memory-status { display: inline-block; margin-top: 3px; color: var(--ink-3); font-size: 11px; letter-spacing: .04em; }
-.memory-summary { margin: 10px 0 0; padding: 10px; border-radius: var(--radius-md); background: var(--panel);
-  font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.memory-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 0; }
-.memory-slot { padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--panel); }
-.memory-slot dt { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--ink-3); font-size: 11px; }
-.memory-slot dd { margin: 4px 0 0; color: var(--ink); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-.slot-source { padding: 1px 6px; border-radius: 999px; background: var(--amber-soft); color: var(--amber-ink); font-size: 10px; white-space: nowrap; }
+.memory-card { padding: 6px 9px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }
+.memory-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.memory-head > div { display: flex; align-items: baseline; gap: 8px; }
+.memory-head h3 { margin: 0; font-size: 12px; }
+.memory-head .ghost { min-height: 22px; padding: 0 7px; font-size: 10.5px; }
+.memory-status { color: var(--ink-3); font-size: 10px; letter-spacing: .04em; }
+.memory-card .fine { margin: 2px 0 0; font-size: 10.5px; }
+.memory-summary { margin: 3px 0 0; padding: 4px 7px; border-radius: var(--radius-md); background: var(--panel);
+  font-size: 11.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 4px 0 0; }
+.memory-slot { padding: 3px 6px; border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--panel); min-width: 0; }
+.memory-slot dt { display: flex; align-items: center; justify-content: space-between; gap: 3px; color: var(--ink-3); font-size: 9.5px; white-space: nowrap; }
+.memory-slot dd { margin: 1px 0 0; color: var(--ink); font-size: 10.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.slot-source { padding: 0 5px; border-radius: 999px; background: var(--amber-soft); color: var(--amber-ink); font-size: 9px; white-space: nowrap; }
 .slot-source.trusted { background: var(--teal-soft); color: var(--teal); }
-.memory-delete { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px;
-  padding-top: 10px; border-top: 1px solid var(--line-2); color: var(--ink-2); font-size: 12px; }
+.memory-delete { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 3px;
+  padding-top: 3px; border-top: 1px solid var(--line-2); color: var(--ink-2); font-size: 10.5px; }
+.memory-delete button { min-height: 22px; padding: 0 7px; font-size: 10.5px; }
 .memory-delete button.danger, button.ghost.danger { color: var(--rose); border-color: var(--rose); }
-.memory-note { margin: 8px 0 0; color: var(--teal); font-size: 12px; }
+.memory-note { margin: 4px 0 0; color: var(--teal); font-size: 11px; }
 
 @media (max-width: 960px) {
   .conversation-layout { grid-template-columns: 1fr; }
