@@ -159,6 +159,10 @@ shoppilot:
     max-slot-asks: 1
     session-ttl: 30m
     history-turns: 6
+  # AC-COPILOT-1：坐席接管建议回复草稿；超时/不可用降级为无草稿，不阻塞接管。
+  copilot:
+    enabled: true
+    timeout: 3s
   ratelimit:
     enabled: true
     default-tenant-qps: 200

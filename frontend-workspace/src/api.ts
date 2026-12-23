@@ -333,6 +333,34 @@ export interface ChannelConversation {
   handoffTicketId: string | null
 }
 
+/** 坐席 Copilot 引用依据（AC-COPILOT-1）：政策条款或订单事实均带出处。 */
+export interface CopilotCitation {
+  kind: 'POLICY' | 'ORDER_FACT'
+  ruleId: string
+  heading: string
+  doc: string
+  orderNo: string
+  field: string
+  value: string
+  source: string
+}
+
+export interface CopilotSuggestion {
+  summary: string
+  slots: Record<string, MemorySlot>
+  draft: string
+  draftId: string
+  citations: CopilotCitation[]
+  degraded: boolean
+  degradedReason: string
+}
+
+export interface TakeoverResult {
+  conversation: ChannelConversation
+  noticeSent?: boolean
+  copilot?: CopilotSuggestion
+}
+
 export function listChannelConversations(
   session: Session,
 ): Promise<ApiResult<{ conversations: ChannelConversation[] }>> {
@@ -443,11 +471,24 @@ export async function streamChannelConversations(
 export function takeoverConversation(
   session: Session,
   id: string,
-): Promise<ApiResult<{ conversation: ChannelConversation; noticeSent?: boolean }>> {
-  return api<{ conversation: ChannelConversation; noticeSent?: boolean }>(
+): Promise<ApiResult<TakeoverResult>> {
+  return api<TakeoverResult>(
     'POST',
     `/channel-conversations/${encodeURIComponent(id)}/takeover`,
     { token: session.token },
+  )
+}
+
+export function rejectCopilotDraft(
+  session: Session,
+  id: string,
+  draftId: string,
+  citationCount = 0,
+): Promise<ApiResult<{ rejected: boolean; draftId: string; decision: string }>> {
+  return api<{ rejected: boolean; draftId: string; decision: string }>(
+    'POST',
+    `/channel-conversations/${encodeURIComponent(id)}/reject-draft`,
+    { token: session.token, body: { draftId, citationCount } },
   )
 }
 
@@ -466,11 +507,15 @@ export function replyConversation(
   session: Session,
   id: string,
   text: string,
+  draft?: { draftId: string; draftText: string; citationCount: number },
 ): Promise<ApiResult<{ conversation: ChannelConversation }>> {
   return api<{ conversation: ChannelConversation }>(
     'POST',
     `/channel-conversations/${encodeURIComponent(id)}/reply`,
-    { token: session.token, body: { text } },
+    {
+      token: session.token,
+      body: draft ? { text, ...draft } : { text },
+    },
   )
 }
 

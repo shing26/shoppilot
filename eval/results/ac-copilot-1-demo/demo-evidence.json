@@ -1,0 +1,328 @@
+{
+  "generatedAt": "2026-12-24T05:12:59",
+  "base": "http://127.0.0.1:18082",
+  "tenant": "T001",
+  "customer": "C001",
+  "conversationIds": {
+    "adopt": "web:accopilot-20261224051258-adopt",
+    "modify": "web:accopilot-20261224051258-modify",
+    "reject": "web:accopilot-20261224051258-reject",
+    "degraded": "web:accopilot-20261224051258-degraded",
+    "ui": "web:accopilot-20261224051258-ui"
+  },
+  "paths": {
+    "adopted": {
+      "conversationId": "web:accopilot-20261224051258-adopt",
+      "takeoverSuggestion": {
+        "summaryPresent": true,
+        "summaryLength": 24,
+        "slotKeys": [
+          "orderNo",
+          "orderStatus"
+        ],
+        "draftPresent": true,
+        "draftLength": 119,
+        "draftId": "draft-c01477db-12da-42ec-8f4e-d86e5ffa0ed4",
+        "degraded": false,
+        "degradedReason": "",
+        "citationCount": 6,
+        "policyCitationCount": 4,
+        "orderFactCitationCount": 2,
+        "citations": [
+          {
+            "kind": "POLICY",
+            "ruleId": "5f20671cf80f96943f2c2b526ecfe08dfb5cb8bcf9bfbbfc86e65957d15a5e0f",
+            "heading": "安装预约时效（B14-SP 演示 20261213-134339） > 安装预约时效",
+            "doc": "rev-KR1797140672765-3",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "338d3533dc17e4401ed015836a9b177bae66463c621be3fdcf6c0c1abb601d63",
+            "heading": "破损理赔时效（B14-SP 演示 20261213-133603） > 破损理赔时效",
+            "doc": "rev-KR1797140171346-0",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "8704684e3fae76b223016de8820dbe49f81ad35ea5a3ee0c3bafd64cbeb5146b",
+            "heading": "安装预约时效（B14-SP 演示 20261213-133603） > 安装预约时效",
+            "doc": "rev-KR1797140221010-1",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "d57990d7410075467f692e6f6864dcf7fd63a2674a0c69d1776807d94b7f33b5",
+            "heading": "破损理赔时效（B14-SP 演示 20261213-134339） > 破损理赔时效",
+            "doc": "rev-KR1797140622111-2",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "ORDER_FACT",
+            "ruleId": "",
+            "heading": "",
+            "doc": "",
+            "orderNo": "90001",
+            "field": "status",
+            "value": "PAID",
+            "source": "queryOrderDetail"
+          },
+          {
+            "kind": "ORDER_FACT",
+            "ruleId": "",
+            "heading": "",
+            "doc": "",
+            "orderNo": "90001",
+            "field": "amountFen",
+            "value": "19900",
+            "source": "queryOrderDetail"
+          }
+        ]
+      },
+      "autoSent": false,
+      "replyStatus": 200,
+      "audit": {
+        "action": "copilot.draft.adopted",
+        "actor": "agent",
+        "objectId": "web:accopilot-20261224051258-adopt",
+        "detail": "conversation=web:accopilot-20261224051258-adopt draftId=draft-c01477db-12da-42ec-8f4e-d86e5ffa0ed4 decision=copilot.draft.adopted citationCount=6"
+      }
+    },
+    "modified": {
+      "conversationId": "web:accopilot-20261224051258-modify",
+      "takeoverSuggestion": {
+        "summaryPresent": true,
+        "summaryLength": 24,
+        "slotKeys": [
+          "orderNo",
+          "orderStatus"
+        ],
+        "draftPresent": true,
+        "draftLength": 118,
+        "draftId": "draft-ec6f3da8-e0c2-4606-be14-bf1056fcedb1",
+        "degraded": false,
+        "degradedReason": "",
+        "citationCount": 6,
+        "policyCitationCount": 4,
+        "orderFactCitationCount": 2,
+        "citations": [
+          {
+            "kind": "POLICY",
+            "ruleId": "5f20671cf80f96943f2c2b526ecfe08dfb5cb8bcf9bfbbfc86e65957d15a5e0f",
+            "heading": "安装预约时效（B14-SP 演示 20261213-134339） > 安装预约时效",
+            "doc": "rev-KR1797140672765-3",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "338d3533dc17e4401ed015836a9b177bae66463c621be3fdcf6c0c1abb601d63",
+            "heading": "破损理赔时效（B14-SP 演示 20261213-133603） > 破损理赔时效",
+            "doc": "rev-KR1797140171346-0",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "8704684e3fae76b223016de8820dbe49f81ad35ea5a3ee0c3bafd64cbeb5146b",
+            "heading": "安装预约时效（B14-SP 演示 20261213-133603） > 安装预约时效",
+            "doc": "rev-KR1797140221010-1",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "d57990d7410075467f692e6f6864dcf7fd63a2674a0c69d1776807d94b7f33b5",
+            "heading": "破损理赔时效（B14-SP 演示 20261213-134339） > 破损理赔时效",
+            "doc": "rev-KR1797140622111-2",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "ORDER_FACT",
+            "ruleId": "",
+            "heading": "",
+            "doc": "",
+            "orderNo": "90001",
+            "field": "status",
+            "value": "PAID",
+            "source": "queryOrderDetail"
+          },
+          {
+            "kind": "ORDER_FACT",
+            "ruleId": "",
+            "heading": "",
+            "doc": "",
+            "orderNo": "90001",
+            "field": "amountFen",
+            "value": "19900",
+            "source": "queryOrderDetail"
+          }
+        ]
+      },
+      "editedLength": 127,
+      "replyStatus": 200,
+      "audit": {
+        "action": "copilot.draft.modified",
+        "actor": "agent",
+        "objectId": "web:accopilot-20261224051258-modify",
+        "detail": "conversation=web:accopilot-20261224051258-modify draftId=draft-ec6f3da8-e0c2-4606-be14-bf1056fcedb1 decision=copilot.draft.modified citationCount=6"
+      }
+    },
+    "rejected": {
+      "conversationId": "web:accopilot-20261224051258-reject",
+      "takeoverSuggestion": {
+        "summaryPresent": true,
+        "summaryLength": 24,
+        "slotKeys": [
+          "orderNo",
+          "orderStatus"
+        ],
+        "draftPresent": true,
+        "draftLength": 118,
+        "draftId": "draft-6951b26c-5c3a-498c-a113-56f323188615",
+        "degraded": false,
+        "degradedReason": "",
+        "citationCount": 6,
+        "policyCitationCount": 4,
+        "orderFactCitationCount": 2,
+        "citations": [
+          {
+            "kind": "POLICY",
+            "ruleId": "5f20671cf80f96943f2c2b526ecfe08dfb5cb8bcf9bfbbfc86e65957d15a5e0f",
+            "heading": "安装预约时效（B14-SP 演示 20261213-134339） > 安装预约时效",
+            "doc": "rev-KR1797140672765-3",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "338d3533dc17e4401ed015836a9b177bae66463c621be3fdcf6c0c1abb601d63",
+            "heading": "破损理赔时效（B14-SP 演示 20261213-133603） > 破损理赔时效",
+            "doc": "rev-KR1797140171346-0",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "8704684e3fae76b223016de8820dbe49f81ad35ea5a3ee0c3bafd64cbeb5146b",
+            "heading": "安装预约时效（B14-SP 演示 20261213-133603） > 安装预约时效",
+            "doc": "rev-KR1797140221010-1",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "POLICY",
+            "ruleId": "d57990d7410075467f692e6f6864dcf7fd63a2674a0c69d1776807d94b7f33b5",
+            "heading": "破损理赔时效（B14-SP 演示 20261213-134339） > 破损理赔时效",
+            "doc": "rev-KR1797140622111-2",
+            "orderNo": "",
+            "field": "",
+            "value": "",
+            "source": "HybridRetriever"
+          },
+          {
+            "kind": "ORDER_FACT",
+            "ruleId": "",
+            "heading": "",
+            "doc": "",
+            "orderNo": "90001",
+            "field": "status",
+            "value": "PAID",
+            "source": "queryOrderDetail"
+          },
+          {
+            "kind": "ORDER_FACT",
+            "ruleId": "",
+            "heading": "",
+            "doc": "",
+            "orderNo": "90001",
+            "field": "amountFen",
+            "value": "19900",
+            "source": "queryOrderDetail"
+          }
+        ]
+      },
+      "sent": false,
+      "rejectStatus": 200,
+      "audit": {
+        "action": "copilot.draft.rejected",
+        "actor": "agent",
+        "objectId": "web:accopilot-20261224051258-reject",
+        "detail": "conversation=web:accopilot-20261224051258-reject draftId=draft-6951b26c-5c3a-498c-a113-56f323188615 decision=copilot.draft.rejected citationCount=6"
+      }
+    },
+    "degraded": {
+      "conversationId": "web:accopilot-20261224051258-degraded",
+      "httpStatus": 200,
+      "suggestion": {
+        "summaryPresent": false,
+        "summaryLength": 0,
+        "slotKeys": [],
+        "draftPresent": false,
+        "draftLength": 0,
+        "draftId": "",
+        "degraded": true,
+        "degradedReason": "NO_BUYER_MESSAGE",
+        "citationCount": 0,
+        "policyCitationCount": 0,
+        "orderFactCitationCount": 0,
+        "citations": []
+      }
+    }
+  },
+  "isolation": {
+    "crossTenantStatuses": {
+      "takeover": 404,
+      "reply": 404,
+      "rejectDraft": 404
+    },
+    "crossTenantAuditRows": 0,
+    "buyerOpsDetailStatus": 403,
+    "buyerOpsListStatus": 403
+  },
+  "adoptionRate": {
+    "adopted": 1,
+    "modified": 1,
+    "rejected": 1,
+    "total": 3,
+    "adoptedRate": 0.3333
+  },
+  "browser": {
+    "ok": true,
+    "screenshots": [
+      "workspace-copilot-draft.png",
+      "workspace-copilot-rejected.png"
+    ],
+    "draftFilledLength": 108,
+    "autoAgentMessages": 0,
+    "rejectClearedTextarea": true,
+    "uiAuditRows": 1
+  }
+}

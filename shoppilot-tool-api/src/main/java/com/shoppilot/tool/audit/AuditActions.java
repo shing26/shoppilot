@@ -35,6 +35,11 @@ public final class AuditActions {
     /** 会话摘要记忆（AC-MEM-1）：坐席删除摘要与槽位，保留检查点。 */
     public static final String SUMMARY_DELETE = "summary.delete";
 
+    /** 坐席 Copilot 推荐回复草稿（AC-COPILOT-1）：采纳/修改/拒绝三路径脱敏留痕，可统计采纳率。 */
+    public static final String COPILOT_DRAFT_ADOPTED = "copilot.draft.adopted";
+    public static final String COPILOT_DRAFT_MODIFIED = "copilot.draft.modified";
+    public static final String COPILOT_DRAFT_REJECTED = "copilot.draft.rejected";
+
     /** 身份生命周期（round56 票 224 / ADR 0086）：锁定是安全事件，必须可查。 */
     public static final String ACCOUNT_LOCKED = "IDENTITY_ACCOUNT_LOCKED";
 

@@ -1672,3 +1672,34 @@ M  shoppilot-tool-api/src/main/java/com/shoppilot/tool/audit/AuditActions.java
 - `run_demo.py` 修正：接管前抓取 `conversationBeforeTakeover`，浏览器完成“接管会话”后重新拉取 `/api/v1/support/ops/channel-conversations` 写入 `conversationAfterTakeover`；`report.md` 新增“接管前后会话状态”行。
 - 重跑结果：会话 `web:acmem-demo-20261222213853`（T001/C001），22 买家轮次 → 转人工 → 坐席接管；`conversationBeforeTakeover` = `BOT/None`（unread 22）→ `conversationAfterTakeover` = `AGENT/agent`（unread 0）；`browserOk=true`；`memoryStatus=ACTIVE`，槽位 `orderNo=90001` / `orderStatus=PAID` / `amountFen=19900` / `address`（均 `business_query` 可信）；3 张截图已随本轮重建提交。
 - after 全量评测本轮未重跑：F2 只增加 eval 路由守卫（脚本已带 `X-Ops-Token`），F3 只收紧非电商 Domain 的记忆退款捷径，不改变电商 after 评测行为；`eval/results/ac-mem-1-after/` 维持同一口径既有 36/36 PASS 证据。如复审要求按新 HEAD 重采，可直接用 `plans/ac-mem-1.md` §4 命令覆盖同目录。
+
+### 2026-12-24 AC-COPILOT-1（坐席 Copilot 推荐回复草稿与三路径审计）
+
+- 实现落点：`shoppilot-gateway/src/main/java/com/shoppilot/gateway/copilot/**`（`CopilotDraftService` 复用 AC-MEM-1 `ConversationMemoryService.getState`、`HybridRetriever.retrieve`、`BizMockClient.call(QUERY_ORDER_DETAIL)`；`CopilotAudit` 经既有 `POST /api/audit` 脱敏留痕；`CopilotProperties` 绑定独立 `shoppilot.copilot.enabled/timeout`）；`ChannelInboxController` 接管附 `copilot` 字段、reply 可选 `draftId`/`draftText`/`citationCount`、新增 `POST .../reject-draft`；`AuditActions` 新增 `COPILOT_DRAFT_ADOPTED/MODIFIED/REJECTED`；`ConversationsView.vue`/`App.vue`/`api.ts` 把草稿填入坐席编辑框、展示摘要/槽位/引用与「不采用草稿」入口并重建 `static/workspace/**`。
+- 不新增摘要/政策第二套存储，不改状态机、`max-tool-rounds=4`、审批闸或 `autoApprovalSend` 边界（`autoApprovalAllowed`/`autoSendAllowed` 恒 false，未触及），不新增依赖、迁移或 ADR 原文。
+- 实现期发现的缺陷与修复：草稿生成在 `CompletableFuture` 公共池线程里调用订单工具，`TenantContext` ThreadLocal 未传播，biz-mock 因「缺少已验签身份」拒绝查询、导致订单事实引用丢失；已在异步任务内恢复身份并在 `finally` 清理，`CopilotDraftServiceTest` 改为在异步线程断言租户上下文。
+
+**活体演示证据（`eval/results/ac-copilot-1-demo/`）**
+
+- 产物：`run_demo.py`、`report.md`、`demo-evidence.json`、`workspace-copilot-draft.png`、`workspace-copilot-rejected.png`。
+- 环境：本分支 jar 在偏移端口（gateway `18082` / biz-mock `18091` / ticket `18092`，与在跑的 8082 栈隔离；复用本机 Redis 16379 / Qdrant 16333 / ES 19200 / Ollama 11434）；合成数据 T001/C001/订单 90001；证据中不含口令/令牌。
+- 三路径（每份草稿 6 条引用 = 4 条 POLICY，含 ruleId/heading/doc，来源 `HybridRetriever` + 2 条 ORDER_FACT，含 orderNo/field/value，来源 `queryOrderDetail`）：采纳 `copilot.draft.adopted` 1 条、修改 `copilot.draft.modified` 1 条、拒绝 `copilot.draft.rejected` 1 条；审计 detail 仅 `conversation/draftId/decision/citationCount`，断言不含回复正文、编辑后正文、摘要文本；按 `action` 统计采纳率 1/3 = 0.3333。
+- 自动发送负向：接管后会话消息中 `agent` 消息数 0；拒绝路径未发送；浏览器接管后页面 `li.agent` 数 0。
+- 降级：无买家消息会话接管仍 200，`degraded=true`、原因 `NO_BUYER_MESSAGE`，草稿/草稿标识/引用均为空，无假草稿。
+- 隔离：T002 坐席对 T001 会话 takeover/reply/reject-draft 均 404，T002 审计查询 0 行；买家 token 访问 ops 通道会话 detail/list 均 403。
+- 浏览器：接管成功把草稿填入编辑框（长度 121 的演示草稿）并展示摘要/槽位/引用与「不采用草稿」按钮；点击后编辑框清空、提示已记录不采用审计，审计查询该会话 `copilot.draft.rejected` 1 条（见两张截图）。
+
+**实现方自检（不是验收结论；独立 Verifier 由协调者另派）**
+
+| 命令 | 结果 |
+| --- | --- |
+| `.\mvnw.cmd -B -ntp verify` | BUILD SUCCESS；四模块 26 + 174 + 918 + 51 = **1169 tests / 201 suites**，0 failures / 0 errors / 0 skipped |
+| `cd frontend-workspace; npm run typecheck; npm run build; npm test` | 全绿；21 files / 126 tests passed；重建产物 `static/workspace/assets/index-Bb9r1kxH.css`、`index-DfILrkH6.js` 与源码同 commit |
+| `python eval/results/ac-copilot-1-demo/run_demo.py --base http://127.0.0.1:18082` | 全路径通过：三条决策路径 + 降级 + 跨租户/买家隔离 + 浏览器截图；输出见 `eval/results/ac-copilot-1-demo/report.md` |
+| `python scripts/gen_status.py --check` / `scripts/verify_doc_truth.py` / `scripts/check_doc_links.py` | 均通过（测试数锚点按脚本同步为 1169 / 201） |
+
+**已知限制（照登）**
+
+- 本轮为 AC-COPILOT-1 实现方活体演示，演示会话与记忆状态用仓库合成数据经 Redis 种子写入，以缩短本地 `qwen2.5:3b` 轮次耗时；流程本身经真实网关 HTTP → 既有机制 → 审计落库，未走 22 轮买家聊天。
+- 本地 `qwen2.5:3b` 生成草稿为单模型、temperature=0 的一次运行；超时/不可用降级由单测与无买家消息降级实测覆盖，未通过停 Ollama 再跑一遍演示；跨模型/机器结论不成立。
+- 本机运行的服务栈在演示后已停止；`logs/` 下启动脚本与日志为本机未入库产物。实现方未合并、未部署，PR 待 Shing 批准与独立 Verifier 复核。
