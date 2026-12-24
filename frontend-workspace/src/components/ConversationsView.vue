@@ -7,7 +7,7 @@
  * 会话记忆面板（AC-MEM-1 / PR #38）完整保留：摘要、槽位、来源标注、刷新与删除二次确认。
  */
 import { computed, ref } from 'vue'
-import type { ChannelConversation, ConversationMemory, MemorySlot } from '../api'
+import type { ChannelConversation, CopilotCitation, CopilotSuggestion, ConversationMemory, MemorySlot } from '../api'
 import type { Ticket } from '../types'
 import { formatTime, shortTicketId } from '../lib/format'
 import {
@@ -37,6 +37,7 @@ const emit = defineEmits<{
   takeover: []
   release: []
   reply: []
+  rejectDraft: []
   refreshMemory: []
   deleteMemory: []
   openQueue: [ticketId?: string]
@@ -55,6 +56,8 @@ const props = withDefaults(defineProps<{
   memoryError?: string
   memoryNote?: string
   memoryDeleting?: boolean
+  copilot?: CopilotSuggestion | null
+  copilotNote?: string
   /** 当前队列读到的真实工单；用于把消息里的工单号关联到现存工单。 */
   tickets?: Ticket[]
 }>(), {
@@ -63,6 +66,8 @@ const props = withDefaults(defineProps<{
   memoryError: '',
   memoryNote: '',
   memoryDeleting: false,
+  copilot: null,
+  copilotNote: '',
   tickets: () => [],
 })
 
@@ -101,6 +106,9 @@ const visibleConversations = computed(() => {
 
 const slotEntries = computed<[string, MemorySlot][]>(() =>
   Object.entries(props.memory?.slots ?? {}),
+)
+const copilotSlotEntries = computed<[string, MemorySlot][]>(() =>
+  Object.entries(props.copilot?.slots ?? {}),
 )
 
 const linkedByConversation = computed(() => {
@@ -155,6 +163,18 @@ function slotSourceLabel(slot: MemorySlot): string {
   if (slot.trusted || slot.source === 'business_query') return '业务查询'
   if (slot.source === 'buyer') return '买家自述'
   return slot.source || '未知来源'
+}
+
+function citationLabel(citation: CopilotCitation): string {
+  if (citation.kind === 'POLICY') {
+    const heading = citation.heading || citation.ruleId
+    return `${citation.ruleId || '条款'} · ${heading}${citation.doc ? ` · ${citation.doc}` : ''}`
+  }
+  return `订单 ${citation.orderNo} · ${citation.field}=${citation.value} · ${citation.source || 'queryOrderDetail'}`
+}
+
+function citationKey(citation: CopilotCitation, index: number): string {
+  return `${citation.kind}-${citation.ruleId}-${citation.orderNo}-${citation.field}-${index}`
 }
 
 function linkedOf(conversation: ChannelConversation): Ticket | null {
@@ -393,6 +413,45 @@ function goToQueue(ticketId = '') {
           </section>
 
           <div v-if="selectedConversation.status === 'AGENT'" class="conversation-reply">
+            <section v-if="copilot" class="copilot-card" aria-label="推荐回复草稿">
+              <header class="copilot-head">
+                <h3>坐席推荐草稿</h3>
+                <span class="memory-status">{{ copilot.degraded ? '暂无推荐/建议' : (copilot.draftId ? '草稿已填入编辑框' : '暂无推荐/建议') }}</span>
+              </header>
+              <p class="fine">仅坐席可见，需人工编辑确认后发送；系统不会自动发送。</p>
+              <p v-if="copilot.summary" class="memory-summary">{{ copilot.summary }}</p>
+              <dl v-if="copilotSlotEntries.length" class="memory-slots" aria-label="草稿参考槽位">
+                <div v-for="([key, slot]) in copilotSlotEntries" :key="key" class="memory-slot">
+                  <dt>
+                    {{ slotLabel(key) }}
+                    <span class="slot-source" :class="{ trusted: slot.trusted }">{{ slotSourceLabel(slot) }}</span>
+                  </dt>
+                  <dd>{{ slot.value }}</dd>
+                </div>
+              </dl>
+              <p v-if="copilot.degraded" class="copilot-degraded" role="status">
+                暂无推荐/建议（{{ copilot.degradedReason || '草稿不可用' }}），请直接人工撰写。
+              </p>
+              <template v-else>
+                <ul v-if="copilot.citations.length" class="copilot-citations">
+                  <li v-for="(citation, index) in copilot.citations" :key="citationKey(citation, index)">
+                    {{ citationLabel(citation) }}
+                  </li>
+                </ul>
+                <div class="copilot-actions">
+                  <button
+                    class="ghost danger"
+                    type="button"
+                    :disabled="!!conversationInFlight"
+                    @click="emit('rejectDraft')"
+                  >
+                    不采用草稿
+                  </button>
+                  <span class="fine">不采用将记录拒绝审计，已填入的草稿可清空后人工撰写。</span>
+                </div>
+              </template>
+              <p v-if="copilotNote" class="memory-note" role="status">{{ copilotNote }}</p>
+            </section>
             <textarea
               v-model="reply"
               rows="2"
@@ -519,6 +578,13 @@ function goToQueue(ticketId = '') {
 }
 .conversation-reply textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 36px; font-size: 11.5px; }
 .conversation-reply button { justify-self: start; min-height: 28px; padding: 2px 9px; font-size: 11px; }
+.copilot-card { grid-column: 1 / -1; padding: 6px 9px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }
+.copilot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.copilot-head h3 { margin: 0; font-size: 12px; }
+.copilot-degraded { margin: 4px 0 0; color: var(--rose); font-size: 11px; }
+.copilot-citations { margin: 4px 0; padding-left: 16px; display: grid; gap: 2px; font-size: 10.5px; color: var(--ink-3); }
+.copilot-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.copilot-actions button { min-height: 24px; padding: 1px 9px; font-size: 11px; }
 
 /* 会话记忆面板：沿用 AC-MEM-1 的全部接线与文案，仅按暖纸卡片密度重排。 */
 .memory-card { padding: 6px 9px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); }

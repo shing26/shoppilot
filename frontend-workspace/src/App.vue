@@ -15,6 +15,7 @@ import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import {
   channelPushPublicKey,
   claimTicket,
+  rejectCopilotDraft,
   deleteConversationMemory,
   demoLogin,
   describe,
@@ -55,6 +56,7 @@ import {
   type ChannelConversation,
   type ChannelProbe,
   type ChannelSaveResult,
+  type CopilotSuggestion,
   type ConversationMemory,
   type WebhookProbeResult,
   type FeedbackItem,
@@ -181,6 +183,8 @@ const conversationMemoryLoading = ref(false)
 const conversationMemoryError = ref('')
 const conversationMemoryNote = ref('')
 const conversationMemoryDeleting = ref(false)
+const conversationCopilot = ref<CopilotSuggestion | null>(null)
+const conversationCopilotNote = ref('')
 let conversationMemoryRequest = 0
 const selectedConversation = computed(() =>
   conversations.value.find((c) => c.conversationId === selectedConversationId.value) ?? null,
@@ -1099,6 +1103,8 @@ function resetConversationMemory() {
   conversationMemoryError.value = ''
   conversationMemoryNote.value = ''
   conversationMemoryDeleting.value = false
+  conversationCopilot.value = null
+  conversationCopilotNote.value = ''
 }
 
 async function refreshConversationMemory() {
@@ -1394,14 +1400,47 @@ async function runConversation(action: 'takeover' | 'release') {
       : await releaseConversation(session.value, id)
   conversationInFlight.value = ''
   if (result.status >= 200 && result.status < 300) {
-    const body = result.body as { conversation?: ChannelConversation; noticeSent?: boolean }
+    const body = result.body as {
+      conversation?: ChannelConversation
+      noticeSent?: boolean
+      copilot?: CopilotSuggestion
+    }
     if (body.conversation) replaceConversation(body.conversation)
+    conversationCopilot.value = action === 'takeover' ? (body.copilot ?? null) : null
+    conversationCopilotNote.value = ''
+    if (action === 'takeover' && body.copilot?.draft) {
+      conversationReply.value = body.copilot.draft
+    } else if (action === 'takeover') {
+      conversationReply.value = ''
+    }
     // B10-A：只有后端明确告知通知未送达时才改口径；缺字段按旧文案（向后兼容）。
     conversationNote.value = handoffNote(
       body.conversation?.channel ?? selectedConversation.value?.channel ?? '',
       action,
       body.noticeSent,
     )
+    return
+  }
+  conversationError.value = describe(result, '')
+}
+
+async function rejectSelectedCopilotDraft() {
+  const conversation = selectedConversation.value
+  const copilot = conversationCopilot.value
+  if (!session.value || !conversation || !copilot || conversationInFlight.value) return
+  conversationInFlight.value = `${conversation.conversationId}:reject-draft`
+  conversationError.value = ''
+  conversationCopilotNote.value = ''
+  const result = await rejectCopilotDraft(
+    session.value,
+    conversation.conversationId,
+    copilot.draftId,
+    copilot.citations.length,
+  )
+  conversationInFlight.value = ''
+  if (result.status >= 200 && result.status < 300) {
+    conversationReply.value = ''
+    conversationCopilotNote.value = '已记录「不采用」审计，可人工撰写回复。'
     return
   }
   conversationError.value = describe(result, '')
@@ -1418,11 +1457,18 @@ async function sendConversationReply() {
   conversationInFlight.value = `${conversation.conversationId}:reply`
   conversationError.value = ''
   conversationNote.value = ''
-  const result = await replyConversation(session.value, conversation.conversationId, text)
+  const copilot = conversationCopilot.value
+  // 采纳（未改直接发送）/ 修改（编辑后发送）由后端按 draftText 与发送文本判等并写审计。
+  const draft = copilot && copilot.draftId
+    ? { draftId: copilot.draftId, draftText: copilot.draft, citationCount: copilot.citations.length }
+    : undefined
+  const result = await replyConversation(session.value, conversation.conversationId, text, draft)
   conversationInFlight.value = ''
   if (result.status >= 200 && result.status < 300) {
     const body = result.body as { conversation?: ChannelConversation }
     if (body.conversation) replaceConversation(body.conversation)
+    conversationCopilot.value = null
+    conversationCopilotNote.value = ''
     conversationReply.value = ''
     // 回执按渠道（B9-A）：只有飞书能说「已发送到飞书」；网页会话只记入会话。
     conversationNote.value = replyNote(conversation.channel)
@@ -1798,6 +1844,8 @@ function clearStoredSession() {
             :memory-error="conversationMemoryError"
             :memory-note="conversationMemoryNote"
             :memory-deleting="conversationMemoryDeleting"
+            :copilot="conversationCopilot"
+            :copilot-note="conversationCopilotNote"
             @refresh="refreshConversations"
             @toggle-notifications="toggleNotifications"
             @toggle-sound="toggleSound"
@@ -1805,6 +1853,7 @@ function clearStoredSession() {
             @takeover="runConversation('takeover')"
             @release="runConversation('release')"
             @reply="sendConversationReply"
+            @reject-draft="rejectSelectedCopilotDraft"
             @refresh-memory="refreshConversationMemory"
             @delete-memory="deleteSelectedConversationMemory"
             @open-queue="openTicketFromConversation"
