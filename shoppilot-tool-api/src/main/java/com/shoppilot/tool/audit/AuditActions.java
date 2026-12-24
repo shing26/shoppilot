@@ -24,6 +24,13 @@ public final class AuditActions {
     public static final String KNOWLEDGE_REVISION_EFFECTIVE = "KNOWLEDGE_REVISION_EFFECTIVE";
     public static final String KNOWLEDGE_REVISION_PUBLISH_FAILED = "KNOWLEDGE_REVISION_PUBLISH_FAILED";
 
+    /** AC-KB-1：批量 FAQ 上传、发布、回滚均整批留痕，不伪装成逐条人工修订。 */
+    public static final String KNOWLEDGE_UPLOAD_CREATED = "KNOWLEDGE_UPLOAD_CREATED";
+    public static final String KNOWLEDGE_UPLOAD_EFFECTIVE = "KNOWLEDGE_UPLOAD_EFFECTIVE";
+    public static final String KNOWLEDGE_UPLOAD_PUBLISH_FAILED = "KNOWLEDGE_UPLOAD_PUBLISH_FAILED";
+    public static final String KNOWLEDGE_UPLOAD_ROLLED_BACK = "KNOWLEDGE_UPLOAD_ROLLED_BACK";
+    public static final String KNOWLEDGE_UPLOAD_ROLLBACK_FAILED = "KNOWLEDGE_UPLOAD_ROLLBACK_FAILED";
+
     public static final String ROUTING_RULE_CREATED = "ROUTING_RULE_CREATED";
     public static final String ROUTING_RULE_TOGGLED = "ROUTING_RULE_TOGGLED";
 

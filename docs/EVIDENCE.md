@@ -1703,3 +1703,28 @@ M  shoppilot-tool-api/src/main/java/com/shoppilot/tool/audit/AuditActions.java
 - 本轮为 AC-COPILOT-1 实现方活体演示，演示会话与记忆状态用仓库合成数据经 Redis 种子写入，以缩短本地 `qwen2.5:3b` 轮次耗时；流程本身经真实网关 HTTP → 既有机制 → 审计落库，未走 22 轮买家聊天。
 - 本地 `qwen2.5:3b` 生成草稿为单模型、temperature=0 的一次运行；超时/不可用降级由单测与无买家消息降级实测覆盖，未通过停 Ollama 再跑一遍演示；跨模型/机器结论不成立。
 - 本机运行的服务栈在演示后已停止；`logs/` 下启动脚本与日志为本机未入库产物。实现方未合并、未部署，PR 待 Shing 批准与独立 Verifier 复核。
+
+### 2026-12-24 AC-KB-1（Markdown/CSV FAQ 上传、预览、发布新纪元、引用回溯与回滚）
+
+- 实现落点：网关新增 `knowledge/KbUploadParser`（严格 UTF-8、Markdown front matter/`##` 小节、RFC 4180 CSV 与 1 MiB / 200 条 / 500 块上限校验，错误码见 `plans/ac-kb-1.md` §3.2）、`knowledge/KbUploadException`、`knowledge/KbUploadClient`、`knowledge/KbUploadService`、`web/KbUploadController`（`/api/v1/support/ops/knowledge/uploads/**`）；扩展 `knowledge/KnowledgePublishService`（`publishUpload` / `rollbackUpload` 持锁完整快照重建、双写与纪元推进）、`knowledge/PublishStateClient`、`ingest/KnowledgeSnapshotIngest`（多在途修订 `build(target, inFlight)` 重载）与 `ingest/KnowledgeRevisionSource`（`ROLLING_BACK` 按已知跳过态报告）；biz-mock 新增 `web/KnowledgeUploadController` + `service/KnowledgeUploadService`（复用 `knowledge_revisions`，`feedback_id=kbup:<batchId>`，租户取自 `X-Tenant-Id`，整批状态机与审计），扩展 `KnowledgeRevisionRepository` / `KnowledgeRevisionService`（批次行不进单修订列表且拒绝单条发布/重试/驳回）；`shoppilot-tool-api` 仅增审计动作常量；前端新增 `frontend-workspace/src/components/KnowledgeUploadPanel.vue` 并接入 `App.vue` / `api.ts`，重建 `static/workspace/**`。未改状态机、审批闸、自动回复主链、缓存/检索/意图策略、ADR 原文、迁移、依赖或既有测试断言。
+- 活体演示证据（`eval/results/ac-kb-1-demo/`）：产物含 `run_demo.py`、`report.md`、`demo-evidence.json`、`demo-run.txt` 与 8 张截图 `workspace-kb-{preview,trace,upload-preview,published,trace-after-publish,rollback-confirm,rolled-back,upload-error}.png`。
+- 环境：本分支 fat jar 在偏移端口 Gateway `18082` / biz-mock `18091` / 本分支 ticket `18092`（宿主共享 `8092` 的 ticket 服务内部令牌与本次 `.env` 不同，故起隔离 ticket 并令网关 `SHOPPILOT_TICKET_URL=http://127.0.0.1:18092`）；复用本机 Redis `16379` / Qdrant `16333` / ES `19200` / Ollama `11434` 与共享 `kbEpoch`；`SHOPPILOT_LLM_MODE=demo`；仓库合成租户 T001/T002、买家 C001；证据与日志不含口令/令牌。
+- 主链读数（`demo-evidence.json`，37/37 检查通过）：初始 `kbEpoch=51`；Markdown FAQ 上传（`ac-kb-1-md.md`）→ 预览 `ruleId/doc` → 发布推进至 `52`（`targetEpoch=52`）→ T001 买家同问命中该 `ruleId` 且 `citationDetails` 含 `ruleId/heading/doc` → `trace?ruleId=` 回溯到批次/条目/来源与 `publishTargetEpoch=52` → 发布 CSV 批次（`ac-kb-1-csv.csv`）推进至 `53`，前一 Markdown 批次仍命中 → 回滚 CSV 推进至 `54`，CSV `trace` 404 `kb.upload.trace_not_found`、T001 再问 CSV 不再引用旧 `ruleId`、Markdown 批次仍被引用且可从 `currentKbEpoch=54` 回溯；ES 保留旧块但 `kbEpoch=53` 不等于当前纪元，Qdrant 当前纪元 CSV 点数 `0`、Markdown 点数 `1`。
+- 异常文件矩阵（11/11 符合预期）：空文件 `400 kb.upload.empty`、>1 MiB `413 kb.upload.too_large`、非 UTF-8 `400 kb.upload.encoding`、CSV 缺列/错序 `400 kb.upload.csv_header`、仅表头 `400 kb.upload.empty`、非法引号 `400 kb.upload.csv_quote`、列数不符 `400 kb.upload.csv_row`、坏 intent `400 kb.upload.entry_invalid`、扩展名非法 `400 kb.upload.format`、`scope: PLATFORM` `400 kb.upload.scope_forbidden`；矩阵前后 PUBLISHED 修订行 4→4、T001 上传批次数 8→8、上传行 8→8、ES 159→159、Qdrant 159→159、`kbEpoch` 54→54、网关批次列表 8→8（无半成品）。
+- 跨租户隔离：T002 对 T001 批次的 preview/publish/rollback 均 `404 upload.not_found` 且 T001 状态与纪元不变；T002 对 T001 `ruleId` trace `404 kb.upload.trace_not_found`；T002 列表不含 T001 批次，内部 API 跨租户读取 `404 upload.not_found`；T001/T002 买家同问时仅 T001 命中 T001 `ruleId`；买家 token 访问列表/发布端点均 `403 role.denied` 且响应不含批次内容；front matter `tenant_id: T002` 被忽略，落库 `tenant_id=T001`、`scope=SHOP`。
+- 浏览器证据：Playwright 经真实网关登录 T001 坐席，在工作台知识页上传 `ac-kb-1-ui.md` → 预览切块 → 发布（纪元 54→55）→ 回滚（55→56，trace 404）并在页面展示 `已生效` / `已回滚` 与错误提示；`pageErrors=0`，8 张截图落盘。
+
+**实现方自检（不是验收结论；独立 Verifier 由协调者另派）**
+
+| 命令 | 结果 |
+| --- | --- |
+| `.\mvnw.cmd -B -ntp verify` | BUILD SUCCESS；四模块 26 + 180 + 942 + 51 = **1199 tests / 207 suites**，0 failures / 0 errors / 0 skipped |
+| `cd frontend-workspace; npm ci --no-fund --no-audit; npm run typecheck; npm run build; npm test` | 全绿；**22 files / 130 tests passed**；重建产物 `static/workspace/assets/index-Be-JGdcs.css`、`index-dD3J_Z8N.js` 与源码同 commit |
+| `python eval/results/ac-kb-1-demo/run_demo.py --base http://127.0.0.1:18082 --bizmock http://127.0.0.1:18091 --es http://127.0.0.1:19200 --qdrant http://127.0.0.1:16333` | **37/37 PASS**，输出 `eval/results/ac-kb-1-demo/{report.md,demo-evidence.json,demo-run.txt}` 与 8 张截图 |
+| `python scripts/check_doc_links.py` / `python scripts/gen_status.py --check` / `python scripts/verify_doc_truth.py` / `pwsh -NoProfile -File scripts/check-ps-syntax.ps1` | 见本轮收尾日志；测试数锚点按 `gen_status.py` 机械同步为 1199 / 207 |
+
+**已知限制（照登）**
+
+- 实跑为隔离端口的分支栈复用宿主共享 Redis/ES/Qdrant/Ollama 与共享 `kbEpoch`，不是生产或容器全栈验收；本分支 ticket 服务为隔离起栈，因宿主共享 `8092` 令牌不同。
+- 买家问答在 `SHOPPILOT_LLM_MODE=demo`（确定性模板，不是真实模型质量证据）；检索、引用、双写、状态机与审计为确定性读数。
+- 截图仅证明当前渲染结果可见，不代表审美确认；实现方未合并、未部署，PR 待独立 Verifier 与 Shing 批准。

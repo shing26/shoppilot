@@ -86,6 +86,7 @@
 | SSE 事件 | `agent/EventSink`、`web/SseEventSink` |
 | 降级与工单 | `agent/FallbackService`、`agent/FallbackReason` |
 | 缓存写回 | `cache/WriteBackPolicy`、`cache/WriteBackPool` |
+| AC-KB-1 FAQ 批量导入（round17 / 2026-12-24，契约 `plans/ac-kb-1.md`） | 工作台 `frontend-workspace/src/components/KnowledgeUploadPanel.vue` + `App.vue` + `api.ts` → 网关 `web/KbUploadController`（`/api/v1/support/ops/knowledge/uploads/**`）→ `knowledge/KbUploadService`（租户取自令牌；`KbUploadParser` 严格 UTF-8 / Markdown / CSV 校验与切块预览，`KbUploadException` 映射 4xx 错误码；经 `KbUploadClient` 读写 biz-mock 批次；发布/回滚走 `KnowledgePublishService.publishUpload/rollbackUpload` + `PublishStateClient` 持锁完整快照重建、ES/Qdrant 双写、推进新纪元与失败恢复；`trace?ruleId=` 仅当前租户 EFFECTIVE 批次可回溯）→ biz-mock `web/KnowledgeUploadController`（内部 `/api/knowledge/uploads/**`）→ `service/KnowledgeUploadService`（`knowledge_revisions.feedback_id=kbup:<batchId>` 批次状态机 `DRAFT/PENDING/EFFECTIVE/FAILED/ROLLING_BACK/ROLLED_BACK` + 审计；`KnowledgeRevisionService.listForCurrentTenant` 排除批次行，单条 publish/retry/reject 拒绝批次行）。首改文件：解析/校验 `KbUploadParser.java`，网关编排 `KbUploadService.java`，批次状态/租户 `KnowledgeUploadService.java`，前端 `KnowledgeUploadPanel.vue` |
 
 调试台是 `gateway/src/main/resources/static/console.html`（round37 起；`/admin/debug` 重定向到它，根路径 `/` 是产品导航），它只访问 gateway 同源接口；浏览器验收在 `scripts/verify-console.mjs`（目标地址已跟到 `/console.html`）。
 
@@ -217,6 +218,7 @@ Tab/Shift+Tab 在可见可聚焦元素间循环、释放时还焦点。**它是 
 | LLM 兼容与 token 预算 | `llm/OpenAiCompatibleLlmClientTest`、`llm/OllamaLlmClientTest`（输出上限按 `options.num_predict` 下发）、`llm/TokenBudgetTest`；录放机制 `llm/ReplayLlmClientTest`（录制→回放、缺卡 fail-closed、改卡即红） |
 | 向量化分段耗时与计划/上下文观测 | `knowledge/EmbeddingLatencyTimerTest`（三桶与三计数器同分法）、`web/GatewayMainPathJvmTest` 的 `planStepsAreReportedInExecutionOrder` / `contextCompositionMirrorsCitationsAndHistory`、`web/SseEventSinkTest` 的 `done` 帧字段 |
 | 会话归属 | `agent/ConversationOwnershipTest` |
+| AC-KB-1 FAQ 批量导入/回滚（round17） | `gateway/knowledge/KbUploadParserTest`（空/超大/非 UTF-8/CSV 表头/引号/列数/条目/scope 逐码）、`gateway/knowledge/KbUploadServiceTest`、`gateway/knowledge/KnowledgePublishServiceUploadTest`、`gateway/ingest/KnowledgeSnapshotIngestBatchTest`、`gateway/web/KbUploadControllerTest`（鉴权/租户/413/错误信封）、`bizmock/KnowledgeUploadTest`（批次状态机/跨租户 404/单条拒绝批次行/ingest 拉取口）、`frontend-workspace/src/components/KnowledgeUploadPanel.test.ts`；活体演示 `eval/results/ac-kb-1-demo/run_demo.py` |
 | fallback 与幂等 | `agent/FallbackReasonTest`、`agent/IdempotencyServiceTest` |
 | 请求级幂等回放 | `agent/IdempotencyServiceRequestReplayTest`（往返性质，Map 假 Redis）、`web/GatewayMainPathJvmTest.repeatedRequestReplaysTheFirstResultWithoutCallingTheModel` |
 | 退款在办唯一性 / 工单移出事务（2026-10-22） | `bizmock/RefundInvariantTest`（绕网关并发测试 + 工单不可达） |
