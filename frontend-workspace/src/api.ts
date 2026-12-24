@@ -673,6 +673,156 @@ export function listKnowledgeRevisions(session: Session): Promise<ApiResult<Know
   return api<KnowledgeRevision[]>('GET', '/knowledge/revisions', { token: session.token })
 }
 
+// ── 批量 FAQ 上传（AC-KB-1）────────────────────────────────────────────────
+
+export interface KnowledgeUploadEntry {
+  id: string
+  title: string
+  body: string
+  intent: string
+  domain: string
+  scope: string
+  status: string
+  publishState: string | null
+  publishTargetEpoch: number | null
+}
+
+export interface KnowledgeUploadChunk {
+  ruleId: string
+  doc: string
+  title: string
+  headingPath: string
+  text: string
+}
+
+export interface KnowledgeUploadBatch {
+  batchId: string
+  sourceName: string
+  format: 'MD' | 'CSV'
+  state: 'DRAFT' | 'PENDING' | 'EFFECTIVE' | 'FAILED' | 'ROLLING_BACK' | 'ROLLED_BACK'
+  publishState: string | null
+  entryCount: number
+  chunkCount: number
+  entries: KnowledgeUploadEntry[]
+  chunks: KnowledgeUploadChunk[]
+}
+
+export interface KnowledgeUploadSummary {
+  batchId: string
+  sourceName: string
+  format: 'MD' | 'CSV'
+  state: KnowledgeUploadBatch['state']
+  publishState: string | null
+  publishTargetEpoch: number | null
+  publishError: string | null
+  entryCount: number
+  createdAt: string
+}
+
+export interface KnowledgeUploadOutcome {
+  batchId: string
+  status: 'PUBLISHED' | 'REJECTED'
+  state: 'EFFECTIVE' | 'ROLLED_BACK'
+  publishState: 'EFFECTIVE' | 'ROLLED_BACK'
+  targetEpoch: number
+  kbEpoch: number
+}
+
+export interface KnowledgeUploadTrace {
+  ruleId: string
+  batchId: string
+  sourceName: string
+  entryId: string
+  doc: string
+  title: string
+  intent: string
+  domain: string
+  scope: string
+  headingPath: string
+  publishTargetEpoch: number | null
+  currentKbEpoch: number
+}
+
+export interface KnowledgeUploadRequest {
+  file: File
+  title: string
+  intent: string
+  domain: string
+}
+
+export function listKnowledgeUploads(session: Session): Promise<ApiResult<KnowledgeUploadSummary[]>> {
+  return api<KnowledgeUploadSummary[]>('GET', '/knowledge/uploads', { token: session.token })
+}
+
+export function getKnowledgeUpload(batchId: string, session: Session): Promise<ApiResult<KnowledgeUploadBatch>> {
+  return api<KnowledgeUploadBatch>('GET', `/knowledge/uploads/${encodeURIComponent(batchId)}`, {
+    token: session.token,
+  })
+}
+
+export function publishKnowledgeUpload(
+  batchId: string,
+  session: Session,
+): Promise<ApiResult<KnowledgeUploadOutcome>> {
+  return api<KnowledgeUploadOutcome>('POST', `/knowledge/uploads/${encodeURIComponent(batchId)}/publish`, {
+    token: session.token,
+  })
+}
+
+export function rollbackKnowledgeUpload(
+  batchId: string,
+  session: Session,
+): Promise<ApiResult<KnowledgeUploadOutcome>> {
+  return api<KnowledgeUploadOutcome>('POST', `/knowledge/uploads/${encodeURIComponent(batchId)}/rollback`, {
+    token: session.token,
+  })
+}
+
+export function traceKnowledgeUpload(
+  ruleId: string,
+  session: Session,
+): Promise<ApiResult<KnowledgeUploadTrace>> {
+  const query = new URLSearchParams({ ruleId }).toString()
+  return api<KnowledgeUploadTrace>('GET', `/knowledge/uploads/trace?${query}`, { token: session.token })
+}
+
+/**
+ * 上传原始文件字节。这里刻意保留原生 fetch：共享 request 固定写 JSON Content-Type，
+ * 而本入口要原样送达非 UTF-8/CSV 引号证据，由网关做严格 UTF-8 与格式判定。
+ */
+export async function uploadKnowledgeFile(
+  file: File,
+  meta: { title?: string; intent?: string; domain?: string },
+  session: Session,
+): Promise<ApiResult<KnowledgeUploadBatch>> {
+  const query = new URLSearchParams({ fileName: file.name })
+  if (meta.title?.trim()) query.set('title', meta.title.trim())
+  if (meta.intent?.trim()) query.set('intent', meta.intent.trim())
+  if (meta.domain?.trim()) query.set('domain', meta.domain.trim())
+
+  let response: Response
+  try {
+    response = await fetch(`${BASE}/knowledge/uploads?${query.toString()}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.token}`,
+        'Content-Type': 'application/octet-stream',
+      },
+      body: await file.arrayBuffer(),
+    })
+  } catch (unreachable) {
+    const reason = unreachable instanceof Error ? unreachable.message : 'network error'
+    return { status: 0, body: { message: `网关不可达（${reason}）` } }
+  }
+  if (response.status === 401) notifyUnauthorizedOnce()
+  const text = await response.text()
+  try {
+    return { status: response.status, body: (text ? JSON.parse(text) : {}) as KnowledgeUploadBatch }
+  } catch (badJson) {
+    return { status: response.status, body: { message: text || '响应不是 JSON' } }
+  }
+}
+
 export function publishRevision(id: string, session: Session): Promise<ApiResult<PublishOutcome>> {
   return api<PublishOutcome>('POST', `/knowledge/revisions/${encodeURIComponent(id)}/publish`, {
     token: session.token,

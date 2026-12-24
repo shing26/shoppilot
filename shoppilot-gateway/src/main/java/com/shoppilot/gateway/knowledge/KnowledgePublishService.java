@@ -2,6 +2,7 @@ package com.shoppilot.gateway.knowledge;
 
 import com.shoppilot.gateway.ingest.KnowledgeRevisionSource;
 import com.shoppilot.gateway.ingest.KnowledgeSnapshotIngest;
+import com.shoppilot.gateway.identity.TenantContext;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.slf4j.Logger;
@@ -40,21 +41,30 @@ public class KnowledgePublishService {
     private final KbEpoch kbEpoch;
     private final PublishStateClient publishState;
     private final SnapshotPort snapshot;
+    private final BatchSnapshotPort batchSnapshot;
 
     /** 生产装配入口。类里另有测试缝构造器，两个构造器必须显式点名，否则 Spring 会去找无参构造。 */
     @Autowired
     public KnowledgePublishService(RedissonClient redisson, KbEpoch kbEpoch, PublishStateClient publishState,
                                    KnowledgeSnapshotIngest snapshot) {
-        this(redisson, kbEpoch, publishState, (SnapshotPort) snapshot);
+        this(redisson, kbEpoch, publishState, (SnapshotPort) snapshot, (BatchSnapshotPort) snapshot);
     }
 
     /** 测试缝：注入受控快照端口模拟 ES / Qdrant 单路失败与回滚，不需真起向量库。 */
     KnowledgePublishService(RedissonClient redisson, KbEpoch kbEpoch, PublishStateClient publishState,
                             SnapshotPort snapshot) {
+        this(redisson, kbEpoch, publishState, snapshot,
+                snapshot instanceof BatchSnapshotPort batch ? batch : null);
+    }
+
+    /** AC-KB-1 测试缝：单条与批次端口可分别受控，既有四参构造器和行为保持不变。 */
+    KnowledgePublishService(RedissonClient redisson, KbEpoch kbEpoch, PublishStateClient publishState,
+                            SnapshotPort snapshot, BatchSnapshotPort batchSnapshot) {
         this.redisson = redisson;
         this.kbEpoch = kbEpoch;
         this.publishState = publishState;
         this.snapshot = snapshot;
+        this.batchSnapshot = batchSnapshot;
     }
 
     /**
@@ -127,6 +137,78 @@ public class KnowledgePublishService {
         return publish(revisionId); // target 始终在锁内按 current()+1 现算，天然满足「陈旧则新纪元重写、只 bump 一次」
     }
 
+    /**
+     * AC-KB-1：整批上传发布。调用方已把批次翻为 PENDING；这里持同一把锁，
+     * 将整批 PENDING 修订并入完整快照，推进一次纪元后整批回报 EFFECTIVE。
+     */
+    public Outcome publishUpload(String batchId) {
+        requireBatchPort();
+        RLock lock = redisson.getLock(LOCK_KEY);
+        boolean acquired = false;
+        long target = 0L;
+        try {
+            acquired = lock.tryLock(LOCK_WAIT_SECONDS, LOCK_LEASE_SECONDS, TimeUnit.SECONDS);
+            if (!acquired) {
+                throw new IllegalStateException("发布锁 " + LOCK_KEY + " 获取超时，拒绝在不一致状态下写索引");
+            }
+            PublishStateClient.UploadBatch batch = publishState.fetchUpload(batchId);
+            if (!"PENDING".equals(batch.state())) {
+                throw new IllegalStateException("上传批次不在 PENDING 状态：" + batch.state());
+            }
+            target = kbEpoch.current() + 1;
+            return runUploadPublishLocked(batch, target);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            reportUploadFailedQuietly(batchId, target, "发布被中断");
+            throw new IllegalStateException("发布被中断", interrupted);
+        } catch (PublishAlreadyReported reported) {
+            throw reported;
+        } catch (RuntimeException failure) {
+            reportUploadFailedQuietly(batchId, target, messageOf(failure));
+            throw failure instanceof IllegalStateException illegal
+                    ? illegal
+                    : new IllegalStateException("上传批次发布失败：" + messageOf(failure), failure);
+        } finally {
+            unlockIfHeld(lock, acquired);
+        }
+    }
+
+    /**
+     * AC-KB-1：整批回滚。调用方已把批次翻为 ROLLING_BACK，使 ingest 源跳过它；
+     * 新纪元快照只含文件语料与其余 EFFECTIVE 修订，成功后整批落 ROLLED_BACK。
+     */
+    public Outcome rollbackUpload(String batchId) {
+        requireBatchPort();
+        RLock lock = redisson.getLock(LOCK_KEY);
+        boolean acquired = false;
+        long target = 0L;
+        try {
+            acquired = lock.tryLock(LOCK_WAIT_SECONDS, LOCK_LEASE_SECONDS, TimeUnit.SECONDS);
+            if (!acquired) {
+                throw new IllegalStateException("发布锁 " + LOCK_KEY + " 获取超时，拒绝在不一致状态下写索引");
+            }
+            PublishStateClient.UploadBatch batch = publishState.fetchUpload(batchId);
+            if (!"ROLLING_BACK".equals(batch.state())) {
+                throw new IllegalStateException("上传批次不在 ROLLING_BACK 状态：" + batch.state());
+            }
+            target = kbEpoch.current() + 1;
+            return runUploadRollbackLocked(batch, target);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            reportUploadRollbackFailedQuietly(batchId, target, "回滚被中断");
+            throw new IllegalStateException("回滚被中断", interrupted);
+        } catch (PublishAlreadyReported reported) {
+            throw reported;
+        } catch (RuntimeException failure) {
+            reportUploadRollbackFailedQuietly(batchId, target, messageOf(failure));
+            throw failure instanceof IllegalStateException illegal
+                    ? illegal
+                    : new IllegalStateException("上传批次回滚失败：" + messageOf(failure), failure);
+        } finally {
+            unlockIfHeld(lock, acquired);
+        }
+    }
+
     private Outcome runLocked(PublishStateClient.Revision revision, long target) {
         String id = revision.id();
         List<String> ruleIds = new ArrayList<>();
@@ -171,10 +253,133 @@ public class KnowledgePublishService {
         }
     }
 
+    private Outcome runUploadPublishLocked(PublishStateClient.UploadBatch batch, long target) {
+        String batchId = batch.batchId();
+        List<String> ruleIds = new ArrayList<>();
+        List<KnowledgeRevisionSource.Revision> inFlight = batch.entries().stream()
+                .map(KnowledgePublishService::toRevision)
+                .toList();
+        if (inFlight.isEmpty()) {
+            throw new IllegalStateException("上传批次没有可发布的条目：" + batchId);
+        }
+        try {
+            ensureHeld();
+            KnowledgeSnapshotIngest.Snapshot built = batchSnapshot.build(target, inFlight);
+            ruleIds = built.ruleIds();
+
+            ensureHeld();
+            long bumped = kbEpoch.bumpTo(target);
+            if (bumped != target) {
+                throw new IllegalStateException("纪元推进结果 " + bumped + " 与目标 " + target + " 不一致");
+            }
+            publishState.markUploadEffective(batchId, target, bumped);
+            log.info("上传批次 {} 生效：target={} kbEpoch={} 快照块={}（文档={} 修订={}）",
+                    batchId, target, bumped, built.chunks(), built.docs(), built.revisions());
+            return new Outcome(true, batchId, target, bumped, ruleIds, null);
+        } catch (RuntimeException failure) {
+            String error = messageOf(failure);
+            String rollbackError = null;
+            try {
+                batchSnapshot.rollback(target, ruleIds);
+            } catch (RuntimeException rollbackFailure) {
+                rollbackError = "; rollback_pending=" + messageOf(rollbackFailure);
+                log.error("上传批次 {} 的快照回滚失败，标记 rollback_pending", batchId, rollbackFailure);
+            }
+            String reportedError = rollbackError == null ? error : error + rollbackError;
+            try {
+                publishState.markUploadFailed(batchId, target, kbEpoch.current(), reportedError);
+            } catch (RuntimeException auditFailure) {
+                log.error("上传批次 {} 回报 FAILED 也失败（审计不可静默丢失）", batchId, auditFailure);
+                throw new PublishAlreadyReported("上传批次发布失败且回报失败也失败：" + error + " / "
+                        + messageOf(auditFailure), failure);
+            }
+            log.warn("上传批次 {} 发布失败（已回滚、纪元不变）：{}", batchId, error);
+            throw new PublishAlreadyReported("上传批次发布失败：" + error, failure);
+        }
+    }
+
+    private Outcome runUploadRollbackLocked(PublishStateClient.UploadBatch batch, long target) {
+        String batchId = batch.batchId();
+        List<String> ruleIds = new ArrayList<>();
+        try {
+            ensureHeld();
+            KnowledgeSnapshotIngest.Snapshot built = batchSnapshot.build(target, List.of());
+            ruleIds = built.ruleIds();
+
+            ensureHeld();
+            long bumped = kbEpoch.bumpTo(target);
+            if (bumped != target) {
+                throw new IllegalStateException("纪元推进结果 " + bumped + " 与目标 " + target + " 不一致");
+            }
+            publishState.markUploadRolledBack(batchId, target, bumped);
+            log.info("上传批次 {} 已回滚：target={} kbEpoch={} 快照块={}（文档={} 修订={}）",
+                    batchId, target, bumped, built.chunks(), built.docs(), built.revisions());
+            return new Outcome(true, batchId, target, bumped, ruleIds, null);
+        } catch (RuntimeException failure) {
+            String error = messageOf(failure);
+            String rollbackError = null;
+            try {
+                batchSnapshot.rollback(target, ruleIds);
+            } catch (RuntimeException rollbackFailure) {
+                rollbackError = "; rollback_pending=" + messageOf(rollbackFailure);
+                log.error("上传批次 {} 回滚失败后的快照清理失败", batchId, rollbackFailure);
+            }
+            String reportedError = rollbackError == null ? error : error + rollbackError;
+            try {
+                publishState.markUploadRollbackFailed(batchId, target, kbEpoch.current(), reportedError);
+            } catch (RuntimeException auditFailure) {
+                log.error("上传批次 {} 恢复 EFFECTIVE 失败", batchId, auditFailure);
+                throw new PublishAlreadyReported("上传批次回滚失败且恢复也失败：" + error + " / "
+                        + messageOf(auditFailure), failure);
+            }
+            log.warn("上传批次 {} 回滚失败（已清理 target、恢复 EFFECTIVE）：{}", batchId, error);
+            throw new PublishAlreadyReported("上传批次回滚失败：" + error, failure);
+        }
+    }
+
+    private void reportUploadFailedQuietly(String batchId, long target, String error) {
+        long current = kbEpoch.current();
+        long reportedTarget = target > 0 ? target : current + 1;
+        try {
+            publishState.markUploadFailed(batchId, reportedTarget, current, error);
+        } catch (RuntimeException reportingFailure) {
+            log.error("上传批次 {} 的 FAILED 回报失败（行可能停在 PENDING，需人工核查）", batchId, reportingFailure);
+        }
+    }
+
+    private void reportUploadRollbackFailedQuietly(String batchId, long target, String error) {
+        long current = kbEpoch.current();
+        long reportedTarget = target > 0 ? target : current + 1;
+        try {
+            publishState.markUploadRollbackFailed(batchId, reportedTarget, current, error);
+        } catch (RuntimeException reportingFailure) {
+            log.error("上传批次 {} 回滚失败后的 EFFECTIVE 恢复失败（可能停在 ROLLING_BACK）",
+                    batchId, reportingFailure);
+        }
+    }
+
     private static KnowledgeRevisionSource.Revision toRevision(PublishStateClient.Revision revision) {
         // feedbackId 不参与切块字段集（KnowledgeSnapshotIngest 只用 id/title/body/intent/domain/scope/tenantId）。
         return new KnowledgeRevisionSource.Revision(revision.id(), revision.tenantId(), "", revision.title(),
                 revision.body(), revision.intent(), revision.domain(), revision.scope(), revision.publishState());
+    }
+
+    private static KnowledgeRevisionSource.Revision toRevision(PublishStateClient.UploadEntry entry) {
+        return new KnowledgeRevisionSource.Revision(entry.id(), TenantContext.current().tenantId(), "",
+                entry.title(), entry.body(), entry.intent(), entry.domain(), entry.scope(),
+                entry.publishState());
+    }
+
+    private void requireBatchPort() {
+        if (batchSnapshot == null) {
+            throw new IllegalStateException("当前发布服务未装配批量快照端口");
+        }
+    }
+
+    private static void unlockIfHeld(RLock lock, boolean acquired) {
+        if (acquired && lock.isHeldByCurrentThread()) {
+            lock.unlock();
+        }
     }
 
     private void ensureHeld() {
@@ -194,6 +399,14 @@ public class KnowledgePublishService {
     public interface SnapshotPort {
         /** 发布编排传入锁内已取到的在途修订（PENDING）；全量 ingest 不经此端口传 null。 */
         KnowledgeSnapshotIngest.Snapshot build(long target, KnowledgeRevisionSource.Revision inFlight);
+
+        void rollback(long target, List<String> ruleIds);
+    }
+
+    /** AC-KB-1：整批发布把多条 PENDING 修订并入同一快照；回滚则传空集合重建其余有效内容。 */
+    public interface BatchSnapshotPort {
+        KnowledgeSnapshotIngest.Snapshot build(long target, List<KnowledgeRevisionSource.Revision> inFlight,
+                                               Object... ignored);
 
         void rollback(long target, List<String> ruleIds);
     }

@@ -90,7 +90,8 @@ public class KnowledgeRevisionSource {
                     revisions.add(revision);
                 } else {
                     skipped.add(new SkippedRevision(revision.id(), revision.tenantId(), publishState));
-                    if (!"PENDING".equals(publishState) && !"FAILED".equals(publishState)) {
+                    if (!"PENDING".equals(publishState) && !"FAILED".equals(publishState)
+                            && !"ROLLING_BACK".equals(publishState)) {
                         log.warn("知识修订 {} 的 publishState 为未知值 {}，按 fail-closed 跳过（issue #28）",
                                 revision.id(), publishState);
                     }

@@ -35,6 +35,12 @@ public interface KnowledgeRevisionRepository extends JpaRepository<KnowledgeRevi
     /** 本店修订列表（租户谓词由判别器多租户自动拼上）；发布面与草稿列表用。 */
     List<KnowledgeRevision> findByStatusOrderByCreatedAtDesc(String status);
 
+    /** AC-KB-1：一个上传批次的行共享 {@code kbup:<batchId>}，查询仍由租户判别器自动加租户谓词。 */
+    List<KnowledgeRevision> findByFeedbackIdOrderByCreatedAtAsc(String feedbackId);
+
+    /** AC-KB-1：批次目录读取当前租户全部上传行；调用方按 feedbackId 分组。 */
+    List<KnowledgeRevision> findByFeedbackIdStartingWithOrderByCreatedAtAsc(String feedbackIdPrefix);
+
     /** ingest 拉取口的投影：字段就是入库切分需要的全部。 */
     interface PublishedRevisionRow {
         String getId();

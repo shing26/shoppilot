@@ -45,6 +45,8 @@ public class KnowledgeRevisionService {
     /** B14-SP：重复发布 / 进行中的错误码（409 的 detail，供网关与前端区分）。 */
     public static final String ERROR_EFFECTIVE = "revision.effective";
     public static final String ERROR_IN_PROGRESS = "revision.publish.in_progress";
+    public static final String ERROR_UPLOAD_BATCH_ROW = "upload.batch_row";
+    private static final String UPLOAD_PREFIX = "kbup:";
 
     private static final AtomicLong REVISION_SEQ = new AtomicLong();
 
@@ -98,6 +100,7 @@ public class KnowledgeRevisionService {
     @Transactional
     public RevisionView publish(String id, Actor reviewer) {
         KnowledgeRevision revision = ownedRevision(id);
+        rejectUploadBatchRow(revision, "发布");
         String state = revision.getPublishState();
         if (PUBLISH_EFFECTIVE.equals(state)) {
             throw new IllegalStateException(ERROR_EFFECTIVE);
@@ -118,6 +121,7 @@ public class KnowledgeRevisionService {
     @Transactional
     public RevisionView retry(String id, Actor reviewer) {
         KnowledgeRevision revision = ownedRevision(id);
+        rejectUploadBatchRow(revision, "重试");
         if (!"PUBLISHED".equals(revision.getStatus()) || !PUBLISH_FAILED.equals(revision.getPublishState())) {
             throw new IllegalStateException("只有 FAILED 的修订可以重试：" + id);
         }
@@ -139,6 +143,7 @@ public class KnowledgeRevisionService {
     @Transactional
     public RevisionView reject(String id, Actor reviewer) {
         RevisionView view = transition(id, revision -> {
+            rejectUploadBatchRow(revision, "驳回");
             revision.setStatus("REJECTED");
             revision.setRejectedAt(Instant.now());
             return revision;
@@ -201,7 +206,10 @@ public class KnowledgeRevisionService {
         var rows = status == null || status.isBlank()
                 ? revisionRepository.findAll()
                 : revisionRepository.findByStatusOrderByCreatedAtDesc(status);
-        return rows.stream().map(KnowledgeRevisionService::toView).toList();
+        return rows.stream()
+                .filter(revision -> !isUploadBatchRow(revision))
+                .map(KnowledgeRevisionService::toView)
+                .toList();
     }
 
     /** 网关编排在锁内读单条修订正文（含归属检查）；跨租户 404。 */
@@ -249,6 +257,16 @@ public class KnowledgeRevisionService {
             throw new IllegalArgumentException("knowledge revision not found: " + id);
         }
         return revision;
+    }
+
+    private static boolean isUploadBatchRow(KnowledgeRevision revision) {
+        return revision.getFeedbackId() != null && revision.getFeedbackId().startsWith(UPLOAD_PREFIX);
+    }
+
+    private static void rejectUploadBatchRow(KnowledgeRevision revision, String action) {
+        if (isUploadBatchRow(revision)) {
+            throw new IllegalStateException(ERROR_UPLOAD_BATCH_ROW);
+        }
     }
 
     private static String truncate(String error) {

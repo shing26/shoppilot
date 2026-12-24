@@ -1,0 +1,447 @@
+{
+  "generatedAt": "2026-12-24T08:29:43.021177Z",
+  "outcome": "PASS",
+  "git": {
+    "head": "159d04f5e7211e1bb5701541110f8ad9d5ad0f23",
+    "statusShort": []
+  },
+  "environment": {
+    "gateway": "http://127.0.0.1:18082",
+    "bizmock": "http://127.0.0.1:18091",
+    "es": "http://127.0.0.1:19200",
+    "qdrant": "http://127.0.0.1:16333",
+    "llmMode": "demo"
+  },
+  "epochs": {
+    "initial": 56,
+    "beforeMdPublish": 56,
+    "mdEpoch": 57,
+    "beforeCsvPublish": 57,
+    "beforeRollback": 58
+  },
+  "markdown": {
+    "batchId": "umy1awezk9748dfe6-ac-kb-1-md.md",
+    "sourceName": "ac-kb-1-md.md",
+    "entryCount": 1,
+    "chunkCount": 1,
+    "entryId": "KUab4eca3067624c4993c8afccb17b3f90",
+    "doc": "rev-KUab4eca3067624c4993c8afccb17b3f90",
+    "ruleId": "c16d84b8c0efa5204db1304bcb6eeecd8630acb34534eda246b7dcf47cb92b13",
+    "headingPath": "退货上门取件规则（AC-KB-1 演示） > 上门取件",
+    "scope": "SHOP",
+    "targetEpoch": 57,
+    "kbEpoch": 57,
+    "storedTenant": "T001",
+    "traceBatchId": "umy1awezk9748dfe6-ac-kb-1-md.md",
+    "traceEntryId": "KUab4eca3067624c4993c8afccb17b3f90",
+    "traceSourceName": "ac-kb-1-md.md",
+    "tracePublishTargetEpoch": 57,
+    "traceCurrentKbEpoch": 57,
+    "traceScope": "SHOP",
+    "buyerCited": true,
+    "buyerIntent": "POLICY_RETURN",
+    "buyerCacheLayer": "NONE",
+    "buyerDetailDoc": "rev-KUab4eca3067624c4993c8afccb17b3f90",
+    "buyerDetailHeading": "上门取件"
+  },
+  "csv": {
+    "batchId": "umy1axfared8a3127-ac-kb-1-csv.csv",
+    "entryCount": 1,
+    "chunkCount": 1,
+    "entryId": "KU4c7fb7682921448a9a2f769c208cde1e",
+    "doc": "rev-KU4c7fb7682921448a9a2f769c208cde1e",
+    "ruleId": "83e1205efada1ff63f2ff97d3e1f7883c3dd585092534072edb0490ace3bc13b",
+    "targetEpoch": 58,
+    "kbEpoch": 58,
+    "buyerCited": true,
+    "buyerDetailDoc": "rev-KU4c7fb7682921448a9a2f769c208cde1e",
+    "buyerIntent": "POLICY_PROMO",
+    "priorStillCited": true
+  },
+  "rollback": {
+    "targetEpoch": 59,
+    "kbEpoch": 59,
+    "state": "ROLLED_BACK",
+    "publishState": "ROLLED_BACK",
+    "csvTrace404": true,
+    "csvNoLongerCited": true,
+    "csvIntentAfter": "POLICY_PROMO",
+    "csvCacheLayerAfter": "NONE",
+    "mdStillCited": true,
+    "mdTraceCurrentEpoch": 59
+  },
+  "tenantIsolation": {
+    "detailStatus": 404,
+    "publishStatus": 404,
+    "rollbackStatus": 404,
+    "allNotFound": true,
+    "t001StateUnchanged": true,
+    "traceStatus": 404,
+    "traceCode": "kb.upload.trace_not_found",
+    "t2ListContainsT1": false,
+    "internalGetStatus": 404,
+    "t1BuyerCited": true,
+    "t2BuyerNotCited": true,
+    "t2CitationCount": 5,
+    "buyerListStatus": 403,
+    "buyerPublishStatus": 403,
+    "buyerCode": "role.denied",
+    "buyerBodyNoBatch": true
+  },
+  "invalidUploads": [
+    {
+      "fileName": "empty.md",
+      "bytes": 0,
+      "status": 400,
+      "code": "kb.upload.empty",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.empty",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.empty\",\"message\":\"上传文件为空\",\"traceId\":\"3697ed80-5515-426b-b270-4ae2c8faeb60\"}"
+    },
+    {
+      "fileName": "oversize.md",
+      "bytes": 1048577,
+      "status": 413,
+      "code": "kb.upload.too_large",
+      "expectedStatus": 413,
+      "expectedCode": "kb.upload.too_large",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.too_large\",\"message\":\"上传文件超过 1 MiB\",\"traceId\":\"d9c2ec6a-84fd-4d12-baf0-51ae3f9fb90e\"}"
+    },
+    {
+      "fileName": "bad-utf8.md",
+      "bytes": 14,
+      "status": 400,
+      "code": "kb.upload.encoding",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.encoding",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.encoding\",\"message\":\"文件不是合法 UTF-8 编码\",\"traceId\":\"8a5982b6-90a8-47c5-8c5e-677771749b32\"}"
+    },
+    {
+      "fileName": "missing-col.csv",
+      "bytes": 39,
+      "status": 400,
+      "code": "kb.upload.csv_header",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.csv_header",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.csv_header\",\"message\":\"CSV 表头必须严格为 title,body,intent,domain\",\"traceId\":\"1dabbdc8-2195-4d28-a433-8dd2ca1d829d\"}"
+    },
+    {
+      "fileName": "wrong-order.csv",
+      "bytes": 53,
+      "status": 400,
+      "code": "kb.upload.csv_header",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.csv_header",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.csv_header\",\"message\":\"CSV 表头必须严格为 title,body,intent,domain\",\"traceId\":\"d06cb1f9-6177-440b-a81c-4713f23ca7df\"}"
+    },
+    {
+      "fileName": "header-only.csv",
+      "bytes": 25,
+      "status": 400,
+      "code": "kb.upload.empty",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.empty",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.empty\",\"message\":\"CSV 只有表头，没有 FAQ 数据行\",\"traceId\":\"a1da9202-916b-4e1a-ae20-67ebd2cccb4d\"}"
+    },
+    {
+      "fileName": "bad-quote.csv",
+      "bytes": 64,
+      "status": 400,
+      "code": "kb.upload.csv_quote",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.csv_quote",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.csv_quote\",\"message\":\"CSV 引号未闭合\",\"traceId\":\"1464b38b-c56a-47d1-92ce-8602f5d2ac26\"}"
+    },
+    {
+      "fileName": "row-mismatch.csv",
+      "bytes": 46,
+      "status": 400,
+      "code": "kb.upload.csv_row",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.csv_row",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.csv_row\",\"message\":\"CSV 第 2 行必须恰好 4 列\",\"traceId\":\"b460a00e-9ad8-4d68-8888-63901d6332da\"}"
+    },
+    {
+      "fileName": "bad-intent.csv",
+      "bytes": 54,
+      "status": 400,
+      "code": "kb.upload.entry_invalid",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.entry_invalid",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.entry_invalid\",\"message\":\"intent 或 domain 不在允许范围内\",\"traceId\":\"7971fce7-6baf-4693-8241-fa5a6a49978a\"}"
+    },
+    {
+      "fileName": "bad-format.txt",
+      "bytes": 16,
+      "status": 400,
+      "code": "kb.upload.format",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.format",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.format\",\"message\":\"只支持 .md、.markdown 或 .csv\",\"traceId\":\"db5fac20-2634-47ef-906b-42b6c1cfd7f0\"}"
+    },
+    {
+      "fileName": "scope.md",
+      "bytes": 93,
+      "status": 400,
+      "code": "kb.upload.scope_forbidden",
+      "expectedStatus": 400,
+      "expectedCode": "kb.upload.scope_forbidden",
+      "ok": true,
+      "raw": "{\"code\":\"kb.upload.scope_forbidden\",\"message\":\"上传 FAQ 只能是本店范围（scope=SHOP）\",\"traceId\":\"61a80be2-9de3-4794-9e0f-69b9e132463b\"}"
+    }
+  ],
+  "invalidAtomicity": {
+    "adminRevisionsBefore": 1,
+    "adminRevisionsAfter": 1,
+    "uploadBatchesBefore": 2,
+    "uploadBatchesAfter": 2,
+    "uploadRowsBefore": 2,
+    "uploadRowsAfter": 2,
+    "esBefore": 162,
+    "esAfter": 162,
+    "qdrantBefore": 162,
+    "qdrantAfter": 162,
+    "epochBefore": 59,
+    "epochAfter": 59,
+    "gatewayBatchListBefore": 2,
+    "gatewayBatchListAfter": 2
+  },
+  "index": {
+    "mdEsEpochAfterPublish": 57,
+    "mdQdrantAfterPublish": 1,
+    "csvEsEpochAfterPublish": 58,
+    "csvQdrantAfterPublish": 1,
+    "rollbackEpoch": 59,
+    "csvEsEpochAfterRollback": 58,
+    "csvQdrantAfterRollback": 0,
+    "mdEsEpochAfterRollback": 59,
+    "mdQdrantAfterRollback": 1
+  },
+  "browser": {
+    "status": "PASS",
+    "reason": "",
+    "shots": [
+      "workspace-kb-preview.png",
+      "workspace-kb-trace.png",
+      "workspace-kb-upload-preview.png",
+      "workspace-kb-published.png",
+      "workspace-kb-trace-after-publish.png",
+      "workspace-kb-rollback-confirm.png",
+      "workspace-kb-rolled-back.png",
+      "workspace-kb-upload-error.png"
+    ],
+    "checks": {
+      "traceCardHasBatch": true,
+      "traceCardHasEpoch": true,
+      "uiPublishedLabel": true,
+      "uiRolledBackLabel": true,
+      "uiErrorMessage": true,
+      "browserNoPageErrors": true
+    },
+    "pageErrors": [],
+    "uiBatchId": "umy1azbj041918d01-ac-kb-1-ui.md",
+    "uiRuleId": "ad04998917a27ffabeade7e4afddbd8a32359306f3e5b70af6802a0860dc17a6",
+    "uiTargetEpoch": "EFFECTIVE",
+    "uiEpochBefore": 59,
+    "uiEpochAfterPublish": 60,
+    "uiEpochAfterRollback": 61,
+    "uiTrace404": true
+  },
+  "checks": [
+    {
+      "name": "0a 网关/biz-mock/ES/Qdrant 就绪",
+      "ok": true,
+      "detail": "gateway=200 bizmock=200 es=200 qdrant=200"
+    },
+    {
+      "name": "0b T001/T002 坐席与买家身份就绪",
+      "ok": true,
+      "detail": "agent=T001/T002; buyer=T001/T002"
+    },
+    {
+      "name": "1a Markdown 上传成功并生成 DRAFT 预览",
+      "ok": true,
+      "detail": "status=200 body={\"batchId\":\"umy1awezk9748dfe6-ac-kb-1-md.md\",\"sourceName\":\"ac-kb-1-md.md\",\"format\":\"MD\",\"state\":\"DRAFT\",\"publishState\":null,\"entryCount\":1,\"chunkCount\":1,\"entries\":[{\"id\":\"KUab4eca3067624c4993c8afccb1"
+    },
+    {
+      "name": "1b 预览 doc 为 rev-<条目id> 且 ruleId 非空",
+      "ok": true,
+      "detail": "doc=rev-KUab4eca3067624c4993c8afccb17b3f90 ruleId=c16d84b8c0efa5204db1304bcb6eeecd8630acb34534eda246b7dcf47cb92b13"
+    },
+    {
+      "name": "1c 刷新后 GET 详情仍按发布口径算出同一 ruleId",
+      "ok": true,
+      "detail": "status=200 chunks=1"
+    },
+    {
+      "name": "2a Markdown 批次发布成功并推进新纪元",
+      "ok": true,
+      "detail": "status=200 body={\"batchId\":\"umy1awezk9748dfe6-ac-kb-1-md.md\",\"status\":\"PUBLISHED\",\"state\":\"EFFECTIVE\",\"publishState\":\"EFFECTIVE\",\"targetEpoch\":57,\"kbEpoch\":57}"
+    },
+    {
+      "name": "2b 发布后网关 kbEpoch 等于 targetEpoch",
+      "ok": true,
+      "detail": "kbEpoch=57"
+    },
+    {
+      "name": "2c 发布后批次/条目为 PUBLISHED+EFFECTIVE 且 scope=SHOP",
+      "ok": true,
+      "detail": "state=EFFECTIVE"
+    },
+    {
+      "name": "2d DB 行归属令牌租户 T001（front matter tenant_id=T002 被忽略）",
+      "ok": true,
+      "detail": "rows=1 tenants=['T001']"
+    },
+    {
+      "name": "2e 发布后 ES/Qdrant 均指向新纪元（当前纪元可命中）",
+      "ok": true,
+      "detail": "esEpoch=57 esTenant=T001 qdrant=1"
+    },
+    {
+      "name": "3a trace 按 ruleId 回溯到批次/条目/来源/纪元",
+      "ok": true,
+      "detail": "status=200 body={\"ruleId\":\"c16d84b8c0efa5204db1304bcb6eeecd8630acb34534eda246b7dcf47cb92b13\",\"batchId\":\"umy1awezk9748dfe6-ac-kb-1-md.md\",\"sourceName\":\"ac-kb-1-md.md\",\"entryId\":\"KUab4eca3067624c4993c8afccb17b3f90\",\"doc\":\"rev-KUab4eca3067624c4993c8afccb17b3f"
+    },
+    {
+      "name": "3b T001 买家同问命中 Markdown FAQ，citationDetails 含 ruleId/doc",
+      "ok": true,
+      "detail": "intent=POLICY_RETURN cache=NONE citations=5 detail={'ruleId': 'c16d84b8c0efa5204db1304bcb6eeecd8630acb34534eda246b7dcf47cb92b13', 'heading': '上门取件', 'doc': 'rev-KUab4eca3067624c4993c8afccb17b3f90'}"
+    },
+    {
+      "name": "4a CSV 上传成功（带 BOM、带换行引号字段）并生成预览",
+      "ok": true,
+      "detail": "status=200 body={\"batchId\":\"umy1axfared8a3127-ac-kb-1-csv.csv\",\"sourceName\":\"ac-kb-1-csv.csv\",\"format\":\"CSV\",\"state\":\"DRAFT\",\"publishState\":null,\"entryCount\":1,\"chunkCount\":1,\"entries\":[{\"id\":\"KU4c7fb7682921448a9a2f7"
+    },
+    {
+      "name": "4b CSV 批次发布成功并推进新纪元",
+      "ok": true,
+      "detail": "status=200 body={\"batchId\":\"umy1axfared8a3127-ac-kb-1-csv.csv\",\"status\":\"PUBLISHED\",\"state\":\"EFFECTIVE\",\"publishState\":\"EFFECTIVE\",\"targetEpoch\":58,\"kbEpoch\":58}"
+    },
+    {
+      "name": "4c T001 买家命中 CSV FAQ（citationDetails 含 ruleId/doc）",
+      "ok": true,
+      "detail": "intent=POLICY_PROMO citations=5"
+    },
+    {
+      "name": "4d CSV 发布后上一 Markdown 批次仍被引用",
+      "ok": true,
+      "detail": "intent=POLICY_RETURN citations=5"
+    },
+    {
+      "name": "4e CSV 发布后 ES/Qdrant 双写当前纪元",
+      "ok": true,
+      "detail": "esEpoch=58 qdrant=1"
+    },
+    {
+      "name": "5a CSV 批次回滚成功并推进新纪元",
+      "ok": true,
+      "detail": "status=200 body={\"batchId\":\"umy1axfared8a3127-ac-kb-1-csv.csv\",\"status\":\"REJECTED\",\"state\":\"ROLLED_BACK\",\"publishState\":\"ROLLED_BACK\",\"targetEpoch\":59,\"kbEpoch\":59}"
+    },
+    {
+      "name": "5b 回滚后网关 kbEpoch 等于 targetEpoch",
+      "ok": true,
+      "detail": "kbEpoch=59"
+    },
+    {
+      "name": "5c DB 行整批为 REJECTED+ROLLED_BACK",
+      "ok": true,
+      "detail": "status=200 rows=1 body={\"batchId\":\"umy1axfared8a3127-ac-kb-1-csv.csv\",\"sourceName\":\"ac-kb-1-csv.csv\",\"format\":\"CSV\",\"state\":\"ROLLED_BACK\",\"publishState\":\"ROLLED_BACK\",\"publishTargetEp"
+    },
+    {
+      "name": "5d 回滚后 CSV ruleId trace 404 kb.upload.trace_not_found",
+      "ok": true,
+      "detail": "status=404 code=kb.upload.trace_not_found"
+    },
+    {
+      "name": "5e 回滚后 T001 买家再问 CSV 问题不再命中旧 ruleId",
+      "ok": true,
+      "detail": "intent=POLICY_PROMO cache=NONE citations=5"
+    },
+    {
+      "name": "5f 回滚后上一有效状态（Markdown 批次）仍被买家引用",
+      "ok": true,
+      "detail": "intent=POLICY_RETURN citations=5"
+    },
+    {
+      "name": "5g 回滚后 Markdown ruleId 仍可回溯，当前纪元为回滚后纪元",
+      "ok": true,
+      "detail": "status=200 current=59 publish=57"
+    },
+    {
+      "name": "5h 回滚不物理删旧块但当前纪元过滤掉 CSV，Markdown 已在新纪元",
+      "ok": true,
+      "detail": "csvEs=58 mdEs=59 csvQ=0 mdQ=1"
+    },
+    {
+      "name": "6a 异常文件矩阵全部返回预期 4xx 与错误码",
+      "ok": true,
+      "detail": "11/11"
+    },
+    {
+      "name": "6b 异常上传不落任何半成品（DB 行/批次/ES/Qdrant/纪元均不变）",
+      "ok": true,
+      "detail": "{\"adminRevisionsBefore\": 1, \"adminRevisionsAfter\": 1, \"uploadBatchesBefore\": 2, \"uploadBatchesAfter\": 2, \"uploadRowsBefore\": 2, \"uploadRowsAfter\": 2, \"esBefore\": 162, \"esAfter\": 162, \"qdrantBefore\": 162, \"qdrantAfter\": 162, \"epochBefore\": 59, \"epochAfter\": 59, \"gatewayBatchListBefore\": 2, \"gatewayBatchListAfter\": 2}"
+    },
+    {
+      "name": "7a T002 跨租户 preview/publish/rollback 一律 404 upload.not_found",
+      "ok": true,
+      "detail": "get=404 publish=404 rollback=404"
+    },
+    {
+      "name": "7b 跨租户尝试不改 T001 批次状态和 kbEpoch",
+      "ok": true,
+      "detail": "state=EFFECTIVE epoch=59"
+    },
+    {
+      "name": "7c T002 对 T001 ruleId trace 404 kb.upload.trace_not_found",
+      "ok": true,
+      "detail": "status=404 code=kb.upload.trace_not_found"
+    },
+    {
+      "name": "7d T002 上传列表不含 T001 批次",
+      "ok": true,
+      "detail": "status=200 batches=0"
+    },
+    {
+      "name": "7e 内部租户 API 跨租户读批次 404",
+      "ok": true,
+      "detail": "status=404 code=upload.not_found"
+    },
+    {
+      "name": "7f 内部租户列表不含 T001 批次",
+      "ok": true,
+      "detail": "batches=0"
+    },
+    {
+      "name": "7g T001/T002 买家同问：T002 不命中 T001 的 SHOP 上传块",
+      "ok": true,
+      "detail": "t1Cited=True t2Cited=False t2Citations=5"
+    },
+    {
+      "name": "7h 买家 token 访问上传/发布端点 403 role.denied 且不泄露批次内容",
+      "ok": true,
+      "detail": "list=403 publish=403 code=role.denied"
+    },
+    {
+      "name": "8a 工作台截图链路（预览/回溯/上传/发布/回滚/错误提示）",
+      "ok": true,
+      "detail": "status=PASS reason="
+    },
+    {
+      "name": "8b UI 发布/回滚确实推进纪元",
+      "ok": true,
+      "detail": "before=59 publish=60 rollback=61"
+    }
+  ]
+}

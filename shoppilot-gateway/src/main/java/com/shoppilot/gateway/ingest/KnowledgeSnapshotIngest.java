@@ -17,8 +17,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -33,7 +35,8 @@ import java.util.stream.Stream;
  * 因此 v1.1 起发布也走同一构建器。
  */
 @Component
-public class KnowledgeSnapshotIngest implements KnowledgePublishService.SnapshotPort {
+public class KnowledgeSnapshotIngest implements KnowledgePublishService.SnapshotPort,
+        KnowledgePublishService.BatchSnapshotPort {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeSnapshotIngest.class);
     private static final int BATCH = 25;
@@ -96,7 +99,7 @@ public class KnowledgeSnapshotIngest implements KnowledgePublishService.Snapshot
      * 全量 ingest 入口：没有在途修订，直接委托 {@link #build(long, KnowledgeRevisionSource.Revision)}。
      */
     public Snapshot build(long target) {
-        return build(target, null);
+        return build(target, (KnowledgeRevisionSource.Revision) null);
     }
 
     /**
@@ -108,6 +111,14 @@ public class KnowledgeSnapshotIngest implements KnowledgePublishService.Snapshot
      */
     @Override
     public Snapshot build(long target, KnowledgeRevisionSource.Revision inFlight) {
+        return build(target, inFlight == null ? List.of() : List.of(inFlight));
+    }
+
+    /**
+     * AC-KB-1：整批上传发布/回滚共用的多在途修订重载。待生效批次的行此刻仍是 PENDING，
+     * 必须显式并入快照；按 id 去重并从 skipped 清单移除，避免自己的过滤把刚发布的内容丢掉。
+     */
+    public Snapshot build(long target, List<KnowledgeRevisionSource.Revision> inFlight, Object... ignored) {
         Path dir = Path.of(properties.ingest().dir()).toAbsolutePath();
         if (!Files.isDirectory(dir)) {
             throw new DependencyMissing("政策语料目录不存在：" + dir + "。请在仓库根目录执行，"
@@ -119,11 +130,19 @@ public class KnowledgeSnapshotIngest implements KnowledgePublishService.Snapshot
         KnowledgeRevisionSource.FetchResult fetched = revisionSource.fetchPublished();
         List<KnowledgeRevisionSource.Revision> revisions = new ArrayList<>(fetched.revisions());
         List<KnowledgeRevisionSource.SkippedRevision> skipped = new ArrayList<>(fetched.skipped());
+        Set<String> included = new HashSet<>();
+        for (KnowledgeRevisionSource.Revision existing : revisions) {
+            included.add(existing.id());
+        }
         if (inFlight != null) {
-            skipped.removeIf(entry -> entry.id().equals(inFlight.id()));
-            boolean alreadyIncluded = revisions.stream().anyMatch(existing -> existing.id().equals(inFlight.id()));
-            if (!alreadyIncluded) {
-                revisions.add(inFlight);
+            for (KnowledgeRevisionSource.Revision pending : inFlight) {
+                if (pending == null) {
+                    continue;
+                }
+                skipped.removeIf(entry -> entry.id().equals(pending.id()));
+                if (included.add(pending.id())) {
+                    revisions.add(pending);
+                }
             }
         }
 

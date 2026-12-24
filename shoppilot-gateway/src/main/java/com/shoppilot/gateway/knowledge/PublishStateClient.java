@@ -9,10 +9,14 @@ import com.shoppilot.tool.audit.ActorHeaders;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -75,6 +79,56 @@ public class PublishStateClient {
                 .POST(HttpRequest.BodyPublishers.ofString(write(body))).build(), "标记失败");
     }
 
+    /** AC-KB-1：锁内读取整批上传行；批次不存在/跨租户由 biz-mock 回 404。 */
+    public UploadBatch fetchUpload(String batchId) {
+        HttpRequest request = builder("/api/knowledge/uploads/" + encode(batchId)).GET().build();
+        JsonNode root = send(request, "读取上传批次");
+        List<UploadEntry> entries = new ArrayList<>();
+        for (JsonNode row : root.path("entries")) {
+            entries.add(new UploadEntry(
+                    row.path("id").asText(),
+                    row.path("title").asText(),
+                    row.path("body").asText(),
+                    row.path("intent").asText(),
+                    row.path("domain").asText(),
+                    row.path("scope").asText(),
+                    row.path("publishState").asText(null),
+                    row.hasNonNull("publishTargetEpoch") ? row.path("publishTargetEpoch").asLong() : null));
+        }
+        return new UploadBatch(root.path("batchId").asText(), root.path("state").asText(),
+                List.copyOf(entries));
+    }
+
+    /** AC-KB-1：批次快照写入与新纪元推进完成后，整批标记 EFFECTIVE。 */
+    public void markUploadEffective(String batchId, long targetEpoch, long kbEpoch) {
+        Map<String, Object> body = epochs(targetEpoch, kbEpoch);
+        send(builder("/api/knowledge/uploads/" + encode(batchId) + "/effective")
+                .POST(HttpRequest.BodyPublishers.ofString(write(body))).build(), "标记上传批次生效");
+    }
+
+    /** AC-KB-1：快照失败后整批落 FAILED，保留原批次供重试。 */
+    public void markUploadFailed(String batchId, long targetEpoch, long kbEpoch, String error) {
+        Map<String, Object> body = epochs(targetEpoch, kbEpoch);
+        body.put("error", error == null ? "" : error);
+        send(builder("/api/knowledge/uploads/" + encode(batchId) + "/failed")
+                .POST(HttpRequest.BodyPublishers.ofString(write(body))).build(), "标记上传批次失败");
+    }
+
+    /** AC-KB-1：回滚快照与新纪元推进完成后，整批落 REJECTED+ROLLED_BACK。 */
+    public void markUploadRolledBack(String batchId, long targetEpoch, long kbEpoch) {
+        Map<String, Object> body = epochs(targetEpoch, kbEpoch);
+        send(builder("/api/knowledge/uploads/" + encode(batchId) + "/rolled-back")
+                .POST(HttpRequest.BodyPublishers.ofString(write(body))).build(), "标记上传批次已回滚");
+    }
+
+    /** AC-KB-1：回滚失败恢复 EFFECTIVE，旧快照继续服务且纪元不变。 */
+    public void markUploadRollbackFailed(String batchId, long targetEpoch, long kbEpoch, String error) {
+        Map<String, Object> body = epochs(targetEpoch, kbEpoch);
+        body.put("error", error == null ? "" : error);
+        send(builder("/api/knowledge/uploads/" + encode(batchId) + "/rollback-failed")
+                .POST(HttpRequest.BodyPublishers.ofString(write(body))).build(), "恢复上传批次生效状态");
+    }
+
     private HttpRequest.Builder builder(String path) {
         TenantContext.Identity identity = TenantContext.current();
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(config.baseUrl() + path))
@@ -94,6 +148,17 @@ public class PublishStateClient {
         return identity.accountId() == null || identity.accountId().isBlank()
                 ? Actor.of("system")
                 : Actor.authenticated(identity.actor());
+    }
+
+    private static Map<String, Object> epochs(long targetEpoch, long kbEpoch) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("targetEpoch", targetEpoch);
+        body.put("kbEpoch", kbEpoch);
+        return body;
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private JsonNode send(HttpRequest request, String action) {
@@ -128,5 +193,13 @@ public class PublishStateClient {
     /** 编排需要的修订字段，与 biz-mock RevisionView 对齐。 */
     public record Revision(String id, String tenantId, String title, String body, String intent, String domain,
                            String scope, String publishState, Long publishTargetEpoch) {
+    }
+
+    /** AC-KB-1：批次读取结果；entries 是整批状态机与快照构建的共同输入。 */
+    public record UploadBatch(String batchId, String state, List<UploadEntry> entries) {
+    }
+
+    public record UploadEntry(String id, String title, String body, String intent, String domain,
+                              String scope, String publishState, Long publishTargetEpoch) {
     }
 }

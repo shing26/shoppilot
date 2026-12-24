@@ -23,22 +23,28 @@ import {
   feedbackReviewQueue,
   fileRevision,
   getConversationMemory,
+  getKnowledgeUpload,
   listChannelConversations,
   listChannels,
   listKnowledgeRevisions,
+  listKnowledgeUploads,
   listPendingRefunds,
   listTickets,
   markConversationRead,
   publishRevision,
+  publishKnowledgeUpload,
   rejectRevision,
   retryRevision,
   releaseConversation,
   replyConversation,
   reviewFeedback,
+  rollbackKnowledgeUpload,
   streamChannelConversations,
   subscribeChannelPush,
   takeoverConversation,
+  traceKnowledgeUpload,
   unsubscribeChannelPush,
+  uploadKnowledgeFile,
   login,
   listStaff,
   saveFeishu,
@@ -61,6 +67,11 @@ import {
   type WebhookProbeResult,
   type FeedbackItem,
   type KnowledgeRevision,
+  type KnowledgeUploadBatch,
+  type KnowledgeUploadOutcome,
+  type KnowledgeUploadRequest,
+  type KnowledgeUploadSummary,
+  type KnowledgeUploadTrace,
   type OperationsSummary,
   type QualityReport,
   type RefundItem,
@@ -87,6 +98,7 @@ import OperationsView from './components/OperationsView.vue'
 import StaffView from './components/StaffView.vue'
 import ActivateAccountView from './components/ActivateAccountView.vue'
 import KnowledgeView from './components/KnowledgeView.vue'
+import KnowledgeUploadPanel from './components/KnowledgeUploadPanel.vue'
 import ResolveDialog from './components/ResolveDialog.vue'
 import RefundDialog from './components/RefundDialog.vue'
 import RevisionConfirmDialog from './components/RevisionConfirmDialog.vue'
@@ -262,6 +274,12 @@ const draftFeedbackId = ref('')
 const draft = ref<RevisionDraft>(emptyDraft())
 const kbNote = ref('')
 const kbError = ref('')
+const knowledgeUploads = ref<KnowledgeUploadSummary[]>([])
+const knowledgeUploadLoading = ref(false)
+const knowledgeUploadDetail = ref<KnowledgeUploadBatch | null>(null)
+const knowledgeUploadDetailLoading = ref(false)
+const selectedKnowledgeUploadId = ref('')
+const knowledgeUploadTrace = ref<KnowledgeUploadTrace | null>(null)
 /** 从工单「去复核这条反馈」跳转时要定位的 id（B13）；`locateSeq` 让同一 id 可重复触发。 */
 const locateFeedbackId = ref('')
 const locateSeq = ref(0)
@@ -271,6 +289,15 @@ const locateSeq = ref(0)
  */
 const revisionAction = ref<{ kind: 'publish' | 'reject'; revisionId: string } | null>(null)
 const revisionActionError = ref('')
+
+function clearKnowledgeUploadState() {
+  knowledgeUploads.value = []
+  knowledgeUploadLoading.value = false
+  knowledgeUploadDetail.value = null
+  knowledgeUploadDetailLoading.value = false
+  selectedKnowledgeUploadId.value = ''
+  knowledgeUploadTrace.value = null
+}
 
 /**
  * 统一反馈层（S1）：六视图的动作结果不再画在页面流里。
@@ -496,6 +523,7 @@ async function doDemoLogin(role: 'agent' | 'admin') {
 async function acceptSession(logged: Session) {
   // 换号即换人：上一位账号的发布标记绝不能带到新会话里（同一账号重新登录也不恢复）。
   publishedIds.value = []
+  clearKnowledgeUploadState()
   const normalized: Session = {
     ...logged,
     capabilities: normalizeCapabilities(logged.capabilities, logged.role),
@@ -607,6 +635,7 @@ function signOut() {
   draft.value = emptyDraft()
   kbNote.value = ''
   kbError.value = ''
+  clearKnowledgeUploadState()
   notices.value = []
 }
 
@@ -800,10 +829,12 @@ async function refreshKnowledge() {
     reviewedFeedback.value = []
     reviewedTotal.value = 0
     revisions.value = []
+    clearKnowledgeUploadState()
     return
   }
   // 先拿修订稿：右栏详情卡与修订面板都要按 feedbackId 对上修订。
   await refreshKnowledgeRevisions()
+  await refreshKnowledgeUploads()
   await refreshFeedbackQueue()
 }
 
@@ -855,6 +886,168 @@ async function refreshKnowledgeRevisions() {
     return
   }
   revisions.value = result.body
+}
+
+const UPLOAD_ERROR_TEXT: Record<string, string> = {
+  'kb.upload.empty': '文件为空，或没有可导入的 FAQ 内容',
+  'kb.upload.format': '只支持 .md / .markdown / .csv',
+  'kb.upload.encoding': '文件不是合法 UTF-8 编码',
+  'kb.upload.csv_header': 'CSV 表头必须严格为 title,body,intent,domain',
+  'kb.upload.csv_quote': 'CSV 引号格式不合法（未闭合或闭合后有多余字符）',
+  'kb.upload.csv_row': 'CSV 数据行必须恰好 4 列且不能为空行',
+  'kb.upload.entry_invalid': 'FAQ 标题/正文为空或超长，或 intent/domain 不合法',
+  'kb.upload.scope_forbidden': '批量 FAQ 只能导入本店范围（scope=SHOP）',
+  'kb.upload.too_large': '超过单文件上限：1 MiB / 200 条 / 500 个切块',
+  'kb.upload.trace_not_found': '当前生效知识库中没有这条引用',
+  'upload.not_found': '上传批次不存在或不属于本店',
+  'upload.publish.in_progress': '该批次正在发布，请刷新后查看状态',
+  'upload.effective': '该批次已经生效',
+  'upload.rolled_back': '该批次已经回滚',
+  'upload.not_effective': '只有已生效的上传批次可以回滚',
+  downstream_unreachable: '发布/回滚编排失败；批次已按状态机保留，请刷新后重试',
+}
+
+function describeKnowledgeUpload(result: ApiResult<unknown>, done: string): string {
+  if (result.status === 0) return messageOf(result.body) ?? '网关不可达'
+  if (result.status === 401) return '登录已失效，请重新登录'
+  const body = (result.body ?? {}) as { code?: unknown; error?: unknown; message?: unknown }
+  const code = typeof body.code === 'string' ? body.code
+    : typeof body.error === 'string' ? body.error : ''
+  if (code && UPLOAD_ERROR_TEXT[code]) return UPLOAD_ERROR_TEXT[code]
+  if (result.status >= 200 && result.status < 300) return done
+  if (typeof body.message === 'string' && body.message) return body.message
+  if (result.status === 403) return '这个账号没有访问知识上传的权限'
+  return code || `动作失败（HTTP ${result.status}）`
+}
+
+async function refreshKnowledgeUploads() {
+  if (!session.value || !hasCapability(session.value.capabilities, 'knowledge')) {
+    clearKnowledgeUploadState()
+    return
+  }
+  knowledgeUploadLoading.value = true
+  const result = await listKnowledgeUploads(session.value)
+  knowledgeUploadLoading.value = false
+  if (result.status !== 200 || !Array.isArray(result.body)) {
+    knowledgeUploads.value = []
+    kbError.value = describeKnowledgeUpload(result, '')
+    return
+  }
+  knowledgeUploads.value = result.body
+  if (selectedKnowledgeUploadId.value
+      && !result.body.some((batch) => batch.batchId === selectedKnowledgeUploadId.value)) {
+    selectedKnowledgeUploadId.value = ''
+    knowledgeUploadDetail.value = null
+    knowledgeUploadTrace.value = null
+  }
+}
+
+async function loadKnowledgeUploadDetail(batchId: string, announce: boolean): Promise<boolean> {
+  if (!session.value) return false
+  knowledgeUploadDetailLoading.value = true
+  const result = await getKnowledgeUpload(batchId, session.value)
+  knowledgeUploadDetailLoading.value = false
+  if (result.status !== 200 || !result.body) {
+    kbError.value = describeKnowledgeUpload(result, '')
+    return false
+  }
+  const batch = result.body as KnowledgeUploadBatch
+  selectedKnowledgeUploadId.value = batchId
+  knowledgeUploadDetail.value = batch
+  knowledgeUploadTrace.value = null
+  if (announce) {
+    kbNote.value = `预览已按发布口径重新计算：${batch.entryCount} 条 FAQ，${batch.chunkCount} 个切块。`
+  }
+  return true
+}
+
+async function previewKnowledgeUpload(batchId: string) {
+  if (!session.value || inFlight.value) return
+  inFlight.value = `kb:upload-preview:${batchId}`
+  kbNote.value = ''
+  kbError.value = ''
+  const ok = await loadKnowledgeUploadDetail(batchId, true)
+  inFlight.value = ''
+  if (!ok && !kbError.value) kbError.value = '读取批次预览失败'
+}
+
+async function uploadKnowledge(request: KnowledgeUploadRequest) {
+  if (!session.value || inFlight.value) return
+  inFlight.value = 'kb:upload'
+  kbNote.value = ''
+  kbError.value = ''
+  const result = await uploadKnowledgeFile(
+    request.file,
+    { title: request.title, intent: request.intent, domain: request.domain },
+    session.value,
+  )
+  inFlight.value = ''
+  if (result.status === 200 && result.body && !Array.isArray(result.body)) {
+    const batch = result.body as KnowledgeUploadBatch
+    selectedKnowledgeUploadId.value = batch.batchId
+    knowledgeUploadDetail.value = batch
+    knowledgeUploadTrace.value = null
+    await refreshKnowledgeUploads()
+    kbNote.value = `已校验并生成预览：${batch.entryCount} 条 FAQ，${batch.chunkCount} 个切块；尚未发布。`
+    return
+  }
+  kbError.value = describeKnowledgeUpload(result, '上传失败')
+}
+
+async function publishKnowledgeUploadBatch(batchId: string) {
+  if (!session.value || inFlight.value) return
+  inFlight.value = `kb:upload-publish:${batchId}`
+  kbNote.value = ''
+  kbError.value = ''
+  const result = await publishKnowledgeUpload(batchId, session.value)
+  inFlight.value = ''
+  if (result.status === 200 && result.body && !Array.isArray(result.body)) {
+    const outcome = result.body as KnowledgeUploadOutcome
+    await refreshKnowledgeUploads()
+    if (selectedKnowledgeUploadId.value === batchId) await loadKnowledgeUploadDetail(batchId, false)
+    kbNote.value = `发布成功：批次已生效，新纪元 ${outcome.kbEpoch}（target=${outcome.targetEpoch}）。`
+    return
+  }
+  await refreshKnowledgeUploads()
+  if (selectedKnowledgeUploadId.value === batchId) await loadKnowledgeUploadDetail(batchId, false)
+  kbError.value = describeKnowledgeUpload(result, '发布失败')
+}
+
+async function rollbackKnowledgeUploadBatch(batchId: string) {
+  if (!session.value || inFlight.value) return
+  inFlight.value = `kb:upload-rollback:${batchId}`
+  kbNote.value = ''
+  kbError.value = ''
+  const result = await rollbackKnowledgeUpload(batchId, session.value)
+  inFlight.value = ''
+  if (result.status === 200 && result.body && !Array.isArray(result.body)) {
+    const outcome = result.body as KnowledgeUploadOutcome
+    await refreshKnowledgeUploads()
+    if (selectedKnowledgeUploadId.value === batchId) await loadKnowledgeUploadDetail(batchId, false)
+    if (knowledgeUploadTrace.value?.batchId === batchId) knowledgeUploadTrace.value = null
+    kbNote.value = `回滚成功：已推进到新纪元 ${outcome.kbEpoch}，该批次旧内容不再命中。`
+    return
+  }
+  await refreshKnowledgeUploads()
+  if (selectedKnowledgeUploadId.value === batchId) await loadKnowledgeUploadDetail(batchId, false)
+  kbError.value = describeKnowledgeUpload(result, '回滚失败')
+}
+
+async function traceKnowledgeUploadRule(ruleId: string) {
+  if (!session.value || inFlight.value) return
+  inFlight.value = `kb:upload-trace:${ruleId}`
+  kbNote.value = ''
+  kbError.value = ''
+  const result = await traceKnowledgeUpload(ruleId, session.value)
+  inFlight.value = ''
+  if (result.status === 200 && result.body && !Array.isArray(result.body)) {
+    const trace = result.body as KnowledgeUploadTrace
+    knowledgeUploadTrace.value = trace
+    kbNote.value = `引用已回溯到批次 ${trace.batchId} / 条目 ${trace.entryId}。`
+    return
+  }
+  knowledgeUploadTrace.value = null
+  kbError.value = describeKnowledgeUpload(result, '引用回溯失败')
 }
 
 /**
@@ -1870,32 +2063,50 @@ function clearStoredSession() {
             @open-ticket="openTicketFromRefund"
           />
 
-          <KnowledgeView
-            v-else-if="view === 'knowledge'"
-            v-model:draft="draft"
-            :tenant-id="session.tenantId"
-            :feedback="feedback"
-            :feedback-loading="feedbackLoading"
-            :feedback-error="feedbackError"
-            :reviewed="reviewedFeedback"
-            :reviewed-total="reviewedTotal"
-            :draft-feedback-id="draftFeedbackId"
-            :revisions="revisions"
-            :revisions-loading="revisionsLoading"
-            :revisions-error="revisionsError"
-            :published-ids="publishedIds"
-            :in-flight="inFlight"
-            :locate-feedback-id="locateFeedbackId"
-            :locate-seq="locateSeq"
-            @refresh="refreshKnowledge"
-            @review="reviewFeedbackItem"
-            @pick-feedback="pickFeedbackToDraft"
-            @cancel-draft="cancelDraft"
-            @file="submitDraft"
-            @publish="requestRevisionAction('publish', $event)"
-            @reject="requestRevisionAction('reject', $event)"
-            @retry="retryKnowledgeRevision"
-          />
+          <template v-else-if="view === 'knowledge'">
+            <KnowledgeView
+              v-model:draft="draft"
+              :tenant-id="session.tenantId"
+              :feedback="feedback"
+              :feedback-loading="feedbackLoading"
+              :feedback-error="feedbackError"
+              :reviewed="reviewedFeedback"
+              :reviewed-total="reviewedTotal"
+              :draft-feedback-id="draftFeedbackId"
+              :revisions="revisions"
+              :revisions-loading="revisionsLoading"
+              :revisions-error="revisionsError"
+              :published-ids="publishedIds"
+              :in-flight="inFlight"
+              :locate-feedback-id="locateFeedbackId"
+              :locate-seq="locateSeq"
+              @refresh="refreshKnowledge"
+              @review="reviewFeedbackItem"
+              @pick-feedback="pickFeedbackToDraft"
+              @cancel-draft="cancelDraft"
+              @file="submitDraft"
+              @publish="requestRevisionAction('publish', $event)"
+              @reject="requestRevisionAction('reject', $event)"
+              @retry="retryKnowledgeRevision"
+            />
+            <KnowledgeUploadPanel
+              :uploads="knowledgeUploads"
+              :loading="knowledgeUploadLoading"
+              :error="kbError"
+              :note="kbNote"
+              :detail="knowledgeUploadDetail"
+              :detail-loading="knowledgeUploadDetailLoading"
+              :selected-batch-id="selectedKnowledgeUploadId"
+              :trace="knowledgeUploadTrace"
+              :in-flight="inFlight"
+              @refresh="refreshKnowledgeUploads"
+              @upload="uploadKnowledge"
+              @preview="previewKnowledgeUpload"
+              @publish="publishKnowledgeUploadBatch"
+              @rollback="rollbackKnowledgeUploadBatch"
+              @trace="traceKnowledgeUploadRule"
+            />
+          </template>
 
           <ChannelsView
             v-else-if="view === 'channels'"

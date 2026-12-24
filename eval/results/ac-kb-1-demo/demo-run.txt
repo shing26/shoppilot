@@ -1,0 +1,51 @@
+[PASS] 0a 网关/biz-mock/ES/Qdrant 就绪 — gateway=200 bizmock=200 es=200 qdrant=200
+[PASS] 0b T001/T002 坐席与买家身份就绪 — agent=T001/T002; buyer=T001/T002
+initial kbEpoch=56
+[PASS] 1a Markdown 上传成功并生成 DRAFT 预览 — status=200 body={"batchId":"umy1awezk9748dfe6-ac-kb-1-md.md","sourceName":"ac-kb-1-md.md","format":"MD","state":"DRAFT","publishState":null,"entryCount":1,"chunkCount":1,"entries":[{"id":"KUab4eca3067624c4993c8afccb1
+[PASS] 1b 预览 doc 为 rev-<条目id> 且 ruleId 非空 — doc=rev-KUab4eca3067624c4993c8afccb17b3f90 ruleId=c16d84b8c0efa5204db1304bcb6eeecd8630acb34534eda246b7dcf47cb92b13
+[PASS] 1c 刷新后 GET 详情仍按发布口径算出同一 ruleId — status=200 chunks=1
+[PASS] 2a Markdown 批次发布成功并推进新纪元 — status=200 body={"batchId":"umy1awezk9748dfe6-ac-kb-1-md.md","status":"PUBLISHED","state":"EFFECTIVE","publishState":"EFFECTIVE","targetEpoch":57,"kbEpoch":57}
+[PASS] 2b 发布后网关 kbEpoch 等于 targetEpoch — kbEpoch=57
+[PASS] 2c 发布后批次/条目为 PUBLISHED+EFFECTIVE 且 scope=SHOP — state=EFFECTIVE
+[PASS] 2d DB 行归属令牌租户 T001（front matter tenant_id=T002 被忽略） — rows=1 tenants=['T001']
+[PASS] 2e 发布后 ES/Qdrant 均指向新纪元（当前纪元可命中） — esEpoch=57 esTenant=T001 qdrant=1
+[PASS] 3a trace 按 ruleId 回溯到批次/条目/来源/纪元 — status=200 body={"ruleId":"c16d84b8c0efa5204db1304bcb6eeecd8630acb34534eda246b7dcf47cb92b13","batchId":"umy1awezk9748dfe6-ac-kb-1-md.md","sourceName":"ac-kb-1-md.md","entryId":"KUab4eca3067624c4993c8afccb17b3f90","doc":"rev-KUab4eca3067624c4993c8afccb17b3f
+[PASS] 3b T001 买家同问命中 Markdown FAQ，citationDetails 含 ruleId/doc — intent=POLICY_RETURN cache=NONE citations=5 detail={'ruleId': 'c16d84b8c0efa5204db1304bcb6eeecd8630acb34534eda246b7dcf47cb92b13', 'heading': '上门取件', 'doc': 'rev-KUab4eca3067624c4993c8afccb17b3f90'}
+  buyer md chat: intent=POLICY_RETURN citations=5
+[PASS] 4a CSV 上传成功（带 BOM、带换行引号字段）并生成预览 — status=200 body={"batchId":"umy1axfared8a3127-ac-kb-1-csv.csv","sourceName":"ac-kb-1-csv.csv","format":"CSV","state":"DRAFT","publishState":null,"entryCount":1,"chunkCount":1,"entries":[{"id":"KU4c7fb7682921448a9a2f7
+[PASS] 4b CSV 批次发布成功并推进新纪元 — status=200 body={"batchId":"umy1axfared8a3127-ac-kb-1-csv.csv","status":"PUBLISHED","state":"EFFECTIVE","publishState":"EFFECTIVE","targetEpoch":58,"kbEpoch":58}
+[PASS] 4c T001 买家命中 CSV FAQ（citationDetails 含 ruleId/doc） — intent=POLICY_PROMO citations=5
+[PASS] 4d CSV 发布后上一 Markdown 批次仍被引用 — intent=POLICY_RETURN citations=5
+[PASS] 4e CSV 发布后 ES/Qdrant 双写当前纪元 — esEpoch=58 qdrant=1
+[PASS] 5a CSV 批次回滚成功并推进新纪元 — status=200 body={"batchId":"umy1axfared8a3127-ac-kb-1-csv.csv","status":"REJECTED","state":"ROLLED_BACK","publishState":"ROLLED_BACK","targetEpoch":59,"kbEpoch":59}
+[PASS] 5b 回滚后网关 kbEpoch 等于 targetEpoch — kbEpoch=59
+[PASS] 5c DB 行整批为 REJECTED+ROLLED_BACK — status=200 rows=1 body={"batchId":"umy1axfared8a3127-ac-kb-1-csv.csv","sourceName":"ac-kb-1-csv.csv","format":"CSV","state":"ROLLED_BACK","publishState":"ROLLED_BACK","publishTargetEp
+[PASS] 5d 回滚后 CSV ruleId trace 404 kb.upload.trace_not_found — status=404 code=kb.upload.trace_not_found
+[PASS] 5e 回滚后 T001 买家再问 CSV 问题不再命中旧 ruleId — intent=POLICY_PROMO cache=NONE citations=5
+[PASS] 5f 回滚后上一有效状态（Markdown 批次）仍被买家引用 — intent=POLICY_RETURN citations=5
+[PASS] 5g 回滚后 Markdown ruleId 仍可回溯，当前纪元为回滚后纪元 — status=200 current=59 publish=57
+[PASS] 5h 回滚不物理删旧块但当前纪元过滤掉 CSV，Markdown 已在新纪元 — csvEs=58 mdEs=59 csvQ=0 mdQ=1
+  invalid empty.md: status=400 code=kb.upload.empty expected=400/kb.upload.empty ok=True
+  invalid oversize.md: status=413 code=kb.upload.too_large expected=413/kb.upload.too_large ok=True
+  invalid bad-utf8.md: status=400 code=kb.upload.encoding expected=400/kb.upload.encoding ok=True
+  invalid missing-col.csv: status=400 code=kb.upload.csv_header expected=400/kb.upload.csv_header ok=True
+  invalid wrong-order.csv: status=400 code=kb.upload.csv_header expected=400/kb.upload.csv_header ok=True
+  invalid header-only.csv: status=400 code=kb.upload.empty expected=400/kb.upload.empty ok=True
+  invalid bad-quote.csv: status=400 code=kb.upload.csv_quote expected=400/kb.upload.csv_quote ok=True
+  invalid row-mismatch.csv: status=400 code=kb.upload.csv_row expected=400/kb.upload.csv_row ok=True
+  invalid bad-intent.csv: status=400 code=kb.upload.entry_invalid expected=400/kb.upload.entry_invalid ok=True
+  invalid bad-format.txt: status=400 code=kb.upload.format expected=400/kb.upload.format ok=True
+  invalid scope.md: status=400 code=kb.upload.scope_forbidden expected=400/kb.upload.scope_forbidden ok=True
+[PASS] 6a 异常文件矩阵全部返回预期 4xx 与错误码 — 11/11
+[PASS] 6b 异常上传不落任何半成品（DB 行/批次/ES/Qdrant/纪元均不变） — {"adminRevisionsBefore": 1, "adminRevisionsAfter": 1, "uploadBatchesBefore": 2, "uploadBatchesAfter": 2, "uploadRowsBefore": 2, "uploadRowsAfter": 2, "esBefore": 162, "esAfter": 162, "qdrantBefore": 162, "qdrantAfter": 162, "epochBefore": 59, "epochAfter": 59, "gatewayBatchListBefore": 2, "gatewayBatchListAfter": 2}
+[PASS] 7a T002 跨租户 preview/publish/rollback 一律 404 upload.not_found — get=404 publish=404 rollback=404
+[PASS] 7b 跨租户尝试不改 T001 批次状态和 kbEpoch — state=EFFECTIVE epoch=59
+[PASS] 7c T002 对 T001 ruleId trace 404 kb.upload.trace_not_found — status=404 code=kb.upload.trace_not_found
+[PASS] 7d T002 上传列表不含 T001 批次 — status=200 batches=0
+[PASS] 7e 内部租户 API 跨租户读批次 404 — status=404 code=upload.not_found
+[PASS] 7f 内部租户列表不含 T001 批次 — batches=0
+[PASS] 7g T001/T002 买家同问：T002 不命中 T001 的 SHOP 上传块 — t1Cited=True t2Cited=False t2Citations=5
+[PASS] 7h 买家 token 访问上传/发布端点 403 role.denied 且不泄露批次内容 — list=403 publish=403 code=role.denied
+[PASS] 8a 工作台截图链路（预览/回溯/上传/发布/回滚/错误提示） — status=PASS reason=
+[PASS] 8b UI 发布/回滚确实推进纪元 — before=59 publish=60 rollback=61
+wrote demo evidence to D:\orca\workspaces\ShopPilot\ac-kb-1\eval\results\ac-kb-1-demo
