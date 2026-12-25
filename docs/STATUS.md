@@ -5,8 +5,8 @@
 <!-- STATUS:BEGIN -->
 > 自动生成，勿手改。命令：`python scripts/gen_status.py`；CI 用 `--check` 防漂移。
 
-- JVM：**1199** tests / 0 failures / 0 errors / 0 skipped（207 suites）
-- 覆盖率（LINE）：tool-api **55.72%** / biz-mock **84.59%** / gateway **71.00%** / ticket **78.24%**
+- JVM：**1206** tests / 0 failures / 0 errors / 0 skipped（208 suites）
+- 覆盖率（LINE）：tool-api **55.72%** / biz-mock **84.81%** / gateway **71.33%** / ticket **78.24%**
 - CI：[ci-subset](https://github.com/shing26/shoppilot/actions/workflows/ci-subset.yml)（badge 为准）
 
 | 指标 | 当前值 | 判据 | 状态 | 条件 / 证据 |

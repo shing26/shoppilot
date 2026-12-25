@@ -45,6 +45,7 @@
 - `shoppilot-biz-mock/src/test/java/com/shoppilot/bizmock/refundoutbox/RefundWorkItemOutboxTest.java`（仅同步 actor 夹具，如受影响）
 - `shoppilot-gateway/src/test/java/com/shoppilot/gateway/**`（仅新增/同步相关测试）
 - `docs/CODE_MAP.md`、`docs/EVIDENCE.md`（仅当仓库流程要求登记时）
+- `docs/STATUS.md`（`python scripts/gen_status.py` 生成；仅测试数/覆盖率机械更新，修订 1）
 
 ## Acceptance criteria
 
@@ -83,3 +84,10 @@ git status --short
 
 - 合并须等 Shing 看证据后批准，且批准先落 item；不部署、不发布、不删分支。
 - 本批只做批次 A 的 Aftercare 这一项（一仓一 PR）。
+
+## 修订记录
+
+- **修订 1（2026-12-25）**：PR #42 CI 的 `Coverage ratchet + status/compose checks (0-token)` 报
+  `STATUS.md is stale`（测试数 1169→1176、201→202 suites，覆盖率随新增测试变化）。按仓库
+  `AGENTS.md` 收尾流程以 `python scripts/gen_status.py` 重新生成 `docs/STATUS.md`，并将
+  `docs/STATUS.md` 补入 Allowed paths；其余契约项不变。
