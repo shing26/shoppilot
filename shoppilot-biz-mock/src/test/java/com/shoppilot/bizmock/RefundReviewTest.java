@@ -38,6 +38,8 @@ class RefundReviewTest {
 
     private static final String TOKEN = "test-internal";
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String SUBMITTER = "applicant-001";
+    private static final String REVIEWER = "agent-001";
 
     @LocalServerPort
     int port;
@@ -76,7 +78,11 @@ class RefundReviewTest {
         JsonNode reviewed = review(target.tenantId(), refundId, "APPROVE", null);
         assertThat(reviewed.path("status").asText()).isEqualTo("OK");
         assertThat(reviewed.path("payload").path("status").asText()).isEqualTo("PROCESSING");
+        assertThat(refundStatus(refundId)).isEqualTo("PROCESSING");
         assertThat(orderStatus(target.orderNo(), target.tenantId())).isEqualTo("REFUNDING");
+        assertThat(auditEvents(target.tenantId(), "REFUND_APPROVED", refundId).toString())
+                .as("审核审计同时带审核人与提交人，责任链可追溯（SEC-A1）")
+                .contains(REVIEWER).contains("提交人 " + SUBMITTER);
     }
 
     @Test
@@ -88,6 +94,7 @@ class RefundReviewTest {
 
         JsonNode reviewed = review(target.tenantId(), refundId, "REJECT", "凭证不符");
         assertThat(reviewed.path("payload").path("status").asText()).isEqualTo("REJECTED");
+        assertThat(refundStatus(refundId)).isEqualTo("REJECTED");
         // 先前状态无损推导：回到申请前的那个状态
         assertThat(orderStatus(target.orderNo(), target.tenantId())).isEqualTo(originalStatus);
 
@@ -107,6 +114,76 @@ class RefundReviewTest {
                 new HttpEntity<>("{\"decision\":\"REJECT\"}", headers(target.tenantId())), String.class);
 
         assertThat(again.getStatusCode().value()).isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("AC1：受理时把已验签 actor 记为提交人；请求体与自报头不作数")
+    void applyRecordsTheAuthenticatedActorAsSubmitter() throws Exception {
+        RefundTarget target = findRefundableOrder();
+        HttpHeaders h = headers(target.tenantId(), target.customerId(),
+                "review-submitter-" + System.nanoTime(), "applicant-007");
+        h.set("X-Reviewer", "forged-reviewer");
+        h.set("X-Agent", "forged-agent");
+
+        ResponseEntity<String> response = rest.exchange("/api/tools/applyRefund", HttpMethod.POST,
+                new HttpEntity<>("{\"orderNo\":\"" + target.orderNo() + "\",\"submittedBy\":\"forged-body\"}", h),
+                String.class);
+
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        long refundId = JSON.readTree(response.getBody()).path("payload").path("refundId").asLong();
+        assertThat(submittedBy(refundId)).isEqualTo("applicant-007");
+    }
+
+    @Test
+    @DisplayName("AC1：未认证的 X-Actor 不记为提交人（自报头不作数）")
+    void unauthenticatedActorIsNotRecordedAsSubmitter() throws Exception {
+        RefundTarget target = findRefundableOrder();
+        HttpHeaders h = headers(target.tenantId(), target.customerId(),
+                "review-forged-submitter-" + System.nanoTime(), SUBMITTER);
+        h.set("X-Actor-Authenticated", "false");
+
+        ResponseEntity<String> response = rest.exchange("/api/tools/applyRefund", HttpMethod.POST,
+                new HttpEntity<>("{\"orderNo\":\"" + target.orderNo() + "\"}", h), String.class);
+
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        long refundId = JSON.readTree(response.getBody()).path("payload").path("refundId").asLong();
+        assertThat(submittedBy(refundId)).isNull();
+    }
+
+    @Test
+    @DisplayName("AC2：同一 actor 自批 → 403；退款仍 PENDING_REVIEW、订单仍 REFUNDING、不写审计、不取消 outbox")
+    void sameActorSelfApprovalIsForbidden() throws Exception {
+        RefundTarget target = findRefundableOrder();
+        long refundId = applyRefund(target, "review-self-approve-" + System.nanoTime())
+                .path("payload").path("refundId").asLong();
+
+        ResponseEntity<String> response = rest.exchange(reviewUrl(refundId), HttpMethod.POST,
+                new HttpEntity<>("{\"decision\":\"APPROVE\"}",
+                        headersWithActor(target.tenantId(), SUBMITTER)), String.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(403);
+        assertThat(refundStatus(refundId)).isEqualTo("PENDING_REVIEW");
+        assertThat(orderStatus(target.orderNo(), target.tenantId())).isEqualTo("REFUNDING");
+        assertThat(auditEvents(target.tenantId(), "REFUND_APPROVED", refundId)).isEmpty();
+        assertThat(outboxStatus(refundId)).isNotNull().isNotEqualTo("CANCELLED");
+    }
+
+    @Test
+    @DisplayName("AC2：同一 actor 自驳 → 403；退款仍 PENDING_REVIEW、订单不回滚、不写审计")
+    void sameActorSelfRejectionIsForbidden() throws Exception {
+        RefundTarget target = findRefundableOrder();
+        long refundId = applyRefund(target, "review-self-reject-" + System.nanoTime())
+                .path("payload").path("refundId").asLong();
+
+        ResponseEntity<String> response = rest.exchange(reviewUrl(refundId), HttpMethod.POST,
+                new HttpEntity<>("{\"decision\":\"REJECT\",\"note\":\"自己驳回\"}",
+                        headersWithActor(target.tenantId(), SUBMITTER)), String.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(403);
+        assertThat(refundStatus(refundId)).isEqualTo("PENDING_REVIEW");
+        assertThat(orderStatus(target.orderNo(), target.tenantId())).isEqualTo("REFUNDING");
+        assertThat(auditEvents(target.tenantId(), "REFUND_REJECTED", refundId)).isEmpty();
+        assertThat(outboxStatus(refundId)).isNotNull().isNotEqualTo("CANCELLED");
     }
 
     @Test
@@ -213,7 +290,7 @@ class RefundReviewTest {
     private JsonNode applyRefund(RefundTarget target, String token) throws Exception {
         ResponseEntity<String> response = rest.exchange("/api/tools/applyRefund", HttpMethod.POST,
                 new HttpEntity<>("{\"orderNo\":\"" + target.orderNo() + "\"}",
-                        headers(target.tenantId(), target.customerId(), token)),
+                        headers(target.tenantId(), target.customerId(), token, SUBMITTER)),
                 String.class);
         assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
         return JSON.readTree(response.getBody());
@@ -242,22 +319,60 @@ class RefundReviewTest {
                 orderNo, tenantId);
     }
 
+    private String refundStatus(long refundId) {
+        return jdbc.queryForObject("select status from refunds where id = ?", String.class, refundId);
+    }
+
+    private String submittedBy(long refundId) {
+        return jdbc.queryForObject("select submitted_by from refunds where id = ?", String.class, refundId);
+    }
+
+    private String outboxStatus(long refundId) {
+        List<String> statuses = jdbc.queryForList(
+                "select status from refund_work_item_outbox where refund_id = ?", String.class, refundId);
+        return statuses.isEmpty() ? null : statuses.get(0);
+    }
+
+    private List<JsonNode> auditEvents(String tenantId, String action, long refundId) throws Exception {
+        ResponseEntity<String> response = rest.exchange(
+                "/api/audit?action=" + action + "&objectId=" + refundId + "&limit=200", HttpMethod.GET,
+                new HttpEntity<>(headers(tenantId)), String.class);
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        JsonNode events = JSON.readTree(response.getBody());
+        List<JsonNode> matching = new java.util.ArrayList<>();
+        events.forEach(event -> {
+            if (String.valueOf(refundId).equals(event.path("objectId").asText())) {
+                matching.add(event);
+            }
+        });
+        return matching;
+    }
+
     private String reviewUrl(long refundId) {
         return "/api/refunds/" + refundId + "/review";
     }
 
     private HttpHeaders headers(String tenantId) {
-        return headers(tenantId, null, null);
+        return headers(tenantId, null, null, REVIEWER);
     }
 
     private HttpHeaders headers(String tenantId, String customerId, String idempotencyToken) {
+        return headers(tenantId, customerId, idempotencyToken, REVIEWER);
+    }
+
+    private HttpHeaders headersWithActor(String tenantId, String actor) {
+        return headers(tenantId, null, null, actor);
+    }
+
+    private HttpHeaders headers(String tenantId, String customerId, String idempotencyToken, String actor) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("X-Internal-Token", TOKEN);
         headers.set("X-Tenant-Id", tenantId);
         // B3 起（ADR 0063）：网关总是从令牌解出 X-Actor 与 X-Actor-Authenticated 再下发。
         // 这里模拟坐席账号（已验签），所以两个头都带。
-        headers.set("X-Actor", "agent-001");
+        // SEC-A1 起：申请与审核必须由不同 actor 完成，夹具默认审核人为 REVIEWER，申请走 SUBMITTER。
+        headers.set("X-Actor", actor);
         headers.set("X-Actor-Authenticated", "true");
         if (customerId != null) {
             headers.set("X-Customer-Id", customerId);
