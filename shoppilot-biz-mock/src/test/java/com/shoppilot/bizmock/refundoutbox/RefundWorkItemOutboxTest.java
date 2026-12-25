@@ -298,8 +298,11 @@ class RefundWorkItemOutboxTest {
     }
 
     private JsonNode review(RefundTarget target, long refundId, String decision) throws Exception {
+        // SEC-A1：审核人必须与提交人（apply 夹具里的 agent-001）不同，否则会被 maker-checker 403
+        HttpHeaders reviewHeaders = headers(target, null);
+        reviewHeaders.set("X-Actor", "reviewer-001");
         ResponseEntity<String> response = rest.exchange("/api/refunds/" + refundId + "/review", HttpMethod.POST,
-                new HttpEntity<>("{\"decision\":\"" + decision + "\"}", headers(target, null)), String.class);
+                new HttpEntity<>("{\"decision\":\"" + decision + "\"}", reviewHeaders), String.class);
         assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
         return JSON.readTree(response.getBody());
     }

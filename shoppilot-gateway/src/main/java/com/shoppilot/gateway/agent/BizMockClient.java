@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shoppilot.gateway.config.GatewayProperties;
 import com.shoppilot.gateway.identity.TenantContext;
 import com.shoppilot.tool.ToolName;
+import com.shoppilot.tool.audit.ActorHeaders;
 import com.shoppilot.tool.view.ToolStatus;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.Counter;
@@ -94,6 +95,13 @@ public class BizMockClient {
                 .header("X-Customer-Id", identity.customerId() == null ? "" : identity.customerId());
         if (idempotencyToken != null) {
             builder.header("Idempotency-Token", idempotencyToken);
+        }
+        // SEC-A1：工具链路也转发已验签操作人，biz-mock 的 applyRefund 据此记录提交人。
+        // 只从 TenantContext 取（username → accountId → customerId），不读请求体或自报头。
+        String actor = identity.actor();
+        if (actor != null && !actor.isBlank()) {
+            builder.header(ActorHeaders.ACTOR, actor);
+            builder.header(ActorHeaders.ACTOR_AUTHENTICATED, "true");
         }
         long started = System.nanoTime();
         HttpResponse<String> response = http.send(builder.POST(HttpRequest.BodyPublishers.ofString(body))

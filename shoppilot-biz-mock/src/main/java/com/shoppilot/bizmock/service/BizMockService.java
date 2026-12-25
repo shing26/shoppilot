@@ -12,6 +12,7 @@ import com.shoppilot.bizmock.repo.AddressHistoryRepository;
 import com.shoppilot.bizmock.repo.LogisticsRepository;
 import com.shoppilot.bizmock.repo.OrderRepository;
 import com.shoppilot.bizmock.repo.RefundRepository;
+import com.shoppilot.bizmock.tenant.ActorContext;
 import com.shoppilot.bizmock.tenant.TenantContextHolder;
 import com.shoppilot.tool.ToolName;
 import com.shoppilot.tool.audit.Actor;
@@ -371,12 +372,15 @@ public class BizMockService {
         final String orderId = order.getId();
         final String tenantId = TenantContextHolder.tenantId();
         final Instant acceptedAt = Instant.now();
+        // SEC-A1：提交人只取经网关验签令牌下发的已认证 actor；未认证/缺失一律记 NULL，
+        // 不落请求体或任何自报头，审核侧也就不会把它当成「可追溯到的人」。
+        final String submittedBy = ActorContext.authenticated() ? ActorContext.actor().name() : null;
         final Refund saved;
         try {
             saved = transactionTemplate.execute(status -> {
                 Refund inserted = refundRepository.saveAndFlush(new Refund(tenantId, orderId,
                         order.getCustomerId(), amount, reason, idempotencyToken, PENDING_REVIEW,
-                        acceptedAt));
+                        acceptedAt, submittedBy));
                 order.setStatus(OrderStatus.REFUNDING);
                 orderRepository.save(order);
                 refundOutbox.enqueue(tenantId, inserted.getId(), orderId, order.getCustomerId(), acceptedAt);
@@ -428,6 +432,10 @@ public class BizMockService {
      *
      * <p>{@code note} 不落库：驳回理由在 v1 不承诺给买家，而给审核者自己看的理由没有消费者；
      * "审核发生过"由状态迁移 + 指标 + request-id 日志证明（ADR 0047 决策四）。
+     *
+     * <p><b>SEC-A1（maker-checker）</b>：已认证审核人与受理时记录的已验签提交人相同时拒绝
+     * （{@link SelfReviewNotAllowedException} → 403），在任何状态迁移、审计、outbox 取消或
+     * 订单回滚之前抛出不产生副作用。存量行没有提交人（NULL）不做比对。
      */
     @Transactional
     public ToolResponse<RefundView> reviewRefund(String refundId, String decision, String note,
@@ -453,13 +461,16 @@ public class BizMockService {
             return ToolResponse.failure(ToolName.APPLY_REFUND.apiName(), ToolStatus.STATE_NOT_ALLOWED,
                     "该退款申请已审核过，当前状态为 " + refund.getStatus(), List.of());
         }
+        if (isSelfReview(refund, reviewer)) {
+            throw new SelfReviewNotAllowedException();
+        }
         if ("APPROVE".equalsIgnoreCase(decision)) {
             refund.setStatus(PROCESSING);
             Refund saved = refundRepository.save(refund);
             refundOutbox.cancelByRefundId(saved.getId(), TenantContextHolder.tenantId(), Instant.now());
             // 放行是唯一不可逆的资金迁移，必须留痕（ADR 0056）：谁在什么时候放行了哪一笔
             auditService.publish(AuditActions.REFUND_APPROVED, "REFUND", String.valueOf(saved.getId()),
-                    reviewer, "退款放行，金额 " + saved.getAmountFen() + " 分");
+                    reviewer, withSubmitter("退款放行，金额 " + saved.getAmountFen() + " 分", saved));
             return ToolResponse.ok(ToolName.APPLY_REFUND.apiName(), toRefundView(saved));
         }
         if ("REJECT".equalsIgnoreCase(decision)) {
@@ -467,11 +478,32 @@ public class BizMockService {
             Refund saved = refundRepository.save(refund);
             refundOutbox.cancelByRefundId(saved.getId(), TenantContextHolder.tenantId(), Instant.now());
             rollbackOrder(refund.getOrderId());
+            String detail = note == null || note.isBlank() ? "驳回，未填原因" : "驳回：" + note;
             auditService.publish(AuditActions.REFUND_REJECTED, "REFUND", String.valueOf(saved.getId()),
-                    reviewer, note == null || note.isBlank() ? "驳回，未填原因" : "驳回：" + note);
+                    reviewer, withSubmitter(detail, saved));
             return ToolResponse.ok(ToolName.APPLY_REFUND.apiName(), toRefundView(saved));
         }
         throw new IllegalArgumentException("未知审核决定 " + decision + "，可选 APPROVE / REJECT");
+    }
+
+    /** 同一 actor 自提自批：审核拒绝（SEC-A1），由控制器翻译为 403。 */
+    private static boolean isSelfReview(Refund refund, Actor reviewer) {
+        String submitter = refund.getSubmittedBy();
+        return submitter != null && !submitter.isBlank()
+                && reviewer != null && submitter.trim().equals(reviewer.name().trim());
+    }
+
+    /** 审核审计 detail 附带提交人：提交人与审核人两条责任人都可追溯（SEC-A1）。 */
+    private static String withSubmitter(String detail, Refund refund) {
+        String submitter = refund.getSubmittedBy();
+        return submitter == null || submitter.isBlank() ? detail : detail + "；提交人 " + submitter;
+    }
+
+    /** 同一 actor 既提交又审核（SEC-A1）：403，且不迁移状态、不写审计、不触发 outbox/回滚。 */
+    public static class SelfReviewNotAllowedException extends RuntimeException {
+        public SelfReviewNotAllowedException() {
+            super("提交人不能审核自己提交的退款申请");
+        }
     }
 
     /**

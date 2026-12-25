@@ -73,6 +73,9 @@ public class RefundReviewController {
                 return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
             }
             return ResponseEntity.ok(response);
+        } catch (BizMockService.SelfReviewNotAllowedException selfReview) {
+            // SEC-A1：提交人不能审核自己的退款申请；状态、审计与 outbox 均未动
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         } catch (IllegalArgumentException unknownDecision) {
             return ResponseEntity.badRequest().build();
         }

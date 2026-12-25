@@ -63,11 +63,19 @@ public class Refund {
     @Column(name = "active_order_id", length = 32)
     private String activeOrderId;
 
+    /**
+     * 受理时的已验签提交人（SEC-A1 maker-checker）：网关从令牌解出的 actor 经
+     * {@code X-Actor} 下发，受理时落库；审核时与已认证审核人比对，同一人不得自批。
+     * 迁移前的存量行为 NULL：无法比对时不阻断存量待审。
+     */
+    @Column(name = "submitted_by", length = 64)
+    private String submittedBy;
+
     protected Refund() {
     }
 
     public Refund(String tenantId, String orderId, String customerId, long amountFen, String reason,
-                  String idempotencyToken, String status, Instant createdAt) {
+                  String idempotencyToken, String status, Instant createdAt, String submittedBy) {
         this.tenantId = tenantId;
         this.orderId = orderId;
         this.customerId = customerId;
@@ -77,6 +85,7 @@ public class Refund {
         this.status = status;
         this.activeOrderId = active(status) ? orderId : null;
         this.createdAt = createdAt;
+        this.submittedBy = submittedBy;
     }
 
     private static boolean active(String status) {
@@ -135,5 +144,9 @@ public class Refund {
 
     public void setTicketId(String ticketId) {
         this.ticketId = ticketId;
+    }
+
+    public String getSubmittedBy() {
+        return submittedBy;
     }
 }
