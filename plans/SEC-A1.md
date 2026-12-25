@@ -46,6 +46,8 @@
 - `shoppilot-gateway/src/test/java/com/shoppilot/gateway/**`（仅新增/同步相关测试）
 - `docs/CODE_MAP.md`、`docs/EVIDENCE.md`（仅当仓库流程要求登记时）
 - `docs/STATUS.md`（`python scripts/gen_status.py` 生成；仅测试数/覆盖率机械更新，修订 1）
+- `README.md`（仅 JVM 测试数/suite 数等机械计数，修订 2）
+- `docs/TUNING_PLAN.md`（仅 JVM 测试数/suite 数机械计数，修订 2）
 
 ## Acceptance criteria
 
@@ -91,3 +93,7 @@ git status --short
   `STATUS.md is stale`（测试数 1169→1176、201→202 suites，覆盖率随新增测试变化）。按仓库
   `AGENTS.md` 收尾流程以 `python scripts/gen_status.py` 重新生成 `docs/STATUS.md`，并将
   `docs/STATUS.md` 补入 Allowed paths；其余契约项不变。
+- **修订 2（2026-12-25）**：rebase 到 main `b3c0798` 后全量 verify 为 1206 tests / 208 suites，
+  `verify_doc_truth.py` 报 README（badge、CI 段、复现段）与 `docs/TUNING_PLAN.md` 的测试数仍写
+  1199/207。按仓库「文档真值」门禁机械更新计数为 1206/208（biz-mock 184、gateway 945），
+  并将 `README.md`（仅测试数）与 `docs/TUNING_PLAN.md`（仅机械计数）补入 Allowed paths；其余契约项不变。
