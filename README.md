@@ -33,15 +33,29 @@
 
 ---
 
-> **Round 51–63 交付状态（2026-11-29）**：219–233 中已收口的票均已按票面签收（232 已于 2026-11-27
+> **当前交付状态（2026-12-27 核对，`main` @ `7d1a82f`，2026-12-26）**：round63/64 收口后，main 已依次并入：
+> B9-A 买家对话按账号隔离（PR #21）、B10-A 接管/释放回执如实反映通知是否送达（PR #22）、S-P1 票 246 主管运营视图「运营」与退款审批问题卡（PR #23/#24）、
+> B13-SP 工作台四项真值化（PR #25）、B14-SP 票 247（PR #27，[ADR 0092](docs/adr/0092-knowledge-publish-immediate.md)，知识修订发布即生效 / 新纪元完整快照重建）、
+> B15-SP 票 248（PR #29，[ADR 0093](docs/adr/0093-platform-onboarding-and-tenant-catalog.md)，平台入驻与租户目录单写源，新增 `/platform/` 入口）、
+> B17-SP 票 249（PR #31，[ADR 0094](docs/adr/0094-platform-console-audit-and-tenant-ui.md)，平台审计查询页与租户生命周期 UI；另 PR #32 Logback 测试时序修复、PR #33 ADR 指针同步）、
+> B19-SP 票 250（PR #35，issue #28 修复：快照只收录生效修订）、
+> B23-SP 票 251（PR #36，[ADR 0095](docs/adr/0095-aftercare-function-calling-proposal.md)，Aftercare 只读退款资格判断与提案链）、
+> B32-S2 本地实时演示页（PR #37）、AC-MEM-1（PR #38，2026-12-23，[ADR 0096](docs/adr/0096-aftercare-conversation-summary-memory.md)，会话摘要记忆）、
+> item 262 Aftercare 八页视觉对齐（PR #39）、AC-Copilot-1（PR #40，坐席 Copilot 推荐回复草稿、引用依据与三路径审计）、
+> AC-KB-1（PR #41，FAQ 批量上传、预览、发布新纪元、引用回溯与回滚）与
+> SEC-A1（PR #42，`7d1a82f`，Aftercare 退款审批 maker-checker 分离）；PR #34 为平台控制台冒烟复验（36/0）。
+> 当前读数：JVM **1206** tests / **208** suites、**95** 篇成文 ADR（0001–0096，0022 预留）——以
+> [`docs/STATUS.md`](docs/STATUS.md) 与 `git log` 为准。
+>
+> **Round 51–63 交付状态（2026-11-29，历史快照）**：219–233 中已收口的票均已按票面签收（232 已于 2026-11-27
 > 并入 main）；round63 第一波 234（U3）→ 235（U12 收窄）→ 236（R10）已全部签收合并，
 > 退款 10 次脊柱 10/10 PASS，第一波正式收口；完成线见
 > [ADR 0091](docs/adr/0091-internal-trial-hardening-program.md)。
 >
-> **AC-MEM-1（2026-12-22）**：Aftercare 会话摘要记忆（摘要 + 结构化槽位双轨、槽位冲突以业务查询为准、
+> **AC-MEM-1（2026-12-22；PR #38 已于 2026-12-23 合并）**：Aftercare 会话摘要记忆（摘要 + 结构化槽位双轨、槽位冲突以业务查询为准、
 > 长工具结果检查点、坐席查看/删除与审计）见 [ADR 0096](docs/adr/0096-aftercare-conversation-summary-memory.md)；
 > 评测集规格见 [plans/ac-mem-1-eval-set-spec.md](plans/ac-mem-1-eval-set-spec.md)，冻结契约见
-> [plans/ac-mem-1.md](plans/ac-mem-1.md)。PR 未经 Shing 批准不合并。
+> [plans/ac-mem-1.md](plans/ac-mem-1.md)。
 
 <a id="quick-glance" name="quick-glance"></a>
 
@@ -61,29 +75,29 @@
 
 ## 🖥️ 产品界面
 
-首页把产品入口收敛为两个：**买家服务**（按店铺进入）与**坐席工作台**，共用同一套网关、身份与数据面。工程调试入口不再与产品入口并列，降级为页尾折叠的「维护者工具 → 运行时观测台」，只在排障时展开。
+首页把产品入口收敛为两个：**买家服务**（按店铺进入）与**坐席工作台**，共用同一套网关、身份与数据面。运行时观测台、平台运营控制台（`/platform/`）与嵌入式客服 widget 不再与产品入口并列，降级为页尾折叠的「维护者工具」，只在排障时展开。
 
 <table>
 <tr>
-<td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="Aftercare 首页：买家服务与坐席工作台两个产品入口"></a><br/><sub><b>产品导航</b>：买家服务与坐席工作台两个产品入口；维护者工具折叠在页尾。</sub></td>
-<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、订单与工单侧栏、Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、可展开的 Agent Run 与「订单 / 工单」侧栏在同一工作区。</sub></td>
+<td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="Aftercare 首页：买家服务与坐席工作台两个产品入口"></a><br/><sub><b>产品导航</b>：买家服务与坐席工作台两个产品入口；维护者工具折叠在页尾（图示摄于 2026-12-07，首页入口收敛后的界面待重拍）。</sub></td>
+<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、订单与工单侧栏、Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、可展开的 Agent Run 与「订单 / 工单」侧栏在同一工作区（图示摄于 2026-12-07，界面已更新待重拍）。</sub></td>
 </tr>
 <tr>
-<td width="50%"><a href="docs/r44-workspace-queue-desktop.png"><img src="docs/r44-workspace-queue-desktop.png" width="100%" alt="Aftercare 坐席工作台：工单队列、优先级、退款审核与编排质量"></a><br/><sub><b>坐席工作台</b>：队列、优先级、退款审核、编排质量与买家原话。</sub></td>
-<td width="50%"><a href="docs/console.png"><img src="docs/console.png" width="100%" alt="Aftercare 维护者工具：运行时观测台的状态机时间线、故障注入、工具调用与工单队列"></a><br/><sub><b>运行时观测台</b>（维护者工具，折叠）：状态机时间线、故障注入、工具调用与工单队列。</sub></td>
+<td width="50%"><a href="docs/r44-workspace-queue-desktop.png"><img src="docs/r44-workspace-queue-desktop.png" width="100%" alt="Aftercare 坐席工作台：工单队列视图与按 capabilities 渲染的侧栏导航（工单队列、渠道会话、退款审核、知识飞轮、编排质量、渠道连接、运营、员工与坐席）"></a><br/><sub><b>坐席工作台</b>：截图是工单队列视图（优先级、买家原话、领取与结单）；侧栏按 capabilities 渲染 8 个导航视图——工单队列、渠道会话、退款审核、知识飞轮、编排质量、渠道连接、运营、员工与坐席，另有不进侧栏的邀请码「激活账号」页（`?view=activation`）。图示摄于 2026-12-07，侧栏新增「运营」「员工与坐席」后的界面待重拍。</sub></td>
+<td width="50%"><a href="docs/console.png"><img src="docs/console.png" width="100%" alt="Aftercare 维护者工具：运行时观测台的状态机时间线、故障注入、工具调用与工单队列"></a><br/><sub><b>运行时观测台</b>（维护者工具，折叠）：状态机时间线、故障注入、工具调用与工单队列（图示摄于 2026-12-08，待重拍）。</sub></td>
 </tr>
 </table>
 
-> 截图为本机演示栈实拍；店铺、订单与工单均为 seed 合成数据，不是真实平台条款。
+> 截图为本机演示栈实拍（演示数据口径：店铺、订单、工单与政策语料均为仓库 seed 合成/演示数据，非生产数据，不是真实平台条款）。图片摄于 2026-12-07/12-08；2026-12-08～12-15 的 5 项前端变更后 UI 已更新，本轮（2026-12-27）重拍因本机 Docker 引擎返回 500、演示栈无法启动而未完成，图片与图注待重拍后同步。
 
 <details>
 <summary>移动端适配（390px 视口）</summary>
 
 <table>
 <tr>
-<td width="33%"><a href="docs/r44-buyer-mobile.png"><img src="docs/r44-buyer-mobile.png" width="100%" alt="买家端移动版：问候、快捷问题与最近订单"></a><br/><sub>买家端</sub></td>
-<td width="33%"><a href="docs/ui-ux03-mobile.png"><img src="docs/ui-ux03-mobile.png" width="100%" alt="买家端移动版：工单详情与处理进度"></a><br/><sub>买家工单详情</sub></td>
-<td width="33%"><a href="docs/workspace-conversations-mobile.png"><img src="docs/workspace-conversations-mobile.png" width="100%" alt="坐席工作台移动版：渠道会话与接管"></a><br/><sub>坐席工作台</sub></td>
+<td width="33%"><a href="docs/r44-buyer-mobile.png"><img src="docs/r44-buyer-mobile.png" width="100%" alt="买家端移动版：问候、快捷问题与最近订单"></a><br/><sub>买家端（摄于 2026-12-07，待重拍）</sub></td>
+<td width="33%"><a href="docs/ui-ux03-mobile.png"><img src="docs/ui-ux03-mobile.png" width="100%" alt="买家端移动版：工单详情与处理进度"></a><br/><sub>买家工单详情（摄于 2026-12-07，待重拍）</sub></td>
+<td width="33%"><a href="docs/workspace-conversations-mobile.png"><img src="docs/workspace-conversations-mobile.png" width="100%" alt="坐席工作台移动版：渠道会话与接管"></a><br/><sub>坐席工作台（摄于 2026-12-07，待重拍）</sub></td>
 </tr>
 </table>
 
@@ -254,6 +268,7 @@ TTFT 在 2026-11-11 由 ADR 0085 裁定 A（精简 embedding sidecar 保 bge-m3�
 > 3. **极性实测词对**：同极性近义对「这个能退么」/「这个能退吗」余弦 **0.9980**，正常命中 L2——这是语义缓存该做的事；反义对「这个能退吗」/「这个不能退吗」余弦 **0.9799**，同样越过 0.95 阈值，但在复用前被守卫捕获（`shoppilot_cache_l2_polarity_blocked_total` +1）。
 > 4. **审批出站边界**：退款审核放行后，出站投递只认 webhook / email / 回执工单三类；**web 渠道不向买家浏览器推送任何东西**（买家只能在自己中心里查工单进度），所以录像停在放行那一刻，没有编「买家收到通知」那一帧。
 > 5. **守卫出场前提**：Ollama bge-m3 / Qdrant / ES 在跑，且 Redis 里的知识库纪元（`shoppilot:kb:epoch`）与库内 chunk 一致，否则检索恒空、守卫一次都不触发——这一步红不代表防线失效（验收脚本按「前置不成立」exit 3 处理）。
+> 6. **重拍状态**：两段 GIF 摄于 2026-12-07/12-08（旧版界面）；12-08～12-15 前端变更后，工作台退款审核与移动端 DOM 已更换，`scripts/capture-refund-hitl.mjs` 的选择器尚待随现行 DOM 更新；本轮（2026-12-27）因本机 Docker 引擎返回 500、演示栈无法启动，GIF 待重拍。
 
 <details>
 <summary>录屏抓帧与合成脚本（仓库内可复跑，自带断错）</summary>
@@ -338,9 +353,10 @@ start http://127.0.0.1:8082
 
 ### 服务接入端点（本地回环绑定）
 
-* **产品首页**：`http://127.0.0.1:8082/`（售后服务工作台：买家端 / 坐席控制台 / 工程调试入口；票 219 后工程入口折叠，含服务状态）
+* **产品首页**：`http://127.0.0.1:8082/`（售后服务工作台：买家服务（按店铺进入）/ 坐席工作台；运行时观测台、平台运营控制台与嵌入式客服 widget 折叠在页尾「维护者工具」，含服务状态）
 * **买家服务界面**：`http://127.0.0.1:8082/buyer/?store=T001`（对话主区 + 服务侧栏：我的订单、我的工单进度、服务范围，回答可展开“计划先行 + 执行轨迹”的 Agent Run；可用 T002 鲜果驿站、T003 云裳服饰、T004 云栖酒店）
-* **坐席控制台**：`http://127.0.0.1:8082/workspace/`（工单队列 / 退款审核 / 编排质量三视图；质量报表只读，坐席或管理员登录令牌即可读取；渠道连接与店铺管理为管理员专属，AGENT 返回 `role.denied` 403 且不登出——票 221 角色菜单按 `/me` 返回的 capabilities 渲染，不写进 JWT，每次按角色重算；所有者 2026-11-21 已书面签收）
+* **坐席控制台**：`http://127.0.0.1:8082/workspace/`（侧栏按 `/me` 返回的 capabilities 渲染 8 个导航视图：工作区「工单队列 / 渠道会话 / 退款审核」、知识与观测「知识飞轮 / 编排质量 / 渠道连接」、运营「运营 / 员工与坐席」；另有不进侧栏的一次性邀请码「激活账号」页 `?view=activation`，`WorkspaceView` 共 9 个取值。AGENT 具备前五项能力；运营、渠道连接与员工与坐席为管理员专属（`staff` 只在 `/auth/me` 对 ADMIN 投影），无权视图返回 `role.denied` 403 且不登出；编排质量与运营报表只读，坐席或管理员登录令牌即可读取质量报表——票 221 角色菜单按 `/me` 返回的 capabilities 渲染，不写进 JWT，每次按角色重算；所有者 2026-11-21 已书面签收）
+* **平台运营控制台**：`http://127.0.0.1:8082/platform/`（B15-SP / B17-SP：平台账号登录，租户生命周期与平台审计账本查询；入口位于首页折叠的维护者工具；平台令牌只保存在页面内存）
 * **运维调试台**：`http://127.0.0.1:8082/console.html`（别名 `/admin/debug`；静态页可读，写动作由 ops token / staff 令牌把门）
 * **网关 Metrics (Prometheus)**：`http://127.0.0.1:8082/actuator/prometheus`
 * **工单服务健康检查**：`http://127.0.0.1:8092/actuator/health`
@@ -497,7 +513,7 @@ slot_ask | fallback | duplicate_submit | rate_limited
 | 模型依赖 | dev / local / perf / demo / replay 五模式 | 数字归属清晰：吞吐类指标只算编排层，推理成本另开一条曲线（ADR 0001）；dev 口径下每请求多一跳情绪分类调用，token 成本随口径登记；replay 只守编排/提示词回归（ADR 0083） |
 | **身份与责任** | 自建轻量身份域（`users` 表 + BCrypt + 三角色），落在 biz-mock（ADR 0056、0058） | 退款放行是不可逆的资金动作，它的责任人曾经是一个请求头。现在登录换来的令牌带角色，工单动作与退款审核要 `AGENT`/`ADMIN`（或运维凭证），审计事件的 actor 带着「这个名字是否来自已验签令牌」一起落库。登录面 `/auth/login` `/auth/register` `/auth/me` 在网关，`/demo-login` 供演示；`/me` 返回按角色实时计算的 capabilities（BUYER 空 / AGENT 五项 / ADMIN 七项），不写进 JWT、每次重算，供前端菜单与 403 门禁共用；账号数据在 biz-mock。密码策略只做到演示口径：BCrypt cost 10、最短 8 位、无失败锁定、无 refresh token（ADR 0056 的非目标） |
 | **结果回流** | 工单结单 → `channel.outbound`（Redis Streams）→ 网关消费端投递（ADR 0059、0054） | 买家问 → 转人工落单 → 坐席处理若干分钟到若干小时 → **结论送回原渠道**：这是 program 主线的最后一格。**「送达」的定义是目标返回 2xx**，不是「发出去了」；至少一次投递所以消费端按 `event_id` 幂等；送不到落 `CHANNEL_RECEIPT` 工单而不是丢。email 不真发（无 SMTP 依赖），web 渠道不发出站 |
-| **三个前端入口** | `/` 运维调试台、`/workspace/` 坐席工作台、`/buyer/` 买家中心（两个 Vite+Vue3 工程 + 共享层 `frontend-shared`；产物入库、CI 逐字节校验） | 买家中心能登录、连续提问（对话流保留历史）、看**自己**的工单（买家号只从已验签身份取，同店另一买家的单一条都不出现）；坐席能看到转人工上下文（失败/升级说明）并填写结单结论（结论随结果回流送到买家）。票 219 后首页标题改为「售后服务工作台」并折叠工程入口，采用深墨色 / 翡翠基调、买家任务化首屏与坐席全高操作台，含 Markdown 安全渲染与 UI 等价断言；票 221 后菜单按 capabilities 分级渲染。三个入口的静态放行面由 `StaticEntryExemptionTest` 一次钉住（ADR 0057、0005、0070） |
+| **四个前端入口** | `/` 售后服务工作台入口（买家服务 / 坐席工作台导航 + 页尾折叠的维护者工具）、`/workspace/` 坐席工作台、`/buyer/` 买家中心、`/platform/` 平台运营控制台（B15-SP / B17-SP，无构建静态 ES module；买家与坐席两个 Vite+Vue3 工程 + 共享层 `frontend-shared`；Vite 产物入库、CI 逐字节校验） | 买家中心能登录、连续提问（对话流保留历史）、看**自己**的工单（买家号只从已验签身份取，同店另一买家的单一条都不出现）；坐席能看到转人工上下文（失败/升级说明）并填写结单结论（结论随结果回流送到买家）。票 219 后首页标题改为「售后服务工作台」并折叠维护者工具，采用深墨色 / 翡翠基调、买家任务化首屏与坐席全高操作台，含 Markdown 安全渲染与 UI 等价断言；票 221 后菜单按 capabilities 分级渲染。四个入口的静态放行面由 `StaticEntryExemptionTest` 一次钉住（`/` `/workspace/` `/buyer/` `/platform/`，另含 `/widget/`、`/console.html` 与 `/admin/debug`；ADR 0057、0005、0070、0093、0094） |
 
 </details>
 
