@@ -33,15 +33,29 @@
 
 ---
 
-> **Round 51–63 交付状态（2026-11-29）**：219–233 中已收口的票均已按票面签收（232 已于 2026-11-27
+> **当前交付状态（2026-12-27 核对，`main` @ `7d1a82f`，2026-12-26）**：round63/64 收口后，main 已依次并入：
+> B9-A 买家对话按账号隔离（PR #21）、B10-A 接管/释放回执如实反映通知是否送达（PR #22）、S-P1 票 246 主管运营视图「运营」与退款审批问题卡（PR #23/#24）、
+> B13-SP 工作台四项真值化（PR #25）、B14-SP 票 247（PR #27，[ADR 0092](docs/adr/0092-knowledge-publish-immediate.md)，知识修订发布即生效 / 新纪元完整快照重建）、
+> B15-SP 票 248（PR #29，[ADR 0093](docs/adr/0093-platform-onboarding-and-tenant-catalog.md)，平台入驻与租户目录单写源，新增 `/platform/` 入口）、
+> B17-SP 票 249（PR #31，[ADR 0094](docs/adr/0094-platform-console-audit-and-tenant-ui.md)，平台审计查询页与租户生命周期 UI；另 PR #32 Logback 测试时序修复、PR #33 ADR 指针同步）、
+> B19-SP 票 250（PR #35，issue #28 修复：快照只收录生效修订）、
+> B23-SP 票 251（PR #36，[ADR 0095](docs/adr/0095-aftercare-function-calling-proposal.md)，Aftercare 只读退款资格判断与提案链）、
+> B32-S2 本地实时演示页（PR #37）、AC-MEM-1（PR #38，2026-12-23，[ADR 0096](docs/adr/0096-aftercare-conversation-summary-memory.md)，会话摘要记忆）、
+> item 262 Aftercare 八页视觉对齐（PR #39）、AC-Copilot-1（PR #40，坐席 Copilot 推荐回复草稿、引用依据与三路径审计）、
+> AC-KB-1（PR #41，FAQ 批量上传、预览、发布新纪元、引用回溯与回滚）与
+> SEC-A1（PR #42，`7d1a82f`，Aftercare 退款审批 maker-checker 分离）；PR #34 为平台控制台冒烟复验（36/0）。
+> 当前读数：JVM **1206** tests / **208** suites、**95** 篇成文 ADR（0001–0096，0022 预留）——以
+> [`docs/STATUS.md`](docs/STATUS.md) 与 `git log` 为准。
+>
+> **Round 51–63 交付状态（2026-11-29，历史快照）**：219–233 中已收口的票均已按票面签收（232 已于 2026-11-27
 > 并入 main）；round63 第一波 234（U3）→ 235（U12 收窄）→ 236（R10）已全部签收合并，
 > 退款 10 次脊柱 10/10 PASS，第一波正式收口；完成线见
 > [ADR 0091](docs/adr/0091-internal-trial-hardening-program.md)。
 >
-> **AC-MEM-1（2026-12-22）**：Aftercare 会话摘要记忆（摘要 + 结构化槽位双轨、槽位冲突以业务查询为准、
+> **AC-MEM-1（2026-12-22；PR #38 已于 2026-12-23 合并）**：Aftercare 会话摘要记忆（摘要 + 结构化槽位双轨、槽位冲突以业务查询为准、
 > 长工具结果检查点、坐席查看/删除与审计）见 [ADR 0096](docs/adr/0096-aftercare-conversation-summary-memory.md)；
 > 评测集规格见 [plans/ac-mem-1-eval-set-spec.md](plans/ac-mem-1-eval-set-spec.md)，冻结契约见
-> [plans/ac-mem-1.md](plans/ac-mem-1.md)。PR 未经 Shing 批准不合并。
+> [plans/ac-mem-1.md](plans/ac-mem-1.md)。
 
 <a id="quick-glance" name="quick-glance"></a>
 
@@ -61,29 +75,29 @@
 
 ## 🖥️ 产品界面
 
-首页把产品入口收敛为两个：**买家服务**（按店铺进入）与**坐席工作台**，共用同一套网关、身份与数据面。工程调试入口不再与产品入口并列，降级为页尾折叠的「维护者工具 → 运行时观测台」，只在排障时展开。
+首页把产品入口收敛为两个：**买家服务**（按店铺进入）与**坐席工作台**，共用同一套网关、身份与数据面。运行时观测台、平台运营控制台（`/platform/`）与嵌入式客服 widget 不再与产品入口并列，降级为页尾折叠的「维护者工具」，只在排障时展开。
 
 <table>
 <tr>
-<td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="Aftercare 首页：买家服务与坐席工作台两个产品入口"></a><br/><sub><b>产品导航</b>：买家服务与坐席工作台两个产品入口；维护者工具折叠在页尾。</sub></td>
-<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、订单与工单侧栏、Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、可展开的 Agent Run 与「订单 / 工单」侧栏在同一工作区。</sub></td>
+<td width="50%"><a href="docs/r44-index-desktop.png"><img src="docs/r44-index-desktop.png" width="100%" alt="Aftercare 首页：买家服务与坐席工作台两个产品入口"></a><br/><sub><b>产品导航</b>：买家服务与坐席工作台两个产品入口；维护者工具折叠在页尾（图示摄于 2026-12-07，首页入口收敛后的界面待重拍）。</sub></td>
+<td width="50%"><a href="docs/buyer-agent-run.png"><img src="docs/buyer-agent-run.png" width="100%" alt="Aftercare 买家端：对话、订单与工单侧栏、Agent Run 执行轨迹"></a><br/><sub><b>买家端</b>：对话、可展开的 Agent Run 与「订单 / 工单」侧栏在同一工作区（图示摄于 2026-12-07，界面已更新待重拍）。</sub></td>
 </tr>
 <tr>
-<td width="50%"><a href="docs/r44-workspace-queue-desktop.png"><img src="docs/r44-workspace-queue-desktop.png" width="100%" alt="Aftercare 坐席工作台：工单队列、优先级、退款审核与编排质量"></a><br/><sub><b>坐席工作台</b>：队列、优先级、退款审核、编排质量与买家原话。</sub></td>
-<td width="50%"><a href="docs/console.png"><img src="docs/console.png" width="100%" alt="Aftercare 维护者工具：运行时观测台的状态机时间线、故障注入、工具调用与工单队列"></a><br/><sub><b>运行时观测台</b>（维护者工具，折叠）：状态机时间线、故障注入、工具调用与工单队列。</sub></td>
+<td width="50%"><a href="docs/r44-workspace-queue-desktop.png"><img src="docs/r44-workspace-queue-desktop.png" width="100%" alt="Aftercare 坐席工作台：工单队列视图与按 capabilities 渲染的侧栏导航（工单队列、渠道会话、退款审核、知识飞轮、编排质量、渠道连接、运营、员工与坐席）"></a><br/><sub><b>坐席工作台</b>：截图是工单队列视图（优先级、买家原话、领取与结单）；侧栏按 capabilities 渲染 8 个导航视图——工单队列、渠道会话、退款审核、知识飞轮、编排质量、渠道连接、运营、员工与坐席，另有不进侧栏的邀请码「激活账号」页（`?view=activation`）。图示摄于 2026-12-07，侧栏新增「运营」「员工与坐席」后的界面待重拍。</sub></td>
+<td width="50%"><a href="docs/console.png"><img src="docs/console.png" width="100%" alt="Aftercare 维护者工具：运行时观测台的状态机时间线、故障注入、工具调用与工单队列"></a><br/><sub><b>运行时观测台</b>（维护者工具，折叠）：状态机时间线、故障注入、工具调用与工单队列（图示摄于 2026-12-08，待重拍）。</sub></td>
 </tr>
 </table>
 
-> 截图为本机演示栈实拍；店铺、订单与工单均为 seed 合成数据，不是真实平台条款。
+> 截图为本机演示栈实拍（演示数据口径：店铺、订单、工单与政策语料均为仓库 seed 合成/演示数据，非生产数据，不是真实平台条款）。图片摄于 2026-12-07/12-08；2026-12-08～12-15 的 5 项前端变更后 UI 已更新，本轮（2026-12-27）重拍因本机 Docker 引擎返回 500、演示栈无法启动而未完成，图片与图注待重拍后同步。
 
 <details>
 <summary>移动端适配（390px 视口）</summary>
 
 <table>
 <tr>
-<td width="33%"><a href="docs/r44-buyer-mobile.png"><img src="docs/r44-buyer-mobile.png" width="100%" alt="买家端移动版：问候、快捷问题与最近订单"></a><br/><sub>买家端</sub></td>
-<td width="33%"><a href="docs/ui-ux03-mobile.png"><img src="docs/ui-ux03-mobile.png" width="100%" alt="买家端移动版：工单详情与处理进度"></a><br/><sub>买家工单详情</sub></td>
-<td width="33%"><a href="docs/workspace-conversations-mobile.png"><img src="docs/workspace-conversations-mobile.png" width="100%" alt="坐席工作台移动版：渠道会话与接管"></a><br/><sub>坐席工作台</sub></td>
+<td width="33%"><a href="docs/r44-buyer-mobile.png"><img src="docs/r44-buyer-mobile.png" width="100%" alt="买家端移动版：问候、快捷问题与最近订单"></a><br/><sub>买家端（摄于 2026-12-07，待重拍）</sub></td>
+<td width="33%"><a href="docs/ui-ux03-mobile.png"><img src="docs/ui-ux03-mobile.png" width="100%" alt="买家端移动版：工单详情与处理进度"></a><br/><sub>买家工单详情（摄于 2026-12-07，待重拍）</sub></td>
+<td width="33%"><a href="docs/workspace-conversations-mobile.png"><img src="docs/workspace-conversations-mobile.png" width="100%" alt="坐席工作台移动版：渠道会话与接管"></a><br/><sub>坐席工作台（摄于 2026-12-07，待重拍）</sub></td>
 </tr>
 </table>
 
@@ -201,7 +215,7 @@ flowchart TD
 ### 4. 虚拟线程原生并发调度 (Project Loom)
 
 * **摒弃 Reactive/WebFlux 复杂度**：保留直观易调试的 Spring MVC 同步编程心智，底层全面基于 **Java 21 Virtual Threads** 承载高并发网络 I/O。
-* **实测收益**：压测对照组（同模型同并发，仅关闭 `spring.threads.virtual.enabled`）显示 400 / 800 并发吞吐 **+64% / +65%**；100 / 200 并发无排队时反而 **-3%**——低并发负收益与高并发收益一并照登，不挑好看的说。
+* **实测收益**：压测对照组（同模型同并发，仅关闭 `spring.threads.virtual.enabled`；`ladder-l1-perf-20260908-231233-final.csv` 对 `ladder-l1-perf,no-virtual-20260909-011351-novirtual.csv`，与 `docs/STATUS.md` 一致）显示 400 / 800 并发吞吐 **+61% / +65%**；100 / 200 并发无排队时反而 **-5% / -3%**——低并发负收益与高并发收益一并照登，不挑好看的说。
 
 ---
 
@@ -254,6 +268,7 @@ TTFT 在 2026-11-11 由 ADR 0085 裁定 A（精简 embedding sidecar 保 bge-m3�
 > 3. **极性实测词对**：同极性近义对「这个能退么」/「这个能退吗」余弦 **0.9980**，正常命中 L2——这是语义缓存该做的事；反义对「这个能退吗」/「这个不能退吗」余弦 **0.9799**，同样越过 0.95 阈值，但在复用前被守卫捕获（`shoppilot_cache_l2_polarity_blocked_total` +1）。
 > 4. **审批出站边界**：退款审核放行后，出站投递只认 webhook / email / 回执工单三类；**web 渠道不向买家浏览器推送任何东西**（买家只能在自己中心里查工单进度），所以录像停在放行那一刻，没有编「买家收到通知」那一帧。
 > 5. **守卫出场前提**：Ollama bge-m3 / Qdrant / ES 在跑，且 Redis 里的知识库纪元（`shoppilot:kb:epoch`）与库内 chunk 一致，否则检索恒空、守卫一次都不触发——这一步红不代表防线失效（验收脚本按「前置不成立」exit 3 处理）。
+> 6. **重拍状态**：两段 GIF 摄于 2026-12-07/12-08（旧版界面）；12-08～12-15 前端变更后，工作台退款审核与移动端 DOM 已更换，`scripts/capture-refund-hitl.mjs` 的选择器尚待随现行 DOM 更新；本轮（2026-12-27）因本机 Docker 引擎返回 500、演示栈无法启动，GIF 待重拍。
 
 <details>
 <summary>录屏抓帧与合成脚本（仓库内可复跑，自带断错）</summary>
@@ -338,9 +353,10 @@ start http://127.0.0.1:8082
 
 ### 服务接入端点（本地回环绑定）
 
-* **产品首页**：`http://127.0.0.1:8082/`（售后服务工作台：买家端 / 坐席控制台 / 工程调试入口；票 219 后工程入口折叠，含服务状态）
+* **产品首页**：`http://127.0.0.1:8082/`（售后服务工作台：买家服务（按店铺进入）/ 坐席工作台；运行时观测台、平台运营控制台与嵌入式客服 widget 折叠在页尾「维护者工具」，含服务状态）
 * **买家服务界面**：`http://127.0.0.1:8082/buyer/?store=T001`（对话主区 + 服务侧栏：我的订单、我的工单进度、服务范围，回答可展开“计划先行 + 执行轨迹”的 Agent Run；可用 T002 鲜果驿站、T003 云裳服饰、T004 云栖酒店）
-* **坐席控制台**：`http://127.0.0.1:8082/workspace/`（工单队列 / 退款审核 / 编排质量三视图；质量报表只读，坐席或管理员登录令牌即可读取；渠道连接与店铺管理为管理员专属，AGENT 返回 `role.denied` 403 且不登出——票 221 角色菜单按 `/me` 返回的 capabilities 渲染，不写进 JWT，每次按角色重算；所有者 2026-11-21 已书面签收）
+* **坐席控制台**：`http://127.0.0.1:8082/workspace/`（侧栏按 `/me` 返回的 capabilities 渲染 8 个导航视图：工作区「工单队列 / 渠道会话 / 退款审核」、知识与观测「知识飞轮 / 编排质量 / 渠道连接」、运营「运营 / 员工与坐席」；另有不进侧栏的一次性邀请码「激活账号」页 `?view=activation`，`WorkspaceView` 共 9 个取值。AGENT 具备前五项能力；运营、渠道连接与员工与坐席为管理员专属（`staff` 只在 `/auth/me` 对 ADMIN 投影），无权视图返回 `role.denied` 403 且不登出；编排质量与运营报表只读，坐席或管理员登录令牌即可读取质量报表——票 221 角色菜单按 `/me` 返回的 capabilities 渲染，不写进 JWT，每次按角色重算；所有者 2026-11-21 已书面签收）
+* **平台运营控制台**：`http://127.0.0.1:8082/platform/`（B15-SP / B17-SP：平台账号登录，租户生命周期与平台审计账本查询；入口位于首页折叠的维护者工具；平台令牌只保存在页面内存）
 * **运维调试台**：`http://127.0.0.1:8082/console.html`（别名 `/admin/debug`；静态页可读，写动作由 ops token / staff 令牌把门）
 * **网关 Metrics (Prometheus)**：`http://127.0.0.1:8082/actuator/prometheus`
 * **工单服务健康检查**：`http://127.0.0.1:8092/actuator/health`
@@ -486,7 +502,7 @@ slot_ask | fallback | duplicate_submit | rate_limited
 
 | 层 | 选型 | 为什么是它 |
 | --- | --- | --- |
-| 网关与编排 | Java 21 + Spring Boot 3.3.5 | 虚拟线程让"每个请求一路阻塞式 HTTP"在 IO 密集下不再吃线程池（实测 400/800 并发 +64%/+65%，低并发 -3%） |
+| 网关与编排 | Java 21 + Spring Boot 3.3.5 | 虚拟线程让"每个请求一路阻塞式 HTTP"在 IO 密集下不再吃线程池（实测 400/800 并发 +61%/+65%，低并发 -5%/-3%） |
 | 意图与工具 | 自研 10 状态机 + Function Calling | 三级级联判定（规则 / 质心 / 模型），工具循环硬上限 4 轮、读工具失败一次反思重试（ADR 0069 覆盖 ADR 0008/0036 的数字，原文一字未改），计划为 ≤4 步有序步骤且前序依赖走白名单表达式（ADR 0036）；编排层不引入 Spring AI / LangChain4j，只留 `LlmClient` 一条 provider 缝（ADR 0032） |
 | 情绪与风格 | 词典优先 + LLM 兜底；档位映射表 | 词典层 0 token 定案高情绪并在意图判定前转人工（ADR 0034）；风格是"基座 + 注入段"的提示词拼装，不做回答二次改写（ADR 0038）；两份提示词都外置为版本文件、启动期 fail-fast（ADR 0037） |
 | 入站渠道 | ChannelAdapter 契约（web / app / miniapp / webhook / email） | 渠道只是入站标签：不进缓存键、不参与身份推导、会话归属仍是「店铺 + 买家」；email 无实时回包通道，结果以回执工单交付（ADR 0035） |
@@ -497,7 +513,7 @@ slot_ask | fallback | duplicate_submit | rate_limited
 | 模型依赖 | dev / local / perf / demo / replay 五模式 | 数字归属清晰：吞吐类指标只算编排层，推理成本另开一条曲线（ADR 0001）；dev 口径下每请求多一跳情绪分类调用，token 成本随口径登记；replay 只守编排/提示词回归（ADR 0083） |
 | **身份与责任** | 自建轻量身份域（`users` 表 + BCrypt + 三角色），落在 biz-mock（ADR 0056、0058） | 退款放行是不可逆的资金动作，它的责任人曾经是一个请求头。现在登录换来的令牌带角色，工单动作与退款审核要 `AGENT`/`ADMIN`（或运维凭证），审计事件的 actor 带着「这个名字是否来自已验签令牌」一起落库。登录面 `/auth/login` `/auth/register` `/auth/me` 在网关，`/demo-login` 供演示；`/me` 返回按角色实时计算的 capabilities（BUYER 空 / AGENT 五项 / ADMIN 七项），不写进 JWT、每次重算，供前端菜单与 403 门禁共用；账号数据在 biz-mock。密码策略只做到演示口径：BCrypt cost 10、最短 8 位、无失败锁定、无 refresh token（ADR 0056 的非目标） |
 | **结果回流** | 工单结单 → `channel.outbound`（Redis Streams）→ 网关消费端投递（ADR 0059、0054） | 买家问 → 转人工落单 → 坐席处理若干分钟到若干小时 → **结论送回原渠道**：这是 program 主线的最后一格。**「送达」的定义是目标返回 2xx**，不是「发出去了」；至少一次投递所以消费端按 `event_id` 幂等；送不到落 `CHANNEL_RECEIPT` 工单而不是丢。email 不真发（无 SMTP 依赖），web 渠道不发出站 |
-| **三个前端入口** | `/` 运维调试台、`/workspace/` 坐席工作台、`/buyer/` 买家中心（两个 Vite+Vue3 工程 + 共享层 `frontend-shared`；产物入库、CI 逐字节校验） | 买家中心能登录、连续提问（对话流保留历史）、看**自己**的工单（买家号只从已验签身份取，同店另一买家的单一条都不出现）；坐席能看到转人工上下文（失败/升级说明）并填写结单结论（结论随结果回流送到买家）。票 219 后首页标题改为「售后服务工作台」并折叠工程入口，采用深墨色 / 翡翠基调、买家任务化首屏与坐席全高操作台，含 Markdown 安全渲染与 UI 等价断言；票 221 后菜单按 capabilities 分级渲染。三个入口的静态放行面由 `StaticEntryExemptionTest` 一次钉住（ADR 0057、0005、0070） |
+| **四个前端入口** | `/` 售后服务工作台入口（买家服务 / 坐席工作台导航 + 页尾折叠的维护者工具）、`/workspace/` 坐席工作台、`/buyer/` 买家中心、`/platform/` 平台运营控制台（B15-SP / B17-SP，无构建静态 ES module；买家与坐席两个 Vite+Vue3 工程 + 共享层 `frontend-shared`；Vite 产物入库、CI 逐字节校验） | 买家中心能登录、连续提问（对话流保留历史）、看**自己**的工单（买家号只从已验签身份取，同店另一买家的单一条都不出现）；坐席能看到转人工上下文（失败/升级说明）并填写结单结论（结论随结果回流送到买家）。票 219 后首页标题改为「售后服务工作台」并折叠维护者工具，采用深墨色 / 翡翠基调、买家任务化首屏与坐席全高操作台，含 Markdown 安全渲染与 UI 等价断言；票 221 后菜单按 capabilities 分级渲染。四个入口的静态放行面由 `StaticEntryExemptionTest` 一次钉住（`/` `/workspace/` `/buyer/` `/platform/`，另含 `/widget/`、`/console.html` 与 `/admin/debug`；ADR 0057、0005、0070、0093、0094） |
 
 </details>
 
@@ -517,7 +533,7 @@ slot_ask | fallback | duplicate_submit | rate_limited
 | 未命中 TTFT 的归因 | 报出谁花的 | 修前：服务端 TTFT 均值 725 ms = Mock 首字下限 300 + 本机单条新问句向量化 311 + 稠密检索 4.8 + 词法检索 5.8 + **编排余量 104 ms** → **修后（sidecar）416.9 = 300 + 向量化 30.1 + 稠密 7.4 + 词法 41.6 + 编排 77.4 ms（Verifier 读数；实现方 472.7 同口径）** | 单连接串行；修前 311 是探针口径的历史读数，round19 起服务端有 `shoppilot_embedding_latency_seconds{result=remote}`，两口径不可直接相减比较；修后 sidecar 段为该计时器实测 | `ttft-attribution-20260909-151609-1conn.csv`（修前）、`ttft-attribution-20261111-081438-sidecar-1conn.csv`、`ttft-attribution-20261111-083752-1conn.csv`（修后）、`probe_embedding_latency.py` |
 | 吞吐极限 | ≥1200 QPS 且错误率<0.1% | **达成（复测口径）**：**1468 QPS**@800、**1351 QPS**@1200，0 失败（轻量发压器）；**历史 Locust 同机读数 1013@800 / 1141@400 保留** | `qps_scope=chat-only`。2026-11-05 同网关同时段只换发压器：Locust 800 并发 1015.21 vs 轻量 1468.44，差额定位到客户端先饱和（4 个 gevent 进程与网关抢同一台 16 核机）；本机同租，独立发压节点复核待做 | `ladder-mix80-async-perf-20261105.csv`、`ladder-mix80-perf-20261105-184459.csv`、`ladder-l1-…-final.csv` |
 | L2 路径吞吐 | 报天花板与归因 | **23.8-64.8 QPS**（每请求真打 bge-m3）vs 同档 845-1141 QPS（有进程内向量缓存），同并发差 **18-36 倍** | profile `perf,no-embedding-cache`；生产侧解法见 ADR 0011：embedding 拆独立批处理服务 + 向量缓存命中率当一等指标 | `ladder-l2-perf,no-embedding-cache-20260909-133010-l2emb.csv` |
-| 虚拟线程收益 | 开关两组 | 400 并发 **+64%**、800 并发 **+65%**；100 并发 -3%、200 并发 -3% | 同模型同并发，只关 `spring.threads.virtual.enabled` + 200 平台线程池 | `ladder-l1-perf,no-virtual-20260909-011351-novirtual.csv` |
+| 虚拟线程收益 | 开关两组 | 400 并发 **+61%**、800 并发 **+65%**；100 并发 -5%、200 并发 -3% | 同模型同并发，只关 `spring.threads.virtual.enabled` + 200 平台线程池 | `ladder-l1-perf-20260908-231233-final.csv` 对 `ladder-l1-perf,no-virtual-20260909-011351-novirtual.csv` |
 | Token 节约率 | 关缓存基线对比 | **62.4%**（1096.8 → 412.3 token/请求）；拆开：穿透合并单独省 50.3%，缓存再省 24.4% | perf 模式 `shoppilot_llm_tokens_total` 差值/请求数，三档只差防线开关；token 由 Mock 按模板估算 | `ladder-l1-perf,nocache,nosf-…` 等三份 |
 | 工具调用准确率 | 分意图选对工具与填对参数各 ≥95% | **未达成**：dev（DashScope `qwen-plus`，180 条，2026-11-06 全量复跑，票 168 之后）**179/180 = 99.4%**、填对参数 100%（可比口径）；POLICY×5 + ESCALATE + UNKNOWN 全 100%，退款红点 ACT-RFD-13 **转绿**（ACTION_REFUND 18/18）。唯一红点 **ACT-ORD-14**（“签收吗？没签收的话我要退款”）：模型判 ACTION_REFUND 后不发读工具直接拒答，探针 12/12 口语变体调 `queryLogistics`、0/5 gold 原句不调——qwen-plus 服务端行为漂移（2026-10-27 同句通过）。local `qwen2.5:3b` 166/180 = 92.2% | 180 条人工校对用例（10 意图 × 18）；gold 与 `judge()` 未动；ACT-ORD-14 不放开合格答案集（对偶不成立，ADR 0021 门槛） | `tool-eval-20261105-235636-dev-r209-rerun-*`、`tool-eval-20261106-00*-dev-r209-fix*` |
 | 语义缓存阈值 | 0.85-0.99 扫描 + 反义对不互命中 | 0.95 工作点**召回实测 0**；同桶反义最大余弦 **0.9682**，由极性守卫兜 | 118 组对抗对，向量层与系统层分开报 | `docs/threshold-calibration.md`、`docs/threshold-sweep.csv` |
@@ -568,7 +584,7 @@ PLAN 的承诺项里有四条本来就没有阈值（只要出数据、出归因
 | 大促吞吐 | ≥1200 QPS 且错误率 <0.1% | **达成（复测口径）**：**1468 QPS@800 / 1351 QPS@1200**，0 失败；历史 Locust 1013@800 / 1141@400 保留为同机发压记录，差额由 2026-11-05 同日对照定位到发压器先饱和；独立发压节点复核待做 |
 | L2 路径定性 | 报出天花板并归因 | **达成**：23.76 / 38.10 / 64.82 QPS @ 100/200/400（每请求真打 bge-m3）vs 同档 845 / 1124 / 1141 QPS，差 18-36 倍，归因到远程向量化调用次数≈非命中请求数 |
 | 向量服务停用的代价 | 报降级曲线并归因 | **达成**：冷缓存 136 / 265 / 482 QPS（对照组 296 / 580 / 976），纯缓存拦截率归 0、总拦截靠穿透合并撑在 21.8%-37.4%；错误率 0 |
-| 虚拟线程收益 | 开关两组数据 | **达成**：400/800 并发 +64%/+65%，100/200 并发 -3%/-3%，低并发档负收益照登 |
+| 虚拟线程收益 | 开关两组数据 | **达成**：400/800 并发 +61%/+65%，100/200 并发 -5%/-3%，低并发档负收益照登 |
 | Token 节约率 | 关缓存基线对比 | **达成**：62.4%（1096.8 → 412.3 token/请求），三档只差防线开关，perf 模式估算口径注明 |
 | 实测数字诚实 | 表旁标口径与来源文件 | **达成**：上表每行都有口径列与 `loadtest/results/`、`eval/results/`、`docs/` 下的具体产物 |
 | 可复现性 | 新机器一条命令起栈跑通演示 | **从 GitHub 克隆那份达成（10 分钟预算内）、异机未验**：`scripts/clean_clone_check.ps1` 默认从 `origin` 克隆到空目录、在空数据卷上照 README 起栈、逐条断言三条演示的预期输出，端到端 205 s（预算 600 s） |
@@ -649,7 +665,7 @@ PLAN 的承诺项里有四条本来就没有阈值（只要出数据、出归因
 
 1. **任务书写的 80% 拦截率，我实测 74%。** 矛盾在于任务书把"语义缓存"当成主力，而实测表明主力是 L1 精确哈希与穿透合并：0.95 工作点上向量语义缓存的召回是 0，同意图改写对的最大余弦只有 0.9435。当时的决策是不改口径、不改阈值，把防线拆开报（总拦截率 / 准入内命中率两列都在），同时给同桶反义补一个词法极性守卫（ADR 0016），因为 0.9682 那一对确实越过了 0.95。数字：74%（L1 主导）/ 78%（80% 热点口径）/ 命中路径 P99 22 ms 且模型调用增量为 0。2026-11-06 所有者按 ADR 0030 第 4 条的触发条件显式裁决：判据改为准入内命中率（ADR 0084）——拆开报的那两列正是裁决的直接依据。
 2. **一次踩坑：拦截率突然从 78% 掉到 0。** 定位下来是冷缓存雪崩：每个未命中请求都自己去打远程 embedding，8 分钟里打了 35264 次且全部失败。我加了两层——进程内向量 LRU、同问句穿透合并（等待者拿完整结果，不做 token 流广播），并把降级路径改成"检索引擎失败**不算**零命中"，否则一次抖动会被写成 60 秒负标记，自己把服务关成不可用。数字：远程向量化 35264 → 18 次，拦截率 0 → 77.6%。
-3. **业务闭环的时延预算比"聪明的 Agent"重要。** 10 状态显式枚举 + 工具循环硬上限 4 轮 + 缺槽位最多追问一次，超预算一律转人工并落**可查工单**（不是日志里一行字）。数字：业务办理链路 12/12 断言通过；50 并发同幂等 token 只产生 1 条退款；虚拟线程在 400-800 并发吞吐 +64~65%（低并发 -3% 照登）。
+3. **业务闭环的时延预算比"聪明的 Agent"重要。** 10 状态显式枚举 + 工具循环硬上限 4 轮 + 缺槽位最多追问一次，超预算一律转人工并落**可查工单**（不是日志里一行字）。数字：业务办理链路 12/12 断言通过；50 并发同幂等 token 只产生 1 条退款；虚拟线程在 400-800 并发吞吐 +61~65%（低并发 -5%/-3% 照登）。
 
 </details>
 
