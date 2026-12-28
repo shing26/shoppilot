@@ -1,5 +1,7 @@
 {
   "headSha": "e238adb217c6e3d5ac885f60c6fa3ce8a7154105",
+  "gitStatusShort": [],
+  "headNote": "headSha 是演示实测时 clean 工作树的代码提交（e238adb217c6e3d5ac885f60c6fa3ce8a7154105）；后续 docs/evidence 提交（9dc9564733ad7ba06561d46eeab5b87d1ded9065 与本次中文编码修复提交）只修改 eval/results/aftercare-p0-demo/** 与 docs/EVIDENCE.md，代码树与 headSha 一致；参见 AC-KB-1 先例 83e869b。",
   "generatedAt": "2026-12-28T08:58:49.250Z",
   "mode": "demo",
   "requested_mode": "demo",
