@@ -146,6 +146,7 @@ jobs:
           python3 scripts/check_coverage.py
           python3 scripts/gen_status.py --check
           python3 scripts/verify_doc_truth.py
+          python3 scripts/verify_aftercare_p0_demo.py -v
           python3 scripts/bootstrap_env.py --render /tmp/shoppilot-ci.env
           docker compose --env-file /tmp/shoppilot-ci.env --profile full config --quiet
 

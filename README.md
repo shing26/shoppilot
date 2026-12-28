@@ -9,7 +9,7 @@
 
 <p>
 <a href="https://github.com/shing26/shoppilot/actions/workflows/ci-subset.yml"><img src="https://github.com/shing26/shoppilot/actions/workflows/ci-subset.yml/badge.svg" alt="CI"></a>
-<a href="#eval-gates"><img src="https://img.shields.io/badge/JVM%20Tests-1206-informational?logo=apache-maven&amp;logoColor=white" alt="JVM Tests"></a>
+<a href="#eval-gates"><img src="https://img.shields.io/badge/JVM%20Tests-1214-informational?logo=apache-maven&amp;logoColor=white" alt="JVM Tests"></a>
 <a href="docs/adr/"><img src="https://img.shields.io/badge/Architecture-95%20ADRs-blueviolet" alt="ADRs"></a>
 <a href="https://openjdk.org/projects/loom/"><img src="https://img.shields.io/badge/Java-21%20Loom-ED8B00?logo=openjdk&amp;logoColor=white" alt="Java 21 Loom"></a>
 <a href="https://spring.io/projects/spring-boot"><img src="https://img.shields.io/badge/Spring%20Boot-3.3.5-6DB33F?logo=springboot&amp;logoColor=white" alt="Spring Boot 3.3.5"></a>
@@ -57,11 +57,27 @@
 > 评测集规格见 [plans/ac-mem-1-eval-set-spec.md](plans/ac-mem-1-eval-set-spec.md)，冻结契约见
 > [plans/ac-mem-1.md](plans/ac-mem-1.md)。
 
+<a id="aftercare-p0-demo" name="aftercare-p0-demo"></a>
+
+## 🚀 90 秒演示（Aftercare-P0）
+
+一条命令拉起回环全栈并跑完退款审批主场景（默认 `demo` 档，无需真实模型或任何 API key）：
+
+```powershell
+python scripts/aftercare_p0_demo.py --up
+```
+
+- **默认 `demo` 安全**：不构造 OpenAI/Ollama 真实模型客户端，不向外部模型、飞书或 webhook 发起任何请求；缺省/占位凭据直接 fail-fast。
+- **真实模型开关**：`--mode dev` 需要 `.env` 中非空、非占位的 `SHOPPILOT_LLM_API_KEY`（缺/占位时启动前 exit 2，不启栈）；`--mode local` 走本机 Ollama `qwen2.5:3b`，不联网、不回落 `dev`。
+- **前置**：Docker Compose、Python 3.11+、Ollama `bge-m3`（或设置 `SHOPPILOT_EMBEDDING_SIDECAR_URL` 复用 sidecar）。
+- **90 秒主场景**：复位合成演示单 → buyer/agent 登录 → 买家聊天「订单 90001 我要申请退款，商品有质量问题」触发 `applyRefund`（停在 `PENDING_APPROVAL`）→ 坐席在待审队列看到 90001 `PENDING_REVIEW` → 坐席 `APPROVE` 迁移到 `PROCESSING` → 审计出现已认证坐席的 `REFUND_APPROVED` → 买家读回 `refundReview=RELEASED`、`payoutBoundary=PAYMENT_CHANNEL`。**合成数据 / 不真退款 / 不发邮件 / 不连外部模型**。
+- **证据**：[`eval/results/aftercare-p0-demo/report.md`](eval/results/aftercare-p0-demo/report.md) 与 [`docs/EVIDENCE.md`](docs/EVIDENCE.md)。已起栈时可省去 `--up`，直接运行 `python scripts/aftercare_p0_demo.py --mode demo`。
+
 <a id="quick-glance" name="quick-glance"></a>
 
 ## ⚡ 60 秒速览
 
-| **1206**<br/><sub>JVM tests</sub> | **208**<br/><sub>test suites</sub> | **95**<br/><sub>ADRs</sub> | **29**<br/><sub>full-tier acceptance steps</sub> |
+| **1214**<br/><sub>JVM tests</sub> | **209**<br/><sub>test suites</sub> | **95**<br/><sub>ADRs</sub> | **29**<br/><sub>full-tier acceptance steps</sub> |
 | :---: | :---: | :---: | :---: |
 
 当前测试数与覆盖率以 [`docs/STATUS.md`](docs/STATUS.md) 为准；历史读数、未达成项与复现命令在 [`docs/EVIDENCE.md`](docs/EVIDENCE.md)，两处不混读。
@@ -69,7 +85,7 @@
 - **模型不可靠** → 三级意图级联 + 10 态显式状态机 + 4 轮工具硬上限；读工具失败只反思一次，超限落可查工单，不拿失败前提硬办后步。
 - **并发热点会打穿缓存** → Java 21 虚拟线程 + SingleFlight 合并穿透 + L1/L2 双层缓存 + 词法极性守卫；命中路径模型与远程向量化增量恒为 0。
 - **涉资动作必须担责** → 退款只生成 `PENDING_APPROVAL` 提案，放行与驳回必须由已验签坐席执行，审计事件同时记录 `actor_authenticated`。
-- **结论要能被机器守住** → 1206 条 JVM 测试、0-token 评测门禁、离线 rescore、检索录放门与覆盖率棘轮一起进 CI；判据、gold 与分母不为变绿而改。
+- **结论要能被机器守住** → 1214 条 JVM 测试、0-token 评测门禁、离线 rescore、检索录放门与覆盖率棘轮一起进 CI；判据、gold 与分母不为变绿而改。
 
 <a id="product-surfaces" name="product-surfaces"></a>
 
@@ -423,7 +439,7 @@ pwsh -NoProfile -File scripts/run-acceptance.ps1 -Tier full    # 全栈档：四
 
 **持久化档验收边界**：票 220 的 Postgres 档容器验收（重启存活、灾难恢复 14/14、业务读回，合计 20/20）使用的是 2026-11-10 / 11-01 构建的镜像、非 HEAD 重编，且只验 `-DockerExec` 分支；默认宿主模式未实跑（`.scratch/shoppilot-mvp/issues/220`）。
 
-**CI 子集门禁**：[`.github/workflows/ci-subset.yml`](.github/workflows/ci-subset.yml) 在 `push` 到 `main`、pull request 和人工触发时，用 GitHub Actions 的 `ubuntu-latest` + Temurin JDK 21 执行 `bash ./mvnw -B -ntp verify`——覆盖构建与 **1206 条** JVM 测试（tool-api 26 + biz-mock 184 + ticket 51 + gateway 945）、判据自检 40/40、离线 rescore 差异比对（gold 一字不动）、套件与一页纸夹具门、task 判据、检索录放门、覆盖率棘轮、告警规则 `promtool test rules`，以及两个前端构建产物的逐字节校验。它不要求任何 secret、模型额度、Ollama、ES、Qdrant 或 Docker，失败时上传 Surefire 报告；它仍不替代本机 29 步全量验收（含活体中间件、浏览器与一键演示）。
+**CI 子集门禁**：[`.github/workflows/ci-subset.yml`](.github/workflows/ci-subset.yml) 在 `push` 到 `main`、pull request 和人工触发时，用 GitHub Actions 的 `ubuntu-latest` + Temurin JDK 21 执行 `bash ./mvnw -B -ntp verify`——覆盖构建与 **1214 条** JVM 测试（tool-api 26 + biz-mock 184 + ticket 51 + gateway 953）、判据自检 40/40、离线 rescore 差异比对（gold 一字不动）、套件与一页纸夹具门、task 判据、检索录放门、覆盖率棘轮、告警规则 `promtool test rules`，以及两个前端构建产物的逐字节校验。它不要求任何 secret、模型额度、Ollama、ES、Qdrant 或 Docker，失败时上传 Surefire 报告；它仍不替代本机 29 步全量验收（含活体中间件、浏览器与一键演示）。
 
 ---
 
@@ -706,7 +722,7 @@ pwsh -NoProfile -File scripts/clean_clone_check.ps1 -Teardown
 <summary>🔁 复现：压测、评测与验收命令</summary>
 
 ```powershell
-# 单元、架构与主链路 JVM 集成测试（四模块 26 + 184 + 945 + 51 = 1206 项；当前值以 docs/STATUS.md 为准）
+# 单元、架构与主链路 JVM 集成测试（四模块 26 + 184 + 953 + 51 = 1214 项；当前值以 docs/STATUS.md 为准）
 mvn -o test
 # LLM 录放门禁（0 token）：cassette / key / 基线 / 既有 judge() 逐条比对；缺卡即红
 python scripts/verify_llm_replay.py

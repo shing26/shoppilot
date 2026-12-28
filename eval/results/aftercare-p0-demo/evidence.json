@@ -1,0 +1,83 @@
+{
+  "headSha": "e238adb217c6e3d5ac885f60c6fa3ce8a7154105",
+  "gitStatusShort": [],
+  "headNote": "headSha 是演示实测时 clean 工作树的代码提交（e238adb217c6e3d5ac885f60c6fa3ce8a7154105）；后续 docs/evidence 提交（9dc9564733ad7ba06561d46eeab5b87d1ded9065 与本次中文编码修复提交）只修改 eval/results/aftercare-p0-demo/** 与 docs/EVIDENCE.md，代码树与 headSha 一致；参见 AC-KB-1 先例 83e869b。",
+  "generatedAt": "2026-12-28T08:58:49.250Z",
+  "mode": "demo",
+  "requested_mode": "demo",
+  "effective_mode": "demo",
+  "llmMode": "demo",
+  "llmBaseUrl": "mock://none",
+  "steps": [
+    {
+      "name": "reset_demo_seed",
+      "ok": true,
+      "elapsed_ms": 47,
+      "httpStatus": 200
+    },
+    {
+      "name": "login_buyer",
+      "ok": true,
+      "elapsed_ms": 93,
+      "role": "BUYER"
+    },
+    {
+      "name": "login_agent",
+      "ok": true,
+      "elapsed_ms": 108,
+      "role": "AGENT"
+    },
+    {
+      "name": "switches_readback",
+      "ok": true,
+      "elapsed_ms": 16,
+      "llmMode": "demo",
+      "llmBaseUrl": "mock://none"
+    },
+    {
+      "name": "buyer_chat_apply_refund",
+      "ok": true,
+      "elapsed_ms": 78,
+      "tool": "applyRefund",
+      "tool_status": "PENDING_APPROVAL"
+    },
+    {
+      "name": "agent_pending_queue",
+      "ok": true,
+      "elapsed_ms": 14,
+      "orderNo": "90001",
+      "refundId": "2",
+      "status": "PENDING_REVIEW"
+    },
+    {
+      "name": "agent_approve_refund",
+      "ok": true,
+      "elapsed_ms": 16,
+      "refundId": "2",
+      "status": "PROCESSING"
+    },
+    {
+      "name": "audit_refund_approved",
+      "ok": true,
+      "elapsed_ms": 16,
+      "action": "REFUND_APPROVED",
+      "orderNo": "90001",
+      "refundId": "2",
+      "actor": "agent",
+      "actorAuthenticated": true
+    },
+    {
+      "name": "buyer_order_readback",
+      "ok": true,
+      "elapsed_ms": 31,
+      "orderNo": "90001",
+      "refundReview": "RELEASED",
+      "payoutBoundary": "PAYMENT_CHANNEL"
+    }
+  ],
+  "elapsedSeconds": 0.4220000000204891,
+  "elapsed_seconds": 0.4220000000204891,
+  "budgetSeconds": 90.0,
+  "ok": true,
+  "boundary": "demo 模式 / 合成数据 / 未真退款 / 未发邮件 / 未连外部模型"
+}
