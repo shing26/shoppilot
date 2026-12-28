@@ -158,8 +158,8 @@ public class FeishuLongConnectionClient {
             return;
         }
 
-        boolean appIdBlank = isBlank(feishu.appId());
-        boolean appSecretBlank = isBlank(feishu.appSecret());
+        boolean appIdBlank = isMissingCredential(feishu.appId());
+        boolean appSecretBlank = isMissingCredential(feishu.appSecret());
 
         if (appIdBlank || appSecretBlank) {
             if (PostureGuard.isLoopback(bindAddress)) {
@@ -211,6 +211,14 @@ public class FeishuLongConnectionClient {
                 return SwitchResult.APPLIED;
             }
             return SwitchResult.NOT_SUPPORTED;
+        }
+        // 占位凭据与空值同口径：热切换也不能把 replace-with-* 交给 SDK。
+        if (isMissingCredential(next.appId()) || isMissingCredential(next.appSecret())) {
+            if (PostureGuard.isLoopback(bindAddress)) {
+                log.warn("飞书长连接热切换被跳过：凭据为空或占位，回环绑定下不启动 SDK");
+                return SwitchResult.FAILED;
+            }
+            throw new IllegalStateException(feishuStartupBlockerMessage(next, bindAddress));
         }
         // 关闭能力预检：SDK 反射成员缺失时，**先不启动新连接**，否则会留下两条。
         if (activeConnection != null && !activeConnection.canStopSafely()) {
@@ -434,8 +442,8 @@ public class FeishuLongConnectionClient {
      */
     private static String feishuStartupBlockerMessage(GatewayProperties.Feishu feishu, String bindAddress) {
         StringBuilder sb = new StringBuilder("拒绝启动飞书长连接：");
-        boolean appIdBlank = isBlank(feishu.appId());
-        boolean appSecretBlank = isBlank(feishu.appSecret());
+        boolean appIdBlank = isMissingCredential(feishu.appId());
+        boolean appSecretBlank = isMissingCredential(feishu.appSecret());
         if (appIdBlank) {
             sb.append("SHOPPILOT_IM_FEISHU_APP_ID 未设置");
         }
@@ -451,7 +459,11 @@ public class FeishuLongConnectionClient {
         return sb.toString();
     }
 
-    private static boolean isBlank(String value) {
-        return value == null || value.isBlank();
+    /** 空值、空白值以及模板占位值（replace-with-*）都不算可用飞书凭据。 */
+    private static boolean isMissingCredential(String value) {
+        if (value == null || value.isBlank()) {
+            return true;
+        }
+        return value.trim().toLowerCase(java.util.Locale.ROOT).contains("replace-with-");
     }
 }

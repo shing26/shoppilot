@@ -37,6 +37,7 @@ SECRET_KEYS = (
 PLACEHOLDERS = ("replace-with-", "sk-replace-me")
 # 演示默认：意图感知的 demo 档，只要求宿主 Ollama 的 bge-m3；真模型用 .env 覆盖。
 DEMO_LLM_MODE = "demo"
+PLACEHOLDER_LLM_API_KEY = "SHOPPILOT_LLM_API_KEY"
 
 
 def _is_placeholder(value: str) -> bool:
@@ -90,6 +91,9 @@ def _generated(existing: dict[str, str]) -> dict[str, str]:
     # 只有显式 perf 时才写；已有 dev/local 的用户不被覆盖。
     if existing.get("SHOPPILOT_LLM_MODE", "").strip() in ("", "local"):
         gen["SHOPPILOT_LLM_MODE"] = DEMO_LLM_MODE
+    # 默认演示不带激活的占位 key；真实 key（非占位）原样保留，由用户显式切 dev 使用。
+    if _is_placeholder(existing.get(PLACEHOLDER_LLM_API_KEY, "")):
+        gen[PLACEHOLDER_LLM_API_KEY] = ""
     return gen
 
 
@@ -104,6 +108,8 @@ def _check(path: Path) -> int:
         return 1
     values = _parse(path.read_text(encoding="utf-8"))
     bad = [k for k in SECRET_KEYS if _is_placeholder(values.get(k, ""))]
+    if _is_placeholder(values.get(PLACEHOLDER_LLM_API_KEY, "")):
+        bad.append(PLACEHOLDER_LLM_API_KEY)
     if bad:
         print("placeholder values still present: " + ", ".join(bad))
         print("run python scripts/bootstrap_env.py --force (or edit .env manually)")

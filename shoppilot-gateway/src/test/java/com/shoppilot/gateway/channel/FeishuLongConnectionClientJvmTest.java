@@ -418,6 +418,48 @@ class FeishuLongConnectionClientJvmTest {
     }
 
     @Test
+    @DisplayName("回环 + 占位凭据（replace-with-*）→ 按空凭据处理：不调用 SDK start、不抛异常")
+    void startTreatsPlaceholderCredentialsAsBlankOnLoopback() {
+        GatewayProperties.Feishu feishu = new GatewayProperties.Feishu(
+                true, "replace-with-feishu-app-id", "replace-with-feishu-app-secret",
+                "T001", "C001", null);
+        FeishuLongConnectionClient placeholderClient = new FeishuLongConnectionClient(
+                adapter, agentStateMachine, replySender, properties,
+                "127.0.0.1", MAPPER, config -> {
+                    throw new AssertionError("回环占位凭据不得创建 SDK 连接");
+                });
+        ChannelConnectionStore store = mock(ChannelConnectionStore.class);
+        when(store.current()).thenReturn(feishu);
+        ReflectionTestUtils.setField(placeholderClient, "channelConnectionStore", store);
+
+        placeholderClient.start();
+
+        verify(store).markRestartRequired(contains("凭据为空"));
+        verify(store, never()).markApplied();
+        assertThat(placeholderClient.activeFeishu()).isNull();
+    }
+
+    @Test
+    @DisplayName("非回环 + 占位凭据 → 按空凭据拒启，点名 APP_ID/APP_SECRET 且不创建连接")
+    void startRejectsPlaceholderCredentialsOnNonLoopback() {
+        GatewayProperties.Feishu feishu = new GatewayProperties.Feishu(
+                true, "replace-with-feishu-app-id", "replace-with-feishu-app-secret",
+                "T001", "C001", null);
+        when(properties.feishu()).thenReturn(feishu);
+        FeishuLongConnectionClient nonLoopbackClient = new FeishuLongConnectionClient(
+                adapter, agentStateMachine, replySender, properties,
+                "0.0.0.0", MAPPER, config -> {
+                    throw new AssertionError("非回环占位凭据不得创建 SDK 连接");
+                });
+
+        assertThatThrownBy(nonLoopbackClient::start)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SHOPPILOT_IM_FEISHU_APP_ID")
+                .hasMessageContaining("SHOPPILOT_IM_FEISHU_APP_SECRET")
+                .hasMessageContaining("非回环");
+    }
+
+    @Test
     @DisplayName("回环 + 启用 + 空凭据 → 管理面标记需重启，不冒充 APPLIED")
     void startWithBlankCredentialsMarksRestartRequired() {
         GatewayProperties.Feishu feishu = new GatewayProperties.Feishu(true, "", "", "T001", "C001", null);

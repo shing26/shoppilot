@@ -62,10 +62,10 @@ shoppilot:
   llm:
     # dev | local | perf | demo | replay —— 五态模式；demo 是意图感知的演示档，指标分口径见 ADR 0001。
     # replay 只用于回归门禁：读 eval/llm-cassettes 下的录制响应，缺卡 fail-closed（ADR 0083）。
-    # 2026-10-20：模式必须能从 .env 选择。此前这里写死 local，而 base-url/api-key/model
-    # 在 .env 里指向 DashScope——配了云端却永远走 Ollama，本机没 pull qwen2.5:3b 时
-    # 每次对话都以「本地模型返回 500」收场。profile 仍可覆盖本值（dev/local/perf 三段）。
-    mode: ${SHOPPILOT_LLM_MODE:local}
+    # 默认 demo：无 key/无网络也能安全演示，不构造 OpenAI/Ollama 客户端，也不产生外呼。
+    # 真实模型需显式设 SHOPPILOT_LLM_MODE=dev（配 key + base-url）或 local（Ollama），
+    # 缺省/占位凭据在 LlmModeGuard 启动前 fail-fast，绝不静默落到真实端点。
+    mode: ${SHOPPILOT_LLM_MODE:demo}
     base-url: ${SHOPPILOT_LLM_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
     api-key: ${SHOPPILOT_LLM_API_KEY:}
     model: ${SHOPPILOT_LLM_MODEL:qwen-plus}

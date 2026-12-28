@@ -38,7 +38,8 @@ public class LlmGateway {
         this.properties = properties;
         this.tokenBudget = tokenBudget;
         this.faultInjector = faultInjector;
-        GatewayProperties.Llm llm = properties.llm();
+        GatewayProperties.Llm llm = properties == null ? null : properties.llm();
+        LlmModeGuard.validate(llm);
         if (llm.replay()) {
             // 录放门禁：只读 cassette。缺卡 fail-closed，绝不回退真实模型或 Mock（ADR 0083）。
             String dir = llm.replayCassetteDir() == null || llm.replayCassetteDir().isBlank()
@@ -55,8 +56,12 @@ public class LlmGateway {
                 base = new MockLlmClient(llm);
             } else if (llm.local()) {
                 base = new OllamaLlmClient(httpClient, mapper, llm);
-            } else {
+            } else if (llm.dev()) {
                 base = new OpenAiCompatibleLlmClient(httpClient, mapper, llm);
+            } else {
+                // 绑定层的 @Pattern 与上面的 guard 都该先拦住；这里 fail-closed，绝不回落到云端。
+                throw new IllegalStateException("不支持的 SHOPPILOT_LLM_MODE="
+                        + LlmModeGuard.normalize(llm.mode()));
             }
             // 录制只对真实模型生效：perf/demo 的确定性输出不能冒充模型证据。
             if ((llm.dev() || llm.local()) && llm.recordDir() != null && !llm.recordDir().isBlank()) {
